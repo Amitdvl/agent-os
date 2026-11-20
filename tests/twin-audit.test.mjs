@@ -47,6 +47,11 @@ async function writeFixture(root, { extraSkill = false } = {}) {
     const skillPath = join(commandRoot, skill.id, "SKILL.md");
     await mkdir(dirname(skillPath), { recursive: true });
     await writeFile(skillPath, await readFile(join(ROOT, skill.path), "utf8"));
+    for (const file of skill.requiredFiles ?? []) {
+      const target = join(dirname(skillPath), file);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, await readFile(join(ROOT, dirname(skill.path), file)));
+    }
   }
   const workflowSource = join(ROOT, "skills", "cover-project", "worker-workflow.md");
   await writeFile(join(commandRoot, "cover-project", "worker-workflow.md"), await readFile(workflowSource, "utf8"));
@@ -299,6 +304,7 @@ test("twin audit retains human authority and actual model restrictions under par
   const phrases = [
     "Respect actual concurrency, model and worker-type restrictions",
     "Select each assignment's model and reasoning effort deliberately when the runtime supports it",
+    "Do not dispatch new work to GPT-5.6 models",
     "ask the human and wait for explicit approval of the concrete target/action",
     "Broad run approval, agent-drafted goals, supervisor technical review, worker recommendations and OS/UAC prompts do not grant this authority",
   ];
@@ -465,4 +471,19 @@ test("twin audit binds registered contracts to the audited root even when regist
   const report = JSON.parse(run(args, 1).stdout);
   assert.ok(report.failures.includes("portable tool contract root-mismatch: discrawl"));
   assert.equal(report.failures.some((failure) => failure.includes("competing contract roots")), false, "this challenge must expose the audited-root gap rather than the simpler registry/link mismatch");
+});
+
+
+test("orchestration's moved coordination and result projection remain required twin assets", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-context-assets-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await writeFixture(root);
+  for (const file of ["references/coordination.md", "references/context-efficiency.md", "scripts/worker-status.mjs"]) {
+    const path = join(fixture.commandRoot, "orchestration", file);
+    const original = await readFile(path);
+    await rm(path);
+    const report = JSON.parse(run(auditArgs(fixture), 1).stdout);
+    assert.ok(report.failures.some(message => message.includes("orchestration") && message.includes(file) && message.includes("missing")), file);
+    await writeFile(path, original);
+  }
 });

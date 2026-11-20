@@ -250,7 +250,7 @@ test("portable command and goal contracts retain their required workflow section
     "skills/orchestration/SKILL.md": ["## Activation", "## Lead Contract", "## Assignments", "## Coordination Rules", "## Completion Gate", "does not by itself require orchestration", "tracks in parallel unless there is a concrete reason to sequence them", "Never add a blanket one-production-writer constraint", "Serialize conflicts, not the entire project", "Never claim a model or delegation occurred", "worker output as evidence", "silently redirect"],
   };
   for (const [path, phrases] of Object.entries(required)) {
-    const content = await readFile(join(ROOT, path), "utf8");
+    const content = (await readFile(join(ROOT, path), "utf8")).replace(/\s+/g, " ");
     for (const phrase of phrases) assert.match(content, new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), `${path} missing ${phrase}`);
     if (path.startsWith("commands/")) assert.doesNotMatch(content, /agent-system/, `${path} retains an active legacy dependency`);
   }

@@ -1,120 +1,55 @@
 ---
 name: orchestration
-description: Coordinate genuinely multi-track or high-risk work through a lead agent and bounded specialist subagents. Use automatically only when the task has multiple independently valuable workstreams or a sensitive/irreversible change needs independent risk review.
+description: Coordinate policy-triggered /goal work, explicitly requested orchestration, independent workstreams, or consequential risk review through bounded specialists and one integration lead.
 ---
 
 # Orchestration
 
 Use the smallest role team that improves correctness or throughput. The lead
-owns the outcome; workers own only bounded assignments.
-
-Treat every task and goal as a five-hour delivery target from the latest human
-start or reset. Decompose useful independent outcomes immediately, fill available
-parallel capacity, and replenish lanes as work completes. Recheck the critical
-path and accepted output at meaningful checkpoints. Batch compact worker status
-checks at handoffs, blockers, and integration checkpoints. Read full worker
-histories only to review a handoff or diagnose a failure. When the target is at risk,
-increase useful throughput or change the approach around the measured
-bottleneck. Keep the lead's integration and full acceptance checks; report unmet
-work honestly at the target rather than marking it done from partial evidence.
-
-For accelerated broad work, assign each production worker a continuing high-level
-domain or player-journey outcome. The worker plans and executes dependent
-evidence, implementation, connected operation, focused checks, correction, and
-the next source-ready family within exclusive ownership. One test, note, or
-isolated fix is a checkpoint unless it completes the outcome or proves a real
-blocker. Hand coherent verified batches to the lead while useful domain work
-continues. Plan producer dependencies and non-overlapping write scopes before
-scaling, and use a supported deadline clock when the human sets a short time
-limit. Measure accepted integrated behavior, not chat launches.
+owns the outcome; workers own bounded assignments. Read
+[coordination.md](references/coordination.md) once when this workflow starts.
 
 ## Activation
 
-Goal mode and orchestration are separate concerns. A `/goal` creates a durable,
-thread-scoped outcome; it does not by itself require orchestration. For substantive
-implementation, apply the `cover-project` test-ownership checkpoint before
-assigning work. Run independently actionable implementation, testing and review
-tracks in parallel unless there is a concrete reason to sequence them.
-
-Activate orchestration only when one of these conditions is clearly true:
-
-1. The outcome needs two or more independently valuable workstreams with
-   separate deliverables and evidence, such as research that materially informs
-   implementation plus independent review, or isolated changes that do not
-   share mutable state.
-2. The task changes a sensitive or irreversible external surface—such as
-   production data, permissions, deployments, secrets, or money—and an
-   independent risk review materially reduces the chance of harm.
-
-Do not add agents merely to fill slots. A trivial task, true dependency, atomic
-shared-state operation, unavailable capability or concrete coordination/resource
-cost can justify direct or sequential work; state the reason and affected scope.
-Never add a blanket one-production-writer constraint without such necessity or
-an explicit human instruction. Serialize conflicts, not the entire project.
-Never claim a model or delegation occurred when it did not.
-
-## Testing as a separate deliverable
-
-Before choosing one executor for substantive implementation, apply the
-`cover-project` parent-routing rule. A worker owning contract tests, scoped
-measurement, and fault evidence can be an independently valuable workstream even
-when the production feature shares state. Stabilize source first if needed and
-give tests/fixtures a separate writer. Eligible work should actually dispatch a
-bounded coverage worker; routine tests and concrete ownership/cost exceptions
-remain direct. One such worker is sufficient unless more roles earn their cost.
-An implementation subagent can own this decision; an assigned coverage worker
-must not spawn more workers. Do not expand the human's product scope.
+Follow the host's global and project activation rules. When they require every
+`/goal` to activate orchestration, do so even for a small goal. Where they opt
+out, goal mode does not by itself require orchestration. An explicit request
+also activates this skill. Outside those rules, activate for independently
+valuable workstreams or consequential independent risk review, not merely file
+count or duration. Never claim a model or delegation occurred when it did not.
 
 ## Lead Contract
 
-1. Define the outcome, scope, non-goals, risks, and acceptance checks before delegation.
-2. Dispatch independently actionable feature writers, testers and reviewers concurrently. Use isolated worktrees or disjoint mutable surfaces; keep one integration lead. Sequence only real dependencies or documented exceptions.
-3. When the runtime supports selection, do not dispatch new work to GPT-5.6 models. Route ordinary implementation, focused tests, catalog processing and bounded investigation to GPT-6 Sol Medium; difficult reasoning, architecture or subtle security and persistence decisions to GPT-6.1 Sol High. Use Medium for routine leads and High for consequential decisions or difficult review. Respect actual availability and human preferences; never use Ultra or an arbitrary weaker substitute for a high-risk assignment. Escalate demonstrated reasoning difficulty, not missing assets, permissions, resources or tool failure. Prefer fresh context with a compact contract, relevant files and acceptance checks; use full history when needed. Compare accepted results, usage, elapsed time and rework on representative batches without a monitoring project or unrequested hard budget. Never claim a model, effort or delegation that did not occur.
-4. Keep the lead responsible for integration, safety decisions, final diff review, and final Done/Not Done.
-5. Keep the host anchored to the original goal. Treat worker output as evidence and implementation input, not a replacement goal; reconcile it against the agreed scope, non-goals, and acceptance checks before acting on it.
+Define scope, non-goals, risks and acceptance checks. Respect configured model
+and worker restrictions; select supported settings explicitly or verify defaults.
+Use fresh compact worker context unless full history is needed. Run independent
+tracks in parallel unless there is a concrete reason to sequence them. Never add
+a blanket one-production-writer constraint: isolate writes or sequence actual
+conflicts. Serialize conflicts, not the entire project.
 
 ## Assignments
 
-Give every worker a bounded card containing:
-
-- objective and acceptance criteria;
-- allowed files, systems, and write scope;
-- relevant source paths and commands;
-- constraints, non-goals, and required verification;
-- the exact evidence to return.
-
-Use role names that match the task: researcher (read-only evidence), executor
-(implementation), QA (tests and reproduction), reviewer (independent
-diff/behavior review), security reviewer (threat and permissions review), or
-release/migration operator. A role changes focus, not permissions.
+Give each worker the outcome, source paths/state, allowed files/systems, write
+scope, constraints, non-goals, checks and required evidence. Require readable
+prose with normal spaces, grouped evidence, uncertainty and the next owner action.
+Pass only relevant instructions. Treat worker output as evidence, not a replacement
+goal; no worker may let a tangent silently redirect the requested work.
 
 ## Coordination Rules
 
-- Do not let multiple workers edit the same files or mutable machine state concurrently. Sequence them or use isolated worktrees when parallel changes are necessary.
-- Hand off each coherent verified batch immediately with its commit/source state, checks and limitations; do not wait for a whole wave or long report. Group owners resolve shared integration; one lead verifies the combined result. Give a blocker shared across groups one feature owner and reuse the fix.
-- Check changed scope and reuse valid unchanged evidence. Coordinate broad checks at the lead on the combined batch, preserving required project checks and repeating when relevant changes, failures or unresolved risks justify it. Avoid duplicate concurrent full suites/coverage; diagnose costly startup or validation before blindly waiting or rerunning.
-- Promptly reassign finished workers to the highest-value independent outcome gaps; prioritize verified journeys and critical uncertainties over worker count.
-- Keep workers task-local. Do not leak the expected conclusion into an independent review assignment.
-- Do not let a worker's tangent, partial deliverable, or proposed expansion silently redirect the work. Redirect it to the original scope, or explicitly re-scope only with user authorization.
-- Stop or redirect a worker when evidence changes the plan. Do not force the original plan through.
-- Preserve user work and existing safety boundaries. Delegation never expands authority, credentials, tools, or external-write permission.
+Read [context-efficiency.md](references/context-efficiency.md) before retrieving
+worker history or large tool results; start with status and changed information.
+Read [communication.md](references/communication.md) when preparing a handoff.
+For substantive implementation with an applicable installed test-ownership
+workflow, read [implementation.md](references/implementation.md). Load
+[planning.md](references/planning.md), [delegation.md](references/delegation.md)
+or [code-review.md](references/code-review.md) only for the relevant activity.
+Delegation never expands authority, access or permission. Keep one writer per
+shared mutable surface; preserve unrelated work and human stops.
 
 ## Completion Gate
 
-The lead must independently inspect worker output, run the relevant verification,
-review the final diff, and check for residual risk. Report:
-
-- what each role did and its evidence;
-- the final acceptance-check results;
-- `Done` only when every required condition holds, otherwise `Not Done` with the remaining gap and next action.
-
-## Focused references
-
-Read only what the current assignment needs:
-
-- [planning.md](references/planning.md): scope, assumptions, coherent steps and evidence.
-- [delegation.md](references/delegation.md): bounded workers and independent acceptance.
-- [code-review.md](references/code-review.md): actionable findings and verified corrections.
-
-These references retain useful guidance from retired workflow packs without
-requiring those packs or adding another activation/approval process.
+The lead independently inspects worker output and the final diff, runs required
+verification, resolves relevant findings and reports residual risks. Status
+summaries and test counts do not prove acceptance. Report Done only when all
+required criteria hold; otherwise name the remaining gap and next action.

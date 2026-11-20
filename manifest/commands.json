@@ -56,7 +56,7 @@
       "path": "commands/trunk-finish/SKILL.md",
       "disposition": "portable-core",
       "selectedByDefault": true,
-      "purpose": "$trunk-finish: mandatory completion for repository implementation work: verify, commit intended changes, merge into the default branch, and push; respect explicit scope exceptions and required reviews.",
+      "purpose": "$trunk-finish: mandatory completion for repository implementation work: verify, commit intended changes, merge into the default branch, and push; respect explicit scope exceptions and required reviews. Standalone verification and read-only review do not activate finishing.",
       "invocation": "$trunk-finish"
     },
     {

@@ -1,0 +1,48 @@
+# Bounded context and worker status
+
+Filter before returning data to the model. Select relevant JSON fields, file
+ranges, search matches and actionable test failures. Use code for deterministic
+filtering, joins, counts and data transfer; do not print intermediate payloads
+merely to move them. Keep the complete evidence in the original system or an
+explicit task artifact. State any omission and how to retrieve it.
+
+These are presentation bounds, not task, execution or token budgets. Preserve
+true exit status, decisive errors, provenance and attribution. Do not truncate
+skill instructions, required acceptance evidence, explicitly requested full or
+verbatim material, or action-critical paths, revisions, commands, limits and
+authorization. Retrieve those separately when a concise view is insufficient.
+Do not use output filtering to hide failure or claim completion.
+
+## Worker retrieval
+
+Use completion notifications and supported cursor-aware waits. Batch changed
+status at meaningful handoffs, blockers and integration checkpoints; do not poll
+unchanged workers on a fixed interval. A thread listing is discovery, not a
+message-history review. Start a targeted Codex App `read_thread` with `turnLimit: 1`,
+`includeOutputs: false` and a modest `maxOutputCharsPerItem`. These parameters do
+not bound a giant turn's item count or total response size. The read cursor pages
+older turns; do not invent an afterRevision parameter for this tool.
+
+Project the result inside the orchestration call before printing it. With the
+Node REPL, import `workerStatus` from the installed sibling
+`scripts/worker-status.mjs`, pass the connector result and print the returned
+object. Outside that runtime, the same helper can read saved JSON:
+
+```text
+node <orchestration>/scripts/worker-status.mjs <task-result.json>
+```
+
+Keep raw responses inside the execution layer or an explicit local task artifact,
+not in the model-visible transcript. The helper is triage only: identity, status,
+recent message previews, cursor and omission counts. It is not an evidence check.
+If errors, omissions or uncertainty matter, retrieve the relevant exact items.
+For integration or acceptance, inspect the actual diff, source revision, checks,
+limits and unresolved findings. Never accept a worker solely from this summary.
+
+## Measurement
+
+Compare identical task state and acceptance criteria. Count all worker usage,
+cached and uncached input separately, output including its reasoning subset,
+model calls, tool-result volume, latency, failures and rework. Label character
+reductions as presentation savings, not measured token or allowance savings.
+Avoid arbitrary compaction or model changes in the same experiment.

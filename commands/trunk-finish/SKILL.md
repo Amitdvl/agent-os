@@ -1,6 +1,6 @@
 ---
 name: trunk-finish
-description: Automatically finish completed repository implementation work by verifying, committing, merging into the default branch, and pushing; also use for explicit finish, merge, push, or cleanup requests.
+description: Automatically finish completed repository implementation work by verifying, committing, merging into the default branch, and pushing; also use for explicit finish, merge, push, or cleanup requests. Standalone verification and read-only review do not activate this flow.
 ---
 
 # Trunk Finish
@@ -19,6 +19,18 @@ safe merged branches and worktrees. Do not pause to ask whether to perform those
 It is recovery-first: when expected repo configuration is missing or stale, fix
 or bootstrap that configuration from the repository before deciding the task is
 blocked.
+
+## Activation boundary
+
+A standalone verification or read-only review request does not activate this
+finish workflow. Run the requested checks and report; do not create finish
+metadata, commit, merge or push solely because the user said "verify". An
+explicit finish, commit, merge, push or cleanup request still activates the
+relevant finish steps, subject to the actual requested scope. The standing
+completion rule for completed implementation work remains in effect where the
+host or project defines it; explicit draft, PR-only, local-only or no-push limits
+still control. Missing configuration is repaired only to finish authorized work,
+never as an unsolicited deliverable of verification-only work.
 
 ## Operating Principle
 

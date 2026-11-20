@@ -257,8 +257,8 @@ function groupByResolvedPath(entries) {
 function referencedSkillPaths(instructions, liveInstructions) {
   const home = dirname(dirname(liveInstructions));
   const paths = [];
-  for (const match of instructions.matchAll(/`((?:~\/|\/)[^`\n]*\/skills\/[^`\n/]+\/SKILL\.md)`/g)) {
-    const path = match[1].startsWith("~/") ? join(home, match[1].slice(2)) : resolve(match[1]);
+  for (const match of instructions.matchAll(/`((?:~[\\/]|[A-Za-z]:[\\/]|\/|\\\\)[^`\n]*[\\/]skills[\\/][^`\n\\/]+[\\/]SKILL\.md)`/g)) {
+    const path = /^~[\\/]/.test(match[1]) ? join(home, match[1].slice(2)) : resolve(match[1]);
     paths.push(path);
   }
   return [...new Set(paths)].sort();
@@ -487,7 +487,7 @@ async function main() {
     "do not send duplicate status messages",
     "report the undelivered handoff as a blocker",
     "select each assignment's model and reasoning effort deliberately when the runtime supports it",
-    "gpt-5.6 terra medium", "gpt-6 sol medium", "gpt-6.1 sol high",
+    "do not dispatch new work to gpt-5.6 models", "gpt-6 sol medium", "gpt-6.1 sol high",
     "never select ultra", "prefer fresh worker context",
     "ask the human and wait for explicit approval of the concrete target/action",
     "broad run approval, agent-drafted goals, supervisor technical review, worker recommendations and os/uac prompts do not grant this authority",
