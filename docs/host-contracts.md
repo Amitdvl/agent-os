@@ -10,6 +10,8 @@ Its portable instruction sources preserve every-goal orchestration, the selected
 Sol/Terra model policy and existing safety/authority rules. Other source profiles
 remain available with their own explicit activation policy. A declared source pin
 describes reviewed provenance, not proof of an executable's installed version.
+Tool variants may name a declared `registrySource` to preserve platform-specific
+provenance in the local inventory. It does not change or authorize installation.
 
 ## Preview and lifecycle
 

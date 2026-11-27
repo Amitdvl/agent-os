@@ -89,9 +89,13 @@ export async function loadSelection(path, catalogs) {
     const variants = selection.variants[kind] ?? {};
     strictKeys(variants, selection[kind], `variants.${kind}`);
     for (const [id, variant] of Object.entries(variants)) {
-      strictKeys(variant, kind === "tools" ? ["skillPath", "routingPath", "reason"] : ["path", "reason"], `variant ${id}`);
+      strictKeys(variant, kind === "tools" ? ["skillPath", "routingPath", "registrySource", "reason"] : ["path", "reason"], `variant ${id}`);
       if (typeof variant.reason !== "string" || !variant.reason.trim()) throw new Error(`variant ${id} requires a reason`);
       if (kind === "tools") {
+        if (variant.registrySource !== undefined) {
+          const sources = JSON.parse(await readFile(join(ROOT, "manifest", "sources.json"), "utf8")).sources;
+          if (!sources.some((source) => source.id === variant.registrySource)) throw new Error(`variant ${id} registrySource must name a declared source`);
+        }
         variant.skillSource = await sourcePath(variant.skillPath, `variant ${id} skillPath`);
         variant.routingSource = await sourcePath(variant.routingPath, `variant ${id} routingPath`);
       } else variant.source = await sourcePath(variant.path, `variant ${id}`);

@@ -115,6 +115,7 @@
         "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
       },
       "xurl": {
+        "registrySource": "xurl-npm",
         "skillPath": "templates/local-tools/windows/xurl/SKILL.md",
         "routingPath": "templates/local-tools/xurl/routing.md",
         "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."

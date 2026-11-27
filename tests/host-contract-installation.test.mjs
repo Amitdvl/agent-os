@@ -127,6 +127,8 @@ test('host contract installs exact selected sources, retains private files, and 
   await writeFile(config, privateConfig);
   run(f.repo, [...f.setup, '--apply']);
   const state = JSON.parse(await readFile(f.state, 'utf8'));
+  const registry = JSON.parse(await readFile(join(f.home, '.agent-os/local-tools/registry.json'), 'utf8'));
+  assert.equal(registry.tools.find(tool => tool.id === 'xurl').source, 'xurl-npm');
   assert.equal(state.hostContract.path, SELECTOR);
   assert.match(state.hostContract.digest, /^[a-f0-9]{64}$/);
   assert.equal(state.managed.find(item => item.id === 'codex:instructions').kind, 'file');
@@ -158,6 +160,14 @@ test('host contract installs exact selected sources, retains private files, and 
   assert.equal(run(f.repo, ['doctor', ...f.args]).ok, true);
   assert.deepEqual(run(f.repo, ['reconcile-ownership', ...f.args]).conflicts, []);
   assert.equal(await readFile(config, 'utf8'), privateConfig);
+});
+
+test('unknown variant registry provenance refuses before any target writes', windows, async t => {
+  const f = await fixture(t, true);
+  f.selection.variants.tools.xurl.registrySource = 'undeclared-source';
+  await writeFile(join(f.repo, SELECTOR), JSON.stringify(f.selection));
+  assert.match(run(f.repo, [...f.setup, '--apply'], 1).stderr, /registrySource must name a declared source/);
+  assert.equal(await exists(f.home), false);
 });
 
 test('host-contract source and selector drift refuse default update before any partial deployment', windows, async t => {

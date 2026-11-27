@@ -495,7 +495,7 @@ async function classifyOperation(operation, previousState, adoptExisting = false
 
 function renderRegistry(tools, context = null) {
   const discoveryHome = context?.hosts.some((host) => host.id === "codex") ? context.codexHome : context?.claudeHome;
-  return `${JSON.stringify({ version: 1, architecture: "agent-os-managed-local-tools", root: "tools", tools: tools.map((tool) => ({ id: tool.id, binary: tool.binary, skill: `tools/${tool.id}/SKILL.md`, ...(context?.hostContract ? { skill_symlink: relative(context.localToolsRoot, join(discoveryHome, "skills", tool.id)).split(sep).join("/") } : {}), data_root: TOOL_CONTRACTS[tool.id].root, auth: tool.auth, source: tool.source, removable: false })) }, null, 2)}\n`;
+  return `${JSON.stringify({ version: 1, architecture: "agent-os-managed-local-tools", root: "tools", tools: tools.map((tool) => ({ id: tool.id, binary: tool.binary, skill: `tools/${tool.id}/SKILL.md`, ...(context?.hostContract ? { skill_symlink: relative(context.localToolsRoot, join(discoveryHome, "skills", tool.id)).split(sep).join("/") } : {}), data_root: TOOL_CONTRACTS[tool.id].root, auth: tool.auth, source: context?.hostContract?.variants.tools?.[tool.id]?.registrySource ?? tool.source, removable: false })) }, null, 2)}\n`;
 }
 
 function renderAllowRules(tools) {
