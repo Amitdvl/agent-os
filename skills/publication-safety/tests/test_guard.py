@@ -1,5 +1,6 @@
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -123,6 +124,26 @@ class GuardTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("commit-message", result.stdout + result.stderr)
         self.assertNotIn(token, result.stdout + result.stderr)
+
+    def test_installed_hooks_allow_clean_commit(self):
+        self.assertEqual(self.run_guard("install").returncode, 0)
+        (self.repo / "README.md").write_text("harmless\n")
+        self.git("add", "README.md")
+        result = subprocess.run(["git", "-C", str(self.repo), "commit", "-m", "clean fixture"], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("0 blocking finding(s)", result.stdout + result.stderr)
+
+    def test_installed_hook_without_python_fails_closed(self):
+        self.assertEqual(self.run_guard("install").returncode, 0)
+        (self.repo / "README.md").write_text("harmless\n")
+        self.git("add", "README.md")
+        empty_bin = self.repo / "empty-bin"
+        empty_bin.mkdir()
+        result = subprocess.run([shutil.which("git"), "-C", str(self.repo), "commit", "-m", "must remain uncommitted"],
+                                text=True, capture_output=True, env={**os.environ, "PATH": str(empty_bin)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("working Python 3 interpreter is required", result.stdout + result.stderr)
+        self.assertNotEqual(subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--verify", "HEAD"], capture_output=True).returncode, 0)
 
     def test_outgoing_detects_unreferenced_commit(self):
         (self.repo / "token.txt").write_text("ghp_" + "C" * 36)

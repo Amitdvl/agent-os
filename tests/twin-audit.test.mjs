@@ -2,12 +2,23 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, win32 } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { isWithin, portablePackageFiles } from "../scripts/twin-audit.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const AUDIT = join(ROOT, "scripts", "twin-audit.mjs");
+
+test("source containment rejects cross-volume Windows paths without requiring mounted drives", () => {
+  const root = "C:\\checkout";
+  assert.equal(isWithin(root, root, win32), true);
+  assert.equal(isWithin("C:\\checkout\\commands\\ground\\SKILL.md", root, win32), true);
+  assert.equal(isWithin("C:\\outside\\SKILL.md", root, win32), false);
+  assert.equal(isWithin("C:\\checkout-sibling\\SKILL.md", root, win32), false);
+  assert.equal(isWithin("D:\\outside\\SKILL.md", root, win32), false);
+  assert.equal(isWithin("\\\\other-server\\share\\SKILL.md", root, win32), false);
+});
 
 function run(args, expected = 0) {
   const result = spawnSync(process.execPath, [AUDIT, ...args], { cwd: ROOT, encoding: "utf8" });
@@ -75,6 +86,39 @@ function auditArgs(fixture) {
   return ["--live-registry", fixture.registry, "--live-commands", fixture.commandRoot, "--live-goal-prompt", fixture.goal, "--live-orchestration", fixture.orchestration, "--live-instructions", fixture.instructions, "--live-skill-root", fixture.commandRoot, "--live-symlink-root", fixture.commandRoot];
 }
 
+async function selectedFixture(root) {
+  const fixture = await writeFixture(root);
+  const selection = {
+    version: 1, id: "fixture-owner", platform: "win32", tools: ["obsidian"], commands: ["trunk-finish"],
+    skills: ["agent-os", "goal-prompt", "orchestration"], hostSkills: [], hostTools: [],
+    instructions: { profile: "windows-suite", path: "templates/instructions/windows-suite.md", requiredSkills: ["orchestration"] },
+  };
+  const keep = new Set([...selection.commands, ...selection.skills]);
+  for (const item of [...fixture.commands, ...fixture.skills]) {
+    if (!keep.has(item.id)) await rm(join(fixture.commandRoot, item.id), { recursive: true, force: true });
+  }
+  for (const skill of fixture.skills.filter((item) => keep.has(item.id) && item.includePackage)) {
+    for (const file of await portablePackageFiles(dirname(join(ROOT, skill.path)))) {
+      const target = join(fixture.commandRoot, skill.id, file);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, await readFile(join(ROOT, dirname(skill.path), file)));
+    }
+  }
+  const toolRoot = join(fixture.registryRoot, "obsidian");
+  await writeFile(fixture.registry, JSON.stringify({ tools: [{ id: "obsidian", skill: join(toolRoot, "SKILL.md"), skill_symlink: join(fixture.registryLinkRoot, "obsidian") }] }));
+  const rendered = spawnSync(process.execPath, [join(ROOT, "bootstrap", "cli.mjs"), "render-tool", "obsidian"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(rendered.status, 0, rendered.stderr);
+  await writeFile(join(toolRoot, "SKILL.md"), rendered.stdout);
+  await writeFile(join(toolRoot, "routing.md"), await readFile(join(ROOT, "templates", "local-tools", "obsidian", "routing.md")));
+  const body = await readFile(join(ROOT, selection.instructions.path), "utf8");
+  await writeFile(fixture.instructions, `<!-- agent-os:start profile=windows-suite -->\n\n${body.trim()}\n\n<!-- agent-os:end -->\n`);
+  const selectionPath = join(root, "selection.json");
+  const save = () => writeFile(selectionPath, JSON.stringify(selection));
+  await save();
+  const args = [...auditArgs(fixture), "--selection", selectionPath, "--live-tool-root", fixture.registryRoot];
+  return { ...fixture, selection, selectionPath, save, args };
+}
+
 async function renderPortableTools(fixture) {
   const tools = JSON.parse(await readFile(join(ROOT, "manifest", "tools.json"), "utf8")).tools;
   for (const { id } of tools) {
@@ -95,6 +139,18 @@ test("twin audit accepts mirrored commands and an explicitly excluded live skill
   assert.deepEqual(report.commandSources.map((source) => source.status), Array(fixture.commands.length).fill("match"));
   assert.ok(report.ignoredHostSkills.includes("no-temptation-lockin"));
   assert.deepEqual(report.uncoveredHostSkills, []);
+});
+
+test("platform aliases select the same declared tool set and unknown platforms fail closed", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-platform-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await writeFixture(root);
+  const windows = JSON.parse(run([...auditArgs(fixture), "--platform", "windows"], 1).stdout);
+  const win32 = JSON.parse(run([...auditArgs(fixture), "--platform", "win32"], 1).stdout);
+  assert.equal(windows.platform, "win32");
+  assert.deepEqual(windows.portableTools, win32.portableTools);
+  assert.ok(windows.portableTools.includes("obsidian"));
+  assert.match(run([...auditArgs(fixture), "--platform", "typo"], 1).stderr, /unsupported --platform/);
 });
 
 test("twin audit detects missing and mismatched portable skill content", async (context) => {
@@ -305,6 +361,10 @@ test("twin audit retains human authority and actual model restrictions under par
     "Respect actual concurrency, model and worker-type restrictions",
     "Select each assignment's model and reasoning effort deliberately when the runtime supports it",
     "Do not dispatch new work to GPT-5.6 models",
+    "Use only GPT-6.1 Sol",
+    "`gpt-6.1-sol`",
+    "`gpt-6.1-terra`",
+    "report unavailable settings instead of substituting an unapproved model",
     "ask the human and wait for explicit approval of the concrete target/action",
     "Broad run approval, agent-drafted goals, supervisor technical review, worker recommendations and OS/UAC prompts do not grant this authority",
   ];
@@ -486,4 +546,138 @@ test("orchestration's moved coordination and result projection remain required t
     assert.ok(report.failures.some(message => message.includes("orchestration") && message.includes(file) && message.includes("missing")), file);
     await writeFile(path, original);
   }
+});
+
+test("declared selection audits only intended canonical assets, while missing selected and undeclared installed artifacts fail", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-selection-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await selectedFixture(root);
+  const baseline = JSON.parse(run(fixture.args).stdout);
+  assert.equal(baseline.ok, true);
+  assert.deepEqual(baseline.portableCommandIds, ["trunk-finish"]);
+  assert.deepEqual(baseline.portableSkills.map((item) => item.id), fixture.selection.skills);
+  const entrypoint = join(fixture.commandRoot, "agent-os", "SKILL.md");
+  const original = await readFile(entrypoint);
+  await rm(entrypoint);
+  assert.match(run(fixture.args, 1).stdout, /portable skill missing: agent-os/);
+  await writeFile(entrypoint, original);
+  for (const id of ["book", "undeclared-extra"]) {
+    const path = join(fixture.commandRoot, id);
+    await mkdir(path);
+    await writeFile(join(path, "SKILL.md"), `---\nname: ${id}\ndescription: fixture\n---\n`);
+    assert.match(run(fixture.args, 1).stdout, new RegExp(`live skills missing from Agent OS inventory: ${id}`));
+    await rm(path, { recursive: true });
+  }
+  const command = join(fixture.commandRoot, "trunk-finish", "SKILL.md");
+  await rm(command);
+  assert.match(run(fixture.args, 1).stdout, /portable command missing from host skill root: trunk-finish/);
+});
+
+test("selected instruction variants reject lost guards, wrong/repeated markers and changed declared suffixes", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-variant-guards-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await selectedFixture(root);
+  const original = await readFile(fixture.instructions, "utf8");
+  // Keep every removed word outside the block: only the managed body is authority.
+  for (const title of ["# Secrets", "# External Actions", "# Focus Protection", "# Task Orchestration", "# Twin Synchronization"]) {
+    assert.ok(original.includes(title), `expected real owner guard ${title}`);
+    await writeFile(fixture.instructions, `${original.replace(title, "# Removed Guard")}\n${title}\n`);
+    assert.match(run(fixture.args, 1).stdout, /live managed instruction block content-mismatch/);
+  }
+  for (const guard of ["Never print decrypted values", "require the exact target and content/action", "Every `/goal` activates", "Use only GPT-6.1 Sol"]) {
+    assert.ok(original.includes(guard), `expected real behavioral guard ${guard}`);
+    await writeFile(fixture.instructions, `${original.replace(guard, "[guard removed]")}\n${guard}\n`);
+    assert.match(run(fixture.args, 1).stdout, /live managed instruction block content-mismatch/);
+  }
+  for (const mutant of [original.replace("<!-- agent-os:end -->", ""), `${original}\n<!-- agent-os:end -->`, original.replace("profile=windows-suite", "profile=strict-portable")]) {
+    await writeFile(fixture.instructions, mutant);
+    assert.match(run(fixture.args, 1).stdout, /live managed instruction block (malformed|profile-mismatch)/);
+  }
+  fixture.selection.instructions.suffixPath = "policies/external-actions.md";
+  await fixture.save();
+  const suffix = await readFile(join(ROOT, fixture.selection.instructions.suffixPath), "utf8");
+  await writeFile(fixture.instructions, `${original}\n${suffix}`);
+  assert.equal(JSON.parse(run(fixture.args).stdout).ok, true);
+  await writeFile(fixture.instructions, `${original}\n${suffix}\nUndeclared suffix change.`);
+  assert.match(run(fixture.args, 1).stdout, /live managed instruction block suffix-mismatch/);
+});
+
+test("selection keeps routed files exact and rejects unknown, duplicate, conflicting and escaping declarations", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-selection-validation-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await selectedFixture(root);
+  const routed = join(fixture.commandRoot, "orchestration", "references", "coordination.md");
+  const original = await readFile(routed);
+  await writeFile(routed, `${original}\nMissing authority.`);
+  assert.match(run(fixture.args, 1).stdout, /portable skill content-mismatch: orchestration/);
+  await rm(routed);
+  assert.match(run(fixture.args, 1).stdout, /portable skill missing: orchestration/);
+  await writeFile(routed, original);
+  const selection = structuredClone(fixture.selection);
+  const mutants = [
+    { ...selection, skills: [...selection.skills, "unknown"] },
+    { ...selection, skills: [...selection.skills, "orchestration"] },
+    { ...selection, unknown: true },
+    { ...selection, hostSkills: [{ id: "private-helper", reason: "" }] },
+    { ...selection, hostSkills: [{ id: "book", reason: "Avoid required checks" }] },
+    { ...selection, instructions: { ...selection.instructions, path: "../outside.md" } },
+    { ...selection, instructions: { ...selection.instructions, path: "C:/machine/private.md" } },
+    { ...selection, variants: { skills: { book: { path: "skills/book/SKILL.md", reason: "unselected" } } } },
+    { ...selection, skills: selection.skills.filter((id) => id !== "orchestration") },
+    { ...selection, instructions: { ...selection.instructions, requiredSkills: ["orchestration", "orchestration"] } },
+    { ...selection, rules: { mode: "ignore", reason: "Invalid mode" } },
+    { ...selection, rules: { mode: "host-owned", reason: "" } },
+    { ...selection, rules: { mode: "host-owned", reason: "Explicit boundary", allow: true } },
+  ];
+  for (const mutant of mutants) {
+    await writeFile(fixture.selectionPath, JSON.stringify(mutant));
+    const result = run(fixture.args, 1);
+    assert.match(result.stderr, /selection|instructions|rules|hostSkills|host-only exclusion|repository-relative|escapes|variants/);
+    assert.equal(result.stdout, "");
+  }
+});
+
+test("explicit tool and entrypoint variants retain canonical root/link and routing checks", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-selected-artifact-variants-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await selectedFixture(root);
+  fixture.selection.variants = {
+    tools: { obsidian: { skillPath: "templates/local-tools/windows/obsidian/SKILL.md", routingPath: "templates/local-tools/obsidian/routing.md", reason: "Reviewed installed-version fixture contract" } },
+    commands: { "trunk-finish": { path: "templates/host-contracts/windows/commands/trunk-finish/SKILL.md", reason: "Preserve owner finish authority" } },
+    skills: { "goal-prompt": { path: "templates/host-contracts/windows/skills/goal-prompt/SKILL.md", reason: "Preserve owner goal policy" } },
+  };
+  await fixture.save();
+  await writeFile(join(fixture.registryRoot, "obsidian", "SKILL.md"), await readFile(join(ROOT, fixture.selection.variants.tools.obsidian.skillPath)));
+  await writeFile(join(fixture.commandRoot, "trunk-finish", "SKILL.md"), await readFile(join(ROOT, fixture.selection.variants.commands["trunk-finish"].path)));
+  await writeFile(fixture.goal, await readFile(join(ROOT, fixture.selection.variants.skills["goal-prompt"].path)));
+  assert.equal(JSON.parse(run(fixture.args).stdout).ok, true);
+  await writeFile(join(fixture.registryRoot, "obsidian", "routing.md"), "changed route");
+  assert.match(run(fixture.args, 1).stdout, /portable tool contract content-mismatch: obsidian/);
+  await rm(join(fixture.registryRoot, "obsidian", "routing.md"));
+  assert.match(run(fixture.args, 1).stdout, /registered tool routing missing: obsidian/);
+  const registry = JSON.parse(await readFile(fixture.registry, "utf8"));
+  delete registry.tools[0].skill_symlink;
+  await writeFile(fixture.registry, JSON.stringify(registry));
+  assert.match(run(fixture.args, 1).stdout, /registered tool skill link not-declared: obsidian/);
+  delete registry.tools[0].skill;
+  await writeFile(fixture.registry, JSON.stringify(registry));
+  assert.match(run(fixture.args, 1).stdout, /registered tool skill not-declared: obsidian/);
+});
+
+test("selected contract-only entrypoints are exact and host-only exclusions are explicit", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-contract-only-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await selectedFixture(root);
+  fixture.selection.skills.push("agent-secrets");
+  const path = join(fixture.commandRoot, "agent-secrets");
+  await mkdir(path);
+  await writeFile(join(path, "SKILL.md"), await readFile(join(ROOT, "skills/agent-secrets/SKILL.md")));
+  const hostPath = join(fixture.commandRoot, "private-helper");
+  await mkdir(hostPath);
+  await writeFile(join(hostPath, "SKILL.md"), "---\nname: private-helper\ndescription: host-local fixture\n---\n");
+  fixture.selection.hostSkills.push({ id: "private-helper", reason: "Explicit host-only fixture" });
+  await fixture.save();
+  assert.equal(JSON.parse(run(fixture.args).stdout).ok, true);
+  await writeFile(join(path, "SKILL.md"), "wrong selected contract");
+  assert.match(run(fixture.args, 1).stdout, /portable skill content-mismatch: agent-secrets/);
 });

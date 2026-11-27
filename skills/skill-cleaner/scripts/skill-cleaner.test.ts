@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
@@ -15,14 +16,21 @@ import {
   usageEvidence,
 } from "./skill-cleaner.ts";
 
-test("check JSON is compact and never serializes normalized skill bodies", () => {
-  const result = spawnSync(process.execPath, ["--experimental-strip-types", new URL("./skill-cleaner.ts", import.meta.url).pathname, "--no-live", "--no-logs", "--check", "--json"], { encoding: "utf8" });
-  assert.equal(result.status, 1);
+test("check JSON is compact and never serializes normalized skill bodies", (context) => {
+  const home = mkdtempSync(join(tmpdir(), "skill-cleaner-check-"));
+  context.after(() => rmSync(home, { recursive: true, force: true }));
+  const fixture = join(home, ".codex", "skills", "check-fixture");
+  mkdirSync(fixture, { recursive: true });
+  writeFileSync(join(fixture, "SKILL.md"), "---\nname: check-fixture\ndescription: Fixture description never emitted by check JSON.\n---\nUNSERIALIZED_SKILL_BODY_MARKER\n");
+  const result = spawnSync(process.execPath, ["--experimental-strip-types", fileURLToPath(new URL("./skill-cleaner.ts", import.meta.url)), "--no-live", "--no-logs", "--check", "--json"], { encoding: "utf8", cwd: home, env: { ...process.env, HOME: home, USERPROFILE: home } });
+  assert.equal(result.status, 1, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.check, true);
   assert.equal(report.ok, false);
+  assert.ok(report.counts.discovered > 0, "A body-bearing skill must be present for this serialization check");
   assert.equal("skills" in report, false);
   assert.doesNotMatch(result.stdout, /bodyKey|descKey|description/);
+  assert.doesNotMatch(result.stdout, /UNSERIALIZED_SKILL_BODY_MARKER/);
 });
 
 test("parses folded and chomped YAML descriptions", (context) => {
@@ -44,7 +52,7 @@ test("reports dangling and entrypoint-less skill symlinks", (context) => {
   symlinkSync(valid, join(root, "valid-link"));
   symlinkSync(empty, join(root, "empty-link"));
   symlinkSync(join(root, "vanished-target"), join(root, "broken-link"));
-  assert.deepEqual(skillEntryIssues([root]).map((issue) => [issue.status, issue.path.split("/").at(-1)]), [
+  assert.deepEqual(skillEntryIssues([root]).map((issue) => [issue.status, basename(issue.path)]), [
     ["broken-target", "broken-link"],
     ["missing-entrypoint", "empty-link"],
   ]);
@@ -145,8 +153,8 @@ test("namespaced disable selectors isolate a plugin from canonical and other plu
   }
   const run = (config: string) => {
     writeFileSync(join(home, ".codex/config.toml"), config);
-    const result = spawnSync(process.execPath, ["--experimental-strip-types", new URL("./skill-cleaner.ts", import.meta.url).pathname, "--no-live", "--no-logs", "--json"], {
-      cwd: home, encoding: "utf8", env: { ...process.env, HOME: home },
+    const result = spawnSync(process.execPath, ["--experimental-strip-types", fileURLToPath(new URL("./skill-cleaner.ts", import.meta.url)), "--no-live", "--no-logs", "--json"], {
+      cwd: home, encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home },
     });
     assert.equal(result.status, 0, result.stderr || result.stdout);
     return JSON.parse(result.stdout);

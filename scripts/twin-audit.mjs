@@ -2,7 +2,7 @@
 
 import { lstat, realpath, readdir, readFile, readlink } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -23,6 +23,96 @@ function valueOption(name) {
   if (index === -1) return null;
   if (!process.argv[index + 1]) throw new Error(`${name} requires a value`);
   return process.argv[index + 1];
+}
+
+function normalizePlatform(value) {
+  if (value === null) return null;
+  const aliases = { windows: "win32", win32: "win32", macos: "darwin", darwin: "darwin", linux: "linux" };
+  if (!Object.hasOwn(aliases, value)) throw new Error(`unsupported --platform: ${value}`);
+  return aliases[value];
+}
+
+function strictKeys(value, allowed, label) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
+  if (unknown.length) throw new Error(`${label} has unknown fields: ${unknown.join(", ")}`);
+}
+
+export async function sourcePath(path, label) {
+  if (typeof path !== "string" || !path || /^(?:[A-Za-z]:|[\\/~])/.test(path)) throw new Error(`${label} must be a repository-relative path`);
+  const absolute = resolve(ROOT, path);
+  if (!isWithin(absolute, ROOT) || !isWithin(await realpath(absolute), await realpath(ROOT))) throw new Error(`${label} escapes the source checkout`);
+  return absolute;
+}
+
+export async function loadSelection(path, catalogs) {
+  if (!path) return null;
+  const selection = JSON.parse(await readFile(path, "utf8"));
+  strictKeys(selection, ["version", "id", "platform", "tools", "commands", "skills", "hostSkills", "hostTools", "instructions", "variants", "rules"], "selection");
+  if (selection.version !== 1 || typeof selection.id !== "string" || !selection.id.trim()) throw new Error("selection requires version 1 and a nonempty id");
+  selection.platform = normalizePlatform(selection.platform ?? null);
+  if (!selection.platform) throw new Error("selection requires an explicit platform");
+  for (const kind of ["tools", "commands", "skills"]) {
+    if (!Array.isArray(selection[kind]) || selection[kind].some((id) => typeof id !== "string" || !catalogs[kind].some((item) => item.id === id && (kind === "tools" || item.path)))) throw new Error(`selection ${kind} contains unknown or nonportable ids`);
+    if (new Set(selection[kind]).size !== selection[kind].length) throw new Error(`selection ${kind} contains duplicate ids`);
+  }
+  const selectedIds = [...selection.tools, ...selection.commands, ...selection.skills];
+  if (new Set(selectedIds).size !== selectedIds.length) throw new Error("selection contains conflicting artifact ids");
+  for (const id of selection.tools) {
+    const tool = catalogs.tools.find((item) => item.id === id);
+    if (tool.platforms && !tool.platforms.includes(selection.platform)) throw new Error(`selected tool is incompatible with platform: ${id}`);
+  }
+  for (const kind of ["hostSkills", "hostTools"]) {
+    selection[kind] ??= [];
+    if (!Array.isArray(selection[kind])) throw new Error(`${kind} must be an array`);
+    for (const item of selection[kind]) {
+      strictKeys(item, ["id", "reason"], kind);
+      if (typeof item.id !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(item.id) || typeof item.reason !== "string" || !item.reason.trim()) throw new Error(`${kind} requires exact ids and nonempty reasons`);
+      if (selectedIds.includes(item.id) || Object.values(catalogs).flat().some((known) => known.id === item.id && (known.path || catalogs.tools.includes(known)))) throw new Error(`portable artifact cannot be a host-only exclusion: ${item.id}`);
+    }
+    if (new Set(selection[kind].map((item) => item.id)).size !== selection[kind].length) throw new Error(`${kind} contains duplicate ids`);
+  }
+  if (selection.hostSkills.some((item) => selection.hostTools.some((other) => other.id === item.id))) throw new Error("selection contains conflicting host exclusions");
+  if (selection.rules !== undefined) {
+    strictKeys(selection.rules, ["mode", "reason"], "rules");
+    if (selection.rules.mode !== "host-owned" || typeof selection.rules.reason !== "string" || !selection.rules.reason.trim()) throw new Error("rules requires host-owned mode and a nonempty reason");
+  }
+  strictKeys(selection.instructions, ["profile", "path", "suffixPath", "requiredSkills"], "instructions");
+  if (!Array.isArray(selection.instructions.requiredSkills) || new Set(selection.instructions.requiredSkills).size !== selection.instructions.requiredSkills.length || selection.instructions.requiredSkills.some((id) => !selection.skills.includes(id))) throw new Error("instructions.requiredSkills must declare unique selected skill dependencies");
+  const profiles = JSON.parse(await readFile(join(ROOT, "manifest", "profiles.json"), "utf8"));
+  if (!profiles.profiles.some((item) => item.id === selection.instructions.profile)) throw new Error("selection instructions use an unknown profile");
+  selection.instructions.source = await sourcePath(selection.instructions.path, "instructions.path");
+  if (selection.instructions.suffixPath) selection.instructions.suffixSource = await sourcePath(selection.instructions.suffixPath, "instructions.suffixPath");
+  selection.variants ??= {};
+  strictKeys(selection.variants, ["commands", "skills", "tools"], "variants");
+  for (const kind of ["commands", "skills", "tools"]) {
+    const variants = selection.variants[kind] ?? {};
+    strictKeys(variants, selection[kind], `variants.${kind}`);
+    for (const [id, variant] of Object.entries(variants)) {
+      strictKeys(variant, kind === "tools" ? ["skillPath", "routingPath", "reason"] : ["path", "reason"], `variant ${id}`);
+      if (typeof variant.reason !== "string" || !variant.reason.trim()) throw new Error(`variant ${id} requires a reason`);
+      if (kind === "tools") {
+        variant.skillSource = await sourcePath(variant.skillPath, `variant ${id} skillPath`);
+        variant.routingSource = await sourcePath(variant.routingPath, `variant ${id} routingPath`);
+      } else variant.source = await sourcePath(variant.path, `variant ${id}`);
+    }
+  }
+  return selection;
+}
+
+export async function portablePackageFiles(root, prefix = "") {
+  if (!prefix && !isWithin(await realpath(root), await realpath(ROOT))) throw new Error("package source escapes the checkout");
+  const files = [];
+  for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
+    if ((entry.name.startsWith(".") && entry.name !== ".impeccable") || entry.name === "__pycache__") continue;
+    if (entry.name === ".impeccable" && !entry.isDirectory()) continue;
+    if (prefix.split(sep).at(-1) === ".impeccable" && (entry.name !== "design.json" || !entry.isFile())) continue;
+    const path = join(prefix, entry.name);
+    // Directory symlinks and linked files are not traversed or distributed.
+    if (entry.isDirectory()) files.push(...await portablePackageFiles(root, path));
+    else if (entry.isFile() && !entry.name.endsWith(".pyc")) files.push(path);
+  }
+  return files.sort();
 }
 
 function optionalPathOption(name) {
@@ -94,9 +184,9 @@ async function readableStatus(path) {
   }
 }
 
-async function auditRegistryContracts(records) {
+async function auditRegistryContracts(records, requireDeclarations = false) {
   const detailed = records.some((record) => record.skill || record.skill_symlink);
-  if (!detailed) return [];
+  if (!detailed && !requireDeclarations) return [];
   return Promise.all(records.map(async (record) => {
     const routing = record.skill ? join(dirname(record.skill), "routing.md") : null;
     let linkStatus = "not-declared";
@@ -132,12 +222,23 @@ async function auditRegistryContracts(records) {
   }));
 }
 
-async function auditInstructionBlock(instructions) {
+async function auditInstructionBlock(instructions, selection = null) {
   const candidates = [...instructions.matchAll(/<!--\s*agent-os\s*:\s*(?:start|end)\b/gi)];
   const starts = [...instructions.matchAll(/<!-- agent-os:start profile=([^\s>]+) -->/g)];
   const ends = [...instructions.matchAll(/<!-- agent-os:end -->/g)];
   if (candidates.length !== 2 || starts.length !== 1 || ends.length !== 1 || ends[0].index < starts[0].index) return { status: "malformed", profile: null };
   const profileId = starts[0][1];
+  if (selection) {
+    if (instructions.slice(0, starts[0].index).trim()) return { status: "preamble-mismatch", profile: profileId };
+    if (profileId !== selection.instructions.profile) return { status: "profile-mismatch", profile: profileId };
+    const normalize = (text) => text.replace(/\r\n/g, "\n").trim();
+    const expected = await readFile(selection.instructions.source, "utf8");
+    if (/<!--\s*agent-os\s*:/i.test(expected)) throw new Error("selected instruction source must contain a managed body without markers");
+    const actual = instructions.slice(starts[0].index + starts[0][0].length, ends[0].index);
+    const suffix = instructions.slice(ends[0].index + ends[0][0].length);
+    const suffixMatch = selection.instructions.suffixSource ? normalize(suffix) === normalize(await readFile(selection.instructions.suffixSource, "utf8")) : !suffix.trim();
+    return { status: normalize(actual) !== normalize(expected) ? "content-mismatch" : !suffixMatch ? "suffix-mismatch" : "match", profile: profileId, variant: selection.instructions.path, suffix: selection.instructions.suffixPath ?? null };
+  }
   const profiles = JSON.parse(await readFile(join(ROOT, "manifest", "profiles.json"), "utf8"));
   const profile = profiles.profiles.find((item) => item.id === profileId);
   if (!profile) return { status: "unknown-profile", profile: profileId };
@@ -269,12 +370,12 @@ function difference(left, right) {
   return left.filter((item) => !other.has(item));
 }
 
-function isWithin(target, root) {
-  const path = relative(root, target);
-  return path === "" || (path !== ".." && !path.startsWith(`..${sep}`));
+export function isWithin(target, root, pathApi = { relative, sep, isAbsolute }) {
+  const path = pathApi.relative(root, target);
+  return path === "" || (!pathApi.isAbsolute(path) && path !== ".." && !path.startsWith(`..${pathApi.sep}`));
 }
 
-async function auditCommands(liveRoot, commands, forbidRoot) {
+async function auditCommands(liveRoot, commands, forbidRoot, strictSources = false) {
   const [resolvedRoot, resolvedForbiddenRoot] = await Promise.all([
     realpath(liveRoot),
     forbidRoot ? realpath(forbidRoot) : null,
@@ -282,7 +383,7 @@ async function auditCommands(liveRoot, commands, forbidRoot) {
   const hostSkillIds = await commandIds(resolvedRoot);
   const sources = await Promise.all(commands.map(async (command) => {
     const path = join(resolvedRoot, command.id, "SKILL.md");
-    const expectedPath = join(ROOT, command.path);
+    const expectedPath = strictSources ? await sourcePath(command.path, `selected command ${command.id}`) : join(ROOT, command.path);
     const expected = await readFile(expectedPath, "utf8");
     try {
       const resolvedPath = await realpath(path);
@@ -313,17 +414,23 @@ async function auditCommands(liveRoot, commands, forbidRoot) {
 }
 
 async function auditSkill(livePath, portablePath) {
-  const [resolvedPath, liveContent, portableContent] = await Promise.all([
-    realpath(livePath),
-    readFile(livePath, "utf8"),
-    readFile(portablePath, "utf8"),
-  ]);
-  return {
-    livePath,
-    resolvedPath,
-    expectedPath: relative(ROOT, portablePath),
-    status: liveContent === portableContent ? "match" : "content-mismatch",
-  };
+  if (!livePath) return { status: "missing", expectedPath: relative(ROOT, portablePath) };
+  try {
+    const [resolvedPath, liveContent, portableContent] = await Promise.all([
+      realpath(livePath),
+      readFile(livePath, "utf8"),
+      readFile(portablePath, "utf8"),
+    ]);
+    return {
+      livePath,
+      resolvedPath,
+      expectedPath: relative(ROOT, portablePath),
+      status: liveContent === portableContent ? "match" : "content-mismatch",
+    };
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes(error.code)) return { livePath, expectedPath: relative(ROOT, portablePath), status: "missing" };
+    throw error;
+  }
 }
 
 function renderedToolSkill(id) {
@@ -332,7 +439,7 @@ function renderedToolSkill(id) {
   return result.stdout;
 }
 
-async function auditRenderedTools(liveRoot, tools, registryContracts) {
+async function auditRenderedTools(liveRoot, tools, registryContracts, variants = {}, strictSources = false) {
   if (!liveRoot) return [];
   return Promise.all(tools.map(async (tool) => {
     const livePath = join(liveRoot, tool.id, "SKILL.md");
@@ -340,13 +447,16 @@ async function auditRenderedTools(liveRoot, tools, registryContracts) {
       const live = await readFile(livePath, "utf8");
       const routingPath = join(liveRoot, tool.id, "routing.md");
       const routing = await readFile(routingPath, "utf8");
-      const expectedRouting = await readFile(join(ROOT, "templates", "local-tools", tool.id, "routing.md"), "utf8");
+      const variant = variants[tool.id];
+      const source = variant?.routingSource ?? join(ROOT, "templates", "local-tools", tool.id, "routing.md");
+      const expectedRouting = await readFile(strictSources ? await sourcePath(relative(ROOT, source), `selected tool ${tool.id} routing`) : source, "utf8");
+      const expectedSkill = variant ? await readFile(variant.skillSource, "utf8") : renderedToolSkill(tool.id);
       const registered = registryContracts.find((record) => record.id === tool.id && record.skillPath);
       if (registered && (await realpath(registered.skillPath) !== await realpath(livePath)
         || await realpath(registered.routingPath) !== await realpath(routingPath))) {
         return { id: tool.id, livePath, routingPath, status: "root-mismatch" };
       }
-      return { id: tool.id, livePath, routingPath, status: live === renderedToolSkill(tool.id) && routing === expectedRouting ? "match" : "content-mismatch" };
+      return { id: tool.id, livePath, routingPath, status: live === expectedSkill && routing === expectedRouting ? "match" : "content-mismatch", ...(variant ? { variant: { skillPath: variant.skillPath, routingPath: variant.routingPath } } : {}) };
     } catch (error) {
       if (error.code === "ENOENT") return { id: tool.id, livePath, status: "missing" };
       throw error;
@@ -354,26 +464,40 @@ async function auditRenderedTools(liveRoot, tools, registryContracts) {
   }));
 }
 
-async function auditPortableSkills(liveRoot, skills) {
+async function auditPortableSkills(liveRoot, skills, includeCoreContracts = false) {
   if (!liveRoot) return [];
-  const portable = skills.filter((skill) => skill.path && skill.disposition !== "portable-core-contract");
+  const portable = skills.filter((skill) => skill.path && (includeCoreContracts || skill.disposition !== "portable-core-contract"));
   return Promise.all(portable.map(async (skill) => {
     const livePath = join(liveRoot, skill.id, "SKILL.md");
     const expectedDir = dirname(join(ROOT, skill.path));
     const requiredFiles = skill.requiredFiles ?? [];
-    const files = await Promise.all(["SKILL.md", ...requiredFiles].map(async (file) => {
+    const packageFiles = includeCoreContracts && skill.includePackage ? await portablePackageFiles(expectedDir) : [];
+    const seen = new Set();
+    const fileNames = ["SKILL.md", ...requiredFiles, ...packageFiles].filter((file) => {
+      const normalized = file.replace(/[\\/]/g, sep);
+      if (seen.has(normalized)) return false;
+      seen.add(normalized);
+      return true;
+    });
+    const files = await Promise.all(fileNames.map(async (file) => {
       try {
+        const expectedFile = file === "SKILL.md" && skill.variantPath ? join(ROOT, skill.variantPath) : join(expectedDir, file);
+        if (includeCoreContracts) {
+          const source = await sourcePath(relative(ROOT, expectedFile), `selected ${skill.id}/${file}`);
+          const liveFile = await realpath(join(liveRoot, skill.id, file));
+          if (!isWithin(liveFile, await realpath(join(liveRoot, skill.id))) || file !== "SKILL.md" && !isWithin(await realpath(source), await realpath(expectedDir))) return { file, status: "root-mismatch" };
+        }
         const [live, expected] = await Promise.all([
-          readFile(join(liveRoot, skill.id, file), "utf8"),
-          readFile(join(expectedDir, file), "utf8"),
+          readFile(join(liveRoot, skill.id, file)),
+          readFile(expectedFile),
         ]);
-        return { file, status: live === expected ? "match" : "content-mismatch" };
+        return { file, status: live.equals(expected) ? "match" : "content-mismatch" };
       } catch (error) {
         if (error.code === "ENOENT") return { file, status: "missing" };
         throw error;
       }
     }));
-    const status = files.some((file) => file.status === "missing") ? "missing"
+    const status = files.some((file) => file.status === "root-mismatch") ? "root-mismatch" : files.some((file) => file.status === "missing") ? "missing"
       : files.some((file) => file.status === "content-mismatch") ? "content-mismatch" : "match";
     return { id: skill.id, livePath, files, status };
   }));
@@ -391,13 +515,19 @@ async function auditExactFile(livePath, expectedPath) {
 }
 
 async function main() {
+  const selectionPath = optionalPathOption("--selection");
+  const [toolsManifest, commandsManifest, skillsManifest] = await Promise.all(["tools", "commands", "skills"].map(async (name) => JSON.parse(await readFile(join(ROOT, "manifest", `${name}.json`), "utf8"))));
+  const catalogs = { tools: toolsManifest.tools, commands: commandsManifest.commands, skills: skillsManifest.skills };
+  const selection = await loadSelection(selectionPath, catalogs);
   const liveRegistry = option("--live-registry");
   const liveCommands = option("--live-commands");
-  const liveGoalPrompt = option("--live-goal-prompt");
-  const liveOrchestration = option("--live-orchestration");
+  const liveGoalPrompt = option("--live-goal-prompt", { required: !selection || selection.skills.includes("goal-prompt") });
+  const liveOrchestration = option("--live-orchestration", { required: !selection || selection.skills.includes("orchestration") });
   const liveInstructions = option("--live-instructions");
   const forbidRoot = option("--forbid-root", { required: false });
-  const targetPlatform = valueOption("--platform");
+  const requestedPlatform = normalizePlatform(valueOption("--platform"));
+  if (selection && requestedPlatform && requestedPlatform !== selection.platform) throw new Error("--platform conflicts with selection platform");
+  const targetPlatform = requestedPlatform ?? selection?.platform ?? null;
   const liveToolRoot = optionalPathOption("--live-tool-root");
   const liveSkillRoot = optionalPathOption("--live-skill-root");
   const liveSymlinkRoots = pathOptions("--live-symlink-root");
@@ -406,31 +536,31 @@ async function main() {
   const liveCtx7Hook = optionalPathOption("--live-ctx7-hook");
   const liveNoVerifyHook = optionalPathOption("--live-no-verify-hook");
   const liveCtx7Test = optionalPathOption("--live-ctx7-test");
-  const [registryText, instructions, toolsManifest, inventory, commandsManifest, portableCorePolicy, goalPromptAudit, orchestrationAudit] = await Promise.all([
+  if (selection && (!liveToolRoot || !liveSkillRoot)) throw new Error("selection requires --live-tool-root and --live-skill-root for exact contract verification");
+  const variantPath = (kind, id, fallback) => selection?.variants[kind]?.[id]?.source ?? join(ROOT, fallback);
+  const [registryText, instructions, inventory, portableCorePolicy, goalPromptAudit, orchestrationAudit] = await Promise.all([
     readFile(liveRegistry, "utf8"),
     readFile(liveInstructions, "utf8"),
-    readFile(join(ROOT, "manifest", "tools.json"), "utf8"),
     readFile(join(ROOT, "manifest", "inventory-dispositions.json"), "utf8"),
-    readFile(join(ROOT, "manifest", "commands.json"), "utf8"),
     readFile(join(ROOT, "policies", "core.md"), "utf8"),
-    auditSkill(liveGoalPrompt, join(ROOT, "skills", "goal-prompt", "SKILL.md")),
-    auditSkill(liveOrchestration, join(ROOT, "skills", "orchestration", "SKILL.md")),
+    !selection || selection.skills.includes("goal-prompt") ? auditSkill(liveGoalPrompt, variantPath("skills", "goal-prompt", "skills/goal-prompt/SKILL.md")) : { status: "not-selected" },
+    !selection || selection.skills.includes("orchestration") ? auditSkill(liveOrchestration, variantPath("skills", "orchestration", "skills/orchestration/SKILL.md")) : { status: "not-selected" },
   ]);
   const liveTools = registryToolIds(registryText);
-  const registryContracts = await auditRegistryContracts(registryRecords(registryText, liveRegistry));
-  const allTools = JSON.parse(toolsManifest).tools.filter((tool) => !targetPlatform || !tool.platforms || tool.platforms.includes(targetPlatform));
+  const registryContracts = await auditRegistryContracts(registryRecords(registryText, liveRegistry), Boolean(selection));
+  const allTools = catalogs.tools.filter((tool) => (!selection || selection.tools.includes(tool.id)) && (!targetPlatform || !tool.platforms || tool.platforms.includes(targetPlatform)));
   const portableTools = allTools.map((tool) => tool.id).sort();
-  const skillsManifest = JSON.parse(await readFile(join(ROOT, "manifest", "skills.json"), "utf8"));
-  const exclusions = JSON.parse(inventory).twin?.excludedLiveTools ?? [];
+  const exclusions = selection ? selection.hostTools : JSON.parse(inventory).twin?.excludedLiveTools ?? [];
   const exclusionIds = exclusions.map((item) => item.id).sort();
   const missingTools = difference(liveTools, [...portableTools, ...exclusionIds]);
   const extraTools = difference(portableTools, liveTools);
-  const portableCommands = JSON.parse(commandsManifest).commands.filter((item) => item.path);
-  const commandAudit = await auditCommands(liveCommands, portableCommands, forbidRoot);
+  const portableCommands = catalogs.commands.filter((item) => item.path && (!selection || selection.commands.includes(item.id))).map((item) => ({ ...item, path: selection?.variants.commands?.[item.id]?.path ?? item.path }));
+  const selectedSkills = catalogs.skills.filter((item) => !selection || selection.skills.includes(item.id)).map((item) => ({ ...item, variantPath: selection?.variants.skills?.[item.id]?.path }));
+  const commandAudit = await auditCommands(liveCommands, portableCommands, forbidRoot, Boolean(selection));
   const roots = [...new Set([liveCommands, liveSkillRoot, ...liveSymlinkRoots].filter(Boolean))];
   const [toolAudit, skillAudit, ctx7Audit, noVerifyAudit, ctx7TestAudit, rootLinkGroups, skillNames] = await Promise.all([
-    auditRenderedTools(liveToolRoot, allTools, registryContracts),
-    auditPortableSkills(liveSkillRoot, skillsManifest.skills),
+    auditRenderedTools(liveToolRoot, allTools, registryContracts, selection?.variants.tools, Boolean(selection)),
+    auditPortableSkills(liveSkillRoot, selectedSkills, Boolean(selection)),
     auditExactFile(liveCtx7Hook, join(ROOT, "templates", "hooks", "ctx7-guard", "ctx7_guard.py")),
     auditExactFile(liveNoVerifyHook, join(ROOT, "templates", "hooks", "block-no-verify", "block_no_verify.sh")),
     auditExactFile(liveCtx7Test, join(ROOT, "templates", "hooks", "ctx7-guard", "tests", "test_ctx7_guard.py")),
@@ -438,8 +568,8 @@ async function main() {
     auditSkillNames(roots, liveCodexConfig),
   ]);
   const skillLinks = rootLinkGroups.flat();
-  let rulesAudit = null;
-  if (liveRules) {
+  let rulesAudit = selection?.rules?.mode === "host-owned" ? { status: "host-owned", reason: selection.rules.reason, ...(liveRules ? { livePath: liveRules } : {}) } : null;
+  if (liveRules && !rulesAudit) {
     const expected = `${[...new Set(allTools.map((tool) => tool.binary))].sort().map((binary) => `prefix_rule(pattern=["${binary}"], decision="allow")`).join("\n")}\n`;
     try {
       rulesAudit = { livePath: liveRules, status: (await readFile(liveRules, "utf8")) === expected ? "match" : "content-mismatch" };
@@ -450,19 +580,20 @@ async function main() {
   }
   const portableCommandIds = portableCommands.map((item) => item.id).sort();
   const dispositionGroups = JSON.parse(inventory).skillGroups ?? [];
-  const excludedLiveSkills = JSON.parse(inventory).twin?.excludedLiveSkills ?? [];
+  const excludedLiveSkills = selection ? selection.hostSkills : JSON.parse(inventory).twin?.excludedLiveSkills ?? [];
   const knownHostSkills = new Set([
     ...portableCommandIds,
     ...liveTools,
-    ...skillsManifest.skills.map((skill) => skill.id),
-    ...dispositionGroups.flatMap((group) => group.skills ?? []),
+    ...selectedSkills.map((skill) => skill.id),
+    ...(!selection ? dispositionGroups.flatMap((group) => group.skills ?? []) : []),
     ...excludedLiveSkills.map((skill) => skill.id),
   ]);
   const ignoredHostSkills = commandAudit.hostSkillIds.filter((id) => knownHostSkills.has(id) && !portableCommandIds.includes(id));
-  const uncoveredHostSkills = commandAudit.hostSkillIds.filter((id) => !knownHostSkills.has(id));
+  const discoveredHostSkills = selection ? [...new Set((await Promise.all(roots.map(commandIds))).flat())] : commandAudit.hostSkillIds;
+  const uncoveredHostSkills = discoveredHostSkills.filter((id) => !knownHostSkills.has(id));
   const instructionSkillPaths = await Promise.all(referencedSkillPaths(instructions, liveInstructions).map(async (path) => ({ path, status: await readableStatus(path) })));
   const instructionPresent = /^#+\s+(?:Agent OS )?Twin Synchronization\s*$/mi.test(instructions);
-  const instructionBlock = await auditInstructionBlock(instructions);
+  const instructionBlock = await auditInstructionBlock(instructions, selection);
   const normalizedInstructions = instructions.replace(/\s+/g, " ").toLowerCase();
   const requiredTwinSyncPhrases = ["commit the intended agent os mirror change locally", "push it to the configured agent os `origin`", "never force-push or push unrelated project work"];
   const missingTwinSyncPhrases = requiredTwinSyncPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
@@ -487,23 +618,27 @@ async function main() {
     "do not send duplicate status messages",
     "report the undelivered handoff as a blocker",
     "select each assignment's model and reasoning effort deliberately when the runtime supports it",
-    "do not dispatch new work to gpt-5.6 models", "gpt-6 sol medium", "gpt-6.1 sol high",
+    "do not dispatch new work to gpt-5.6 models", "use only gpt-6.1 sol", "`gpt-6.1-sol`", "`gpt-6.1-terra`",
+    "report unavailable settings instead of substituting an unapproved model",
     "never select ultra", "prefer fresh worker context",
     "ask the human and wait for explicit approval of the concrete target/action",
     "broad run approval, agent-drafted goals, supervisor technical review, worker recommendations and os/uac prompts do not grant this authority",
   ];
-  const missingOrchestrationPhrases = requiredOrchestrationPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
+  // A declared host variant is protected by exact full-body and routed-asset
+  // equality. Legacy phrase checks belong to the default source profile, whose
+  // activation/model/completion policy can deliberately differ from that host.
+  const missingOrchestrationPhrases = selection ? [] : requiredOrchestrationPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
   const requiredWorkflowSummaryPhrases = ["reusable workflow updates", "only when the task actually added or changed", "omit this item or section entirely", "never emit negative placeholders"];
   const requiredCorePolicyPhrases = ["frequent small, coherent commits", "use `fallacy-check` quietly"];
   const requiredCompletionPhrases = ["merging into the repository's default branch and pushing that branch are mandatory completion steps", "a pushed feature branch alone is not completion", "honor explicit draft, pr-only, local-only, or no-push requests", "never bypass protections, force-push, or include unrelated work"];
   const requiredCapabilityVerificationPhrases = ["verify the current installed interface and authoritative documentation", "distinguish what the product can do from what the current policy", "never claim a capability is impossible from assumption alone"];
   const normalizedPortableCore = portableCorePolicy.replace(/\s+/g, " ").toLowerCase();
   const missingLiveWorkflowSummaryPhrases = requiredWorkflowSummaryPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
-  const missingLiveCorePolicyPhrases = requiredCorePolicyPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
+  const missingLiveCorePolicyPhrases = selection ? [] : requiredCorePolicyPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
   const missingPortableCorePolicyPhrases = requiredCorePolicyPhrases.filter((phrase) => !normalizedPortableCore.includes(phrase));
-  const missingLiveCapabilityVerificationPhrases = requiredCapabilityVerificationPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
+  const missingLiveCapabilityVerificationPhrases = selection ? [] : requiredCapabilityVerificationPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
   const missingPortableCapabilityVerificationPhrases = requiredCapabilityVerificationPhrases.filter((phrase) => !normalizedPortableCore.includes(phrase));
-  const missingLiveCompletionPhrases = requiredCompletionPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
+  const missingLiveCompletionPhrases = selection ? [] : requiredCompletionPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
   const missingPortableCompletionPhrases = requiredCompletionPhrases.filter((phrase) => !normalizedPortableCore.includes(phrase));
   const failures = [];
   if (missingTools.length) failures.push(`live tools missing from Agent OS: ${missingTools.join(", ")}`);
@@ -525,12 +660,12 @@ async function main() {
   for (const collision of skillNames.collisions) failures.push(`enabled live skill name collision: ${collision.normalizedName} (${collision.entries.map((entry) => entry.path).join(", ")})`);
   if (uncoveredHostSkills.length) failures.push(`live skills missing from Agent OS inventory: ${uncoveredHostSkills.join(", ")}`);
   for (const reference of instructionSkillPaths) if (reference.status !== "readable") failures.push(`live instruction skill path ${reference.status}: ${reference.path}`);
-  if (rulesAudit && rulesAudit.status !== "match") failures.push(`generated Agent OS rules ${rulesAudit.status}`);
+  if (rulesAudit && !["match", "host-owned"].includes(rulesAudit.status)) failures.push(`generated Agent OS rules ${rulesAudit.status}`);
   if (ctx7Audit && ctx7Audit.status !== "match") failures.push(`ctx7 hook ${ctx7Audit.status}`);
   if (noVerifyAudit && noVerifyAudit.status !== "match") failures.push(`no-verify hook ${noVerifyAudit.status}`);
   if (ctx7TestAudit && ctx7TestAudit.status !== "match") failures.push(`ctx7 hook test ${ctx7TestAudit.status}`);
-  if (goalPromptAudit.status !== "match") failures.push("live goal-prompt content mismatch");
-  if (orchestrationAudit.status !== "match") failures.push("live orchestration skill content mismatch");
+  if (!["match", "not-selected"].includes(goalPromptAudit.status)) failures.push("live goal-prompt content mismatch");
+  if (!["match", "not-selected"].includes(orchestrationAudit.status)) failures.push("live orchestration skill content mismatch");
   if (!instructionPresent) failures.push("live global instructions are missing the Agent OS twin rule");
   if (instructionBlock.status !== "match") failures.push(`live managed instruction block ${instructionBlock.status}`);
   if (missingTwinSyncPhrases.length) failures.push(`live global instructions are missing Agent OS publish policy phrases: ${missingTwinSyncPhrases.join(", ")}`);
@@ -545,6 +680,7 @@ async function main() {
   const report = {
     ok: failures.length === 0,
     platform: targetPlatform,
+    selection: selection ? { id: selection.id, source: relative(ROOT, selectionPath), skills: selection.skills, commands: selection.commands, tools: selection.tools } : null,
     liveTools,
     portableTools,
     exclusions,
@@ -573,7 +709,9 @@ async function main() {
   if (failures.length) process.exitCode = 1;
 }
 
-main().catch((error) => {
-  console.error(`twin-audit: ${error.message}`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`twin-audit: ${error.message}`);
+    process.exitCode = 1;
+  });
+}

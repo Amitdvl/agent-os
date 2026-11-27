@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "id": "windows-suite-owner",
+  "platform": "win32",
+  "tools": [
+    "obsidian",
+    "opencli",
+    "rdt-cli",
+    "rea",
+    "twitter-cli",
+    "wacli",
+    "wacrawl",
+    "xurl",
+    "yt-dlp",
+    "youtube"
+  ],
+  "commands": [
+    "add",
+    "commands",
+    "ground",
+    "teach",
+    "trashness",
+    "trunk-finish"
+  ],
+  "skills": [
+    "agent-os",
+    "agent-secrets",
+    "goal-prompt",
+    "launch-video-studio",
+    "orchestration",
+    "tool-routing"
+  ],
+  "hostSkills": [
+    {
+      "id": "agentcap",
+      "reason": "Machine-local Windows recording integration; binaries, recordings and private configuration stay on the owner machine."
+    },
+    {
+      "id": "sim",
+      "reason": "Machine-local project-specific robotics simulation contract; private repository paths remain machine-owned."
+    }
+  ],
+  "hostTools": [],
+  "instructions": {
+    "profile": "windows-suite",
+    "path": "templates/instructions/windows-suite.md",
+    "suffixPath": "templates/instructions/windows-owner-suffix.md",
+    "requiredSkills": [
+      "orchestration"
+    ]
+  },
+  "variants": {
+    "commands": {
+      "add": {
+        "path": "templates/host-contracts/windows/commands/add/SKILL.md",
+        "reason": "Preserve the selected Windows onboarding workflow without introducing unrelated host HUD requirements."
+      },
+      "commands": {
+        "path": "templates/host-contracts/windows/commands/commands/SKILL.md",
+        "reason": "Preserve the selected installed-capability catalog workflow and local routing."
+      },
+      "trashness": {
+        "path": "templates/host-contracts/windows/commands/trashness/SKILL.md",
+        "reason": "Preserve the owner-reviewed cleanup and approval scope; no new deletion authority."
+      },
+      "trunk-finish": {
+        "path": "templates/host-contracts/windows/commands/trunk-finish/SKILL.md",
+        "reason": "Preserve explicit finish authority and verification-only exclusion without adding a new standing publish policy."
+      }
+    },
+    "skills": {
+      "goal-prompt": {
+        "path": "templates/host-contracts/windows/skills/goal-prompt/SKILL.md",
+        "reason": "Preserve the owner full-prefix 3800-character limit, every-goal orchestration and Sol/Terra restrictions."
+      },
+      "tool-routing": {
+        "path": "templates/host-contracts/windows/skills/tool-routing/SKILL.md",
+        "reason": "Preserve Windows routing without introducing unconfigured host HUD requirements."
+      }
+    },
+    "tools": {
+      "obsidian": {
+        "skillPath": "templates/local-tools/windows/obsidian/SKILL.md",
+        "routingPath": "templates/local-tools/obsidian/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "opencli": {
+        "skillPath": "templates/local-tools/windows/opencli/SKILL.md",
+        "routingPath": "templates/local-tools/opencli/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "rdt-cli": {
+        "skillPath": "templates/local-tools/windows/rdt-cli/SKILL.md",
+        "routingPath": "templates/local-tools/rdt-cli/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "rea": {
+        "skillPath": "templates/local-tools/windows/rea/SKILL.md",
+        "routingPath": "templates/local-tools/windows/rea/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "twitter-cli": {
+        "skillPath": "templates/local-tools/windows/twitter-cli/SKILL.md",
+        "routingPath": "templates/local-tools/twitter-cli/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "wacli": {
+        "skillPath": "templates/local-tools/windows/wacli/SKILL.md",
+        "routingPath": "templates/local-tools/wacli/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "wacrawl": {
+        "skillPath": "templates/local-tools/windows/wacrawl/SKILL.md",
+        "routingPath": "templates/local-tools/wacrawl/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "xurl": {
+        "skillPath": "templates/local-tools/windows/xurl/SKILL.md",
+        "routingPath": "templates/local-tools/xurl/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "yt-dlp": {
+        "skillPath": "templates/local-tools/windows/yt-dlp/SKILL.md",
+        "routingPath": "templates/local-tools/yt-dlp/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      },
+      "youtube": {
+        "skillPath": "templates/local-tools/windows/youtube/SKILL.md",
+        "routingPath": "templates/local-tools/youtube/routing.md",
+        "reason": "Retain the reviewed declared Windows contract and source pin; source pin is not proof of the installed binary version."
+      }
+    }
+  },
+  "rules": {
+    "mode": "host-owned",
+    "reason": "Private execution authorization remains machine-owned; selected tool contracts grant no new execution permissions."
+  }
+}

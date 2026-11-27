@@ -7,6 +7,7 @@ import { homedir, platform } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { loadSelection, sourcePath, portablePackageFiles } from "../scripts/twin-audit.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MANIFEST_NAMES = [
@@ -210,7 +211,7 @@ async function validateBundle(bundle) {
 
 function parseArgs(argv) {
   const result = { _: [] };
-  const valueFlags = new Set(["--profile", "--packs", "--hosts", "--home", "--state-dir", "--codex-home", "--claude-home", "--config", "--tools", "--vault-dir", "--age-recipient", "--legacy-root", "--kind", "--root", "--helper"]);
+  const valueFlags = new Set(["--profile", "--packs", "--hosts", "--home", "--state-dir", "--codex-home", "--claude-home", "--config", "--tools", "--vault-dir", "--age-recipient", "--legacy-root", "--kind", "--root", "--helper", "--host-contract"]);
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (!value.startsWith("--")) {
@@ -251,11 +252,19 @@ async function resolveContext(bundle, options, preferState = false) {
     throw error;
   });
 
-  const profileId = options.profile ?? (preferState ? previousState?.profile : null) ?? (platform() === "win32" ? "windows-suite" : bundle.profiles.defaultProfile);
+  const contractSelector = options["host-contract"] ?? previousState?.hostContract?.path;
+  if (Object.hasOwn(options, "host-contract") && (typeof contractSelector !== "string" || !contractSelector.trim())) throw new Error("--host-contract requires a nonempty repository-relative selector");
+  if (previousState?.hostContract && (typeof previousState.hostContract.path !== "string" || !previousState.hostContract.path || typeof previousState.hostContract.digest !== "string")) throw new Error("invalid persisted host contract; refusing a broader default profile");
+  const contractPath = contractSelector ? await sourcePath(contractSelector, "--host-contract") : null;
+  const hostContract = contractPath ? await loadSelection(contractPath, { tools: bundle.tools.tools, commands: bundle.commands.commands, skills: bundle.skills.skills }) : null;
+  if (hostContract && hostContract.platform !== platform()) throw new Error("host contract platform does not match this host");
+  if (hostContract && (options.packs || options.tools || options.safe || options.profile && options.profile !== hostContract.instructions.profile)) throw new Error("host contract cannot be combined with a different profile, packs, tools or --safe");
+  const hostContractPath = contractPath ? relative(REPO_ROOT, contractPath).split(sep).join("/") : null;
+  const profileId = hostContract?.instructions.profile ?? options.profile ?? (preferState ? previousState?.profile : null) ?? (platform() === "win32" ? "windows-suite" : bundle.profiles.defaultProfile);
   const profile = bundle.profiles.profiles.find((item) => item.id === profileId);
   if (!profile) throw new Error(`unknown profile: ${profileId}`);
 
-  const requestedPacks = options.safe ? ["core"] : splitList(options.packs) ?? (preferState ? previousState?.packs : null) ?? profile.packs;
+  const requestedPacks = hostContract ? [] : options.safe ? ["core"] : splitList(options.packs) ?? (preferState ? previousState?.packs : null) ?? profile.packs;
   const packMap = byId(bundle.packs.packs);
   const packs = requestedPacks.map((id) => {
     const pack = packMap.get(id);
@@ -281,10 +290,16 @@ async function resolveContext(bundle, options, preferState = false) {
 
   const localToolsRoot = join(stateDir, "local-tools");
   const vaultDir = ensureUnder(userHome, options["vault-dir"] ?? join(stateDir, "vault"), "vault directory");
-  return { bundle, options, userHome, stateDir, statePath, previousState, profile, packs, hosts, codexHome, claudeHome, localToolsRoot, vaultDir, configPath, config };
+  const context = { bundle, options, userHome, stateDir, statePath, previousState, profile, packs, hosts, codexHome, claudeHome, localToolsRoot, vaultDir, configPath, config, hostContract, hostContractPath };
+  if (hostContract) {
+    context.hostContractDigest = await hostContractFingerprint(context);
+    if (previousState?.hostContract && !options["host-contract"] && (previousState.hostContract.path !== hostContractPath || previousState.hostContract.digest !== context.hostContractDigest)) throw new Error("host contract source or selection drifted; review and explicitly select --host-contract before updating");
+  }
+  return context;
 }
 
 function selectedToolCandidates(context) {
+  if (context.hostContract) return context.bundle.tools.tools.filter((tool) => context.hostContract.tools.includes(tool.id));
   const ids = new Set(context.packs.flatMap((pack) => pack.tools ?? []));
   return context.bundle.tools.tools.filter((tool) => ids.has(tool.id));
 }
@@ -298,6 +313,7 @@ function platformExcludedTools(context) {
 }
 
 function selectedSkills(context) {
+  if (context.hostContract) return context.bundle.skills.skills.filter((skill) => context.hostContract.skills.includes(skill.id));
   const ids = new Set(context.packs.flatMap((pack) => pack.skills ?? []));
   // A portable contract can document a host adapter without replacing that
   // adapter. The vault skill is deliberately local because its paths and
@@ -306,23 +322,13 @@ function selectedSkills(context) {
 }
 
 function selectedCommands(context) {
+  if (context.hostContract) return context.bundle.commands.commands.filter((command) => context.hostContract.commands.includes(command.id));
   const ids = new Set(context.packs.flatMap((pack) => pack.commands ?? []));
   return context.bundle.commands.commands.filter((command) => ids.has(command.id) && command.path && command.selectedByDefault);
 }
 
 async function packageFiles(root, prefix = "") {
-  const files = [];
-  for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
-    // Native design context is a portable package asset. Keep other hidden
-    // files/state excluded, and only distribute the known Impeccable sidecar.
-    if ((entry.name.startsWith(".") && entry.name !== ".impeccable") || entry.name === "__pycache__") continue;
-    if (entry.name === ".impeccable" && !entry.isDirectory()) continue;
-    if (prefix.split(sep).at(-1) === ".impeccable" && (entry.name !== "design.json" || !entry.isFile())) continue;
-    const relativePath = join(prefix, entry.name);
-    if (entry.isDirectory()) files.push(...await packageFiles(root, relativePath));
-    else if (entry.isFile() && !entry.name.endsWith(".pyc")) files.push(relativePath);
-  }
-  return files.sort();
+  return portablePackageFiles(root, prefix);
 }
 
 function launcherPath(context) {
@@ -338,6 +344,11 @@ function renderWindowsLauncher() {
 }
 
 async function renderInstructionBlock(context) {
+  if (context.hostContract) {
+    const body = (await readText(context.hostContract.instructions.source)).replace(/\r\n/g, "\n").trim();
+    if (/<!--\s*agent-os\s*:/i.test(body)) throw new Error("host instruction source must contain a body without managed markers");
+    return `${START_PREFIX} profile=${context.profile.id} -->\n\n${body}\n\n${END_MARKER}`;
+  }
   const policyMap = byId(context.bundle.policies.policies);
   const sections = [];
   for (const policyId of context.profile.policies) {
@@ -482,44 +493,117 @@ async function classifyOperation(operation, previousState, adoptExisting = false
   return { ...operation, status: current === operation.content ? "unchanged" : current === null ? "create" : "update", current, next: operation.content };
 }
 
-function renderRegistry(tools) {
-  return `${JSON.stringify({ version: 1, architecture: "agent-os-managed-local-tools", root: "tools", tools: tools.map((tool) => ({ id: tool.id, binary: tool.binary, skill: `tools/${tool.id}/SKILL.md`, data_root: TOOL_CONTRACTS[tool.id].root, auth: tool.auth, source: tool.source, removable: false })) }, null, 2)}\n`;
+function renderRegistry(tools, context = null) {
+  const discoveryHome = context?.hosts.some((host) => host.id === "codex") ? context.codexHome : context?.claudeHome;
+  return `${JSON.stringify({ version: 1, architecture: "agent-os-managed-local-tools", root: "tools", tools: tools.map((tool) => ({ id: tool.id, binary: tool.binary, skill: `tools/${tool.id}/SKILL.md`, ...(context?.hostContract ? { skill_symlink: relative(context.localToolsRoot, join(discoveryHome, "skills", tool.id)).split(sep).join("/") } : {}), data_root: TOOL_CONTRACTS[tool.id].root, auth: tool.auth, source: tool.source, removable: false })) }, null, 2)}\n`;
 }
 
 function renderAllowRules(tools) {
   return `${[...new Set(tools.map((tool) => tool.binary))].sort().map((binary) => `prefix_rule(pattern=["${binary}"], decision="allow")`).join("\n")}\n`;
 }
 
-async function buildPlan(context) {
+function selectedSource(context, kind, id, fallback) {
+  return context.hostContract?.variants[kind]?.[id]?.source ?? join(REPO_ROOT, fallback);
+}
+
+async function selectedCommandSource(context, command) {
+  const path = selectedSource(context, "commands", command.id, command.path);
+  return context.hostContract ? sourcePath(relative(REPO_ROOT, path), `selected command ${command.id}`) : path;
+}
+
+async function selectedText(context, path, label, optional = false) {
+  if (context.hostContract) {
+    if (optional) {
+      try { await lstat(path); }
+      catch (error) { if (error.code === "ENOENT") return null; throw error; }
+    }
+    path = await sourcePath(relative(REPO_ROOT, path), label);
+  }
+  return optional ? readText(path, null) : readText(path);
+}
+
+async function skillFiles(skill) {
+  return [...new Set([...(skill.includePackage ? await packageFiles(dirname(join(REPO_ROOT, skill.path))) : ["SKILL.md"]), ...(skill.requiredFiles ?? [])].map((file) => file.replace(/[\\/]/g, sep)))].sort();
+}
+
+async function selectedSkillText(context, skill, file) {
+  const packageRoot = dirname(join(REPO_ROOT, skill.path));
+  const path = file === "SKILL.md" ? selectedSource(context, "skills", skill.id, skill.path) : join(packageRoot, file);
+  if (!context.hostContract) return readText(path);
+  await sourcePath(relative(REPO_ROOT, path), `selected ${skill.id}/${file}`);
+  const location = relative(await realpath(packageRoot), await realpath(path));
+  if (file !== "SKILL.md" && (location === ".." || location.startsWith(`..${sep}`) || isAbsolute(location))) throw new Error(`selected package asset escapes its source root: ${skill.id}/${file}`);
+  const bytes = await readFile(path);
+  const text = bytes.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error(`selected package asset requires a binary copy contract: ${skill.id}/${file}`);
+  return text;
+}
+
+async function hostContractFingerprint(context) {
+  const selection = context.hostContract;
+  const tools = selectedTools(context);
+  const contents = [
+    ["selection", await readText(join(REPO_ROOT, context.hostContractPath))],
+    ["renderer", { version: context.bundle.package.version, source: hash(await readFile(fileURLToPath(import.meta.url))) }],
+    ["selected-hosts", context.hosts],
+    ["selected-metadata", { tools, commands: selectedCommands(context), skills: selectedSkills(context) }],
+    ["registry", renderRegistry(tools, context)],
+    ["allow-rules", selection.rules?.mode === "host-owned" ? null : renderAllowRules(tools)],
+    ["instructions", await renderInstructionBlock(context)],
+  ];
+  if (selection.instructions.suffixSource) contents.push(["suffix", await readText(selection.instructions.suffixSource)]);
+  for (const skill of selectedSkills(context)) {
+    for (const file of await skillFiles(skill)) contents.push([`skill:${skill.id}:${file}`, await selectedSkillText(context, skill, file)]);
+  }
+  for (const command of selectedCommands(context)) contents.push([`command:${command.id}`, await readText(await selectedCommandSource(context, command))]);
+  const sourceMap = byId(context.bundle.sources.sources);
+  for (const tool of tools) {
+    const variant = selection.variants.tools?.[tool.id];
+    contents.push([`tool:${tool.id}`, variant ? await readText(variant.skillSource) : renderToolSkill(tool, sourceMap.get(tool.source))]);
+    contents.push([`routing:${tool.id}`, await selectedText(context, variant?.routingSource ?? join(REPO_ROOT, "templates", "local-tools", tool.id, "routing.md"), `selected tool ${tool.id} routing`)]);
+    contents.push([`metadata:${tool.id}`, await selectedText(context, join(REPO_ROOT, "templates", "local-tools", tool.id, "agents", "openai.yaml"), `selected tool ${tool.id} metadata`, true)]);
+  }
+  return hash(JSON.stringify(contents));
+}
+
+function hostContractState(context) {
+  return context.hostContract ? { hostContract: { path: context.hostContractPath, digest: context.hostContractDigest } } : {};
+}
+
+async function buildPlan(context, preserveUnselected = true) {
   const operations = [];
   const block = await renderInstructionBlock(context);
   const tools = selectedTools(context);
   const sourceMap = byId(context.bundle.sources.sources);
-  operations.push({ kind: "file", path: join(context.localToolsRoot, "registry.json"), content: renderRegistry(tools), id: "local-tools:registry" });
+  operations.push({ kind: "file", path: join(context.localToolsRoot, "registry.json"), content: renderRegistry(tools, context), id: "local-tools:registry" });
   const launcher = launcherPath(context);
   if (platform() === "win32") operations.push({ kind: "file", path: launcher, content: renderWindowsLauncher(), id: "agent-os:launcher" });
   else operations.push({ kind: "symlink", path: launcher, linkTarget: relative(dirname(launcher), canonicalLauncherTarget()), adoptableTarget: canonicalLauncherTarget(), id: "agent-os:launcher" });
   for (const tool of tools) {
-    operations.push({ kind: "file", path: join(context.localToolsRoot, "tools", tool.id, "SKILL.md"), content: renderToolSkill(tool, sourceMap.get(tool.source)), id: `local-tools:tool:${tool.id}` });
-    operations.push({ kind: "file", path: join(context.localToolsRoot, "tools", tool.id, "routing.md"), content: await readText(join(REPO_ROOT, "templates", "local-tools", tool.id, "routing.md")), id: `local-tools:routing:${tool.id}` });
-    const agentMetadata = await readText(join(REPO_ROOT, "templates", "local-tools", tool.id, "agents", "openai.yaml"), null);
+    const variant = context.hostContract?.variants.tools?.[tool.id];
+    operations.push({ kind: "file", path: join(context.localToolsRoot, "tools", tool.id, "SKILL.md"), content: variant ? await readText(variant.skillSource) : renderToolSkill(tool, sourceMap.get(tool.source)), id: `local-tools:tool:${tool.id}` });
+    operations.push({ kind: "file", path: join(context.localToolsRoot, "tools", tool.id, "routing.md"), content: await selectedText(context, variant?.routingSource ?? join(REPO_ROOT, "templates", "local-tools", tool.id, "routing.md"), `selected tool ${tool.id} routing`), id: `local-tools:routing:${tool.id}` });
+    const agentMetadata = await selectedText(context, join(REPO_ROOT, "templates", "local-tools", tool.id, "agents", "openai.yaml"), `selected tool ${tool.id} metadata`, true);
     if (agentMetadata !== null) operations.push({ kind: "file", path: join(context.localToolsRoot, "tools", tool.id, "agents", "openai.yaml"), content: agentMetadata, id: `local-tools:agent-metadata:${tool.id}` });
   }
   for (const host of context.hosts) {
     const hostHome = host.id === "codex" ? context.codexHome : context.claudeHome;
-    operations.push({ kind: "managed-block", path: join(hostHome, host.instructionFile), block, id: `${host.id}:instructions` });
+    if (context.hostContract) {
+      const suffix = context.hostContract.instructions.suffixSource ? (await readText(context.hostContract.instructions.suffixSource)).replace(/\r\n/g, "\n").trim() : "";
+      operations.push({ kind: "file", path: join(hostHome, host.instructionFile), content: `${block}${suffix ? `\n\n${suffix}` : ""}\n`, id: `${host.id}:instructions` });
+    } else operations.push({ kind: "managed-block", path: join(hostHome, host.instructionFile), block, id: `${host.id}:instructions` });
 
     for (const skill of selectedSkills(context)) {
       const source = join(REPO_ROOT, skill.path);
       const sourceRoot = dirname(source);
-      const sourceLink = await canonicalSourceLink(join(hostHome, host.skillDirectory, skill.id), sourceRoot, `${host.id}:skill-link:${skill.id}`);
+      const sourceLink = context.hostContract?.variants.skills?.[skill.id] ? null : await canonicalSourceLink(join(hostHome, host.skillDirectory, skill.id), sourceRoot, `${host.id}:skill-link:${skill.id}`);
       if (sourceLink) {
         operations.push(sourceLink);
         continue;
       }
-      const files = skill.includePackage ? await packageFiles(sourceRoot) : ["SKILL.md"];
+      const files = await skillFiles(skill);
       for (const file of files) {
-        operations.push({ kind: "file", path: join(hostHome, host.skillDirectory, skill.id, file), content: await readText(join(sourceRoot, file)), id: `${host.id}:skill:${skill.id}:${file}` });
+        operations.push({ kind: "file", path: join(hostHome, host.skillDirectory, skill.id, file), content: await selectedSkillText(context, skill, file), id: `${host.id}:skill:${skill.id}:${file}` });
       }
     }
     for (const tool of tools) {
@@ -527,10 +611,11 @@ async function buildPlan(context) {
       operations.push({ kind: "symlink", path, linkTarget: relative(dirname(path), join(context.localToolsRoot, "tools", tool.id)), adoptableTarget: join(hostHome, "local-tools", "tools", tool.id), id: `${host.id}:tool-link:${tool.id}` });
     }
     for (const command of selectedCommands(context)) {
-      const content = await readText(join(REPO_ROOT, command.path));
+      const commandSource = await selectedCommandSource(context, command);
+      const content = await readText(commandSource);
       const path = host.commandMode === "markdown" ? join(hostHome, host.commandDirectory, `${command.id}.md`) : join(hostHome, host.skillDirectory, command.id, "SKILL.md");
       if (host.commandMode !== "markdown") {
-        const sourceLink = await canonicalSourceLink(dirname(path), dirname(join(REPO_ROOT, command.path)), `${host.id}:command-link:${command.id}`);
+        const sourceLink = context.hostContract?.variants.commands?.[command.id] ? null : await canonicalSourceLink(dirname(path), dirname(commandSource), `${host.id}:command-link:${command.id}`);
         if (sourceLink) {
           const existingLink = operations.find((operation) => operation.path === sourceLink.path);
           if (existingLink && existingLink.canonicalSource !== sourceLink.canonicalSource) throw new Error(`conflicting command/skill destination: ${command.id}`);
@@ -545,11 +630,29 @@ async function buildPlan(context) {
       }
       operations.push({ kind: "file", path, content, id: `${host.id}:command:${command.id}` });
     }
-    if (host.id === "codex" && tools.length) operations.push({ kind: "file", path: join(hostHome, "rules", "agent-os.rules"), content: renderAllowRules(tools), id: "codex:allow-rules" });
+    if (host.id === "codex" && tools.length && context.hostContract?.rules?.mode !== "host-owned") operations.push({ kind: "file", path: join(hostHome, "rules", "agent-os.rules"), content: renderAllowRules(tools), id: "codex:allow-rules" });
   }
 
   const classified = [];
   for (const operation of operations) classified.push(await classifyOperation(operation, context.previousState, Boolean(context.options["adopt-existing"])));
+  if (context.hostContract && preserveUnselected) {
+    const selectedPaths = new Set(operations.map((operation) => operation.path));
+    for (const previous of context.previousState?.managed ?? []) {
+      if (selectedPaths.has(previous.path)) continue;
+      let matches = false;
+      if (!await symlinkAncestor(previous.path)) {
+        try {
+          const info = await lstat(previous.path);
+          if (previous.kind === "symlink" && info.isSymbolicLink()) matches = await readlink(previous.path) === previous.linkTarget;
+          else if (info.isFile() && !info.isSymbolicLink()) {
+            const current = await readText(previous.path);
+            matches = previous.kind === "file" ? hash(current) === previous.hash : previous.kind === "managed-block" && hash(extractBlock(current)?.text ?? "") === previous.blockHash;
+          }
+        } catch (error) { if (error.code !== "ENOENT") throw error; }
+      }
+      classified.push({ ...previous, retained: true, status: matches ? "unchanged" : "retained-drift", reason: matches ? null : "unselected managed target drifted; retained unchanged without adoption" });
+    }
+  }
   return classified;
 }
 
@@ -561,12 +664,14 @@ function displayPath(context, target) {
 function planSummary(context, plan) {
   return {
     profile: context.profile.id,
+    ...hostContractState(context),
     packs: context.packs.map((item) => item.id),
     hosts: context.hosts.map((item) => item.id),
     safe: Boolean(context.options.safe),
     apply: Boolean(context.options.apply),
     operations: plan.map((item) => ({ id: item.id, path: displayPath(context, item.path), status: item.status, reason: item.reason ?? null })),
     conflicts: plan.filter((item) => item.status === "conflict").length,
+    ...(context.hostContract ? { retainedDrift: plan.filter((item) => item.status === "retained-drift").map((item) => ({ id: item.id, path: displayPath(context, item.path), reason: item.reason })) } : {}),
     externalTools: selectedTools(context).map((tool) => ({ id: tool.id, binary: tool.binary, auth: tool.auth })),
     platformExcludedTools: platformExcludedTools(context).map((tool) => ({ id: tool.id, platforms: tool.platforms })),
   };
@@ -591,6 +696,7 @@ function backupTarget(stateDir, target, timestamp) {
 async function applyPlan(context, plan) {
   const conflicts = plan.filter((item) => item.status === "conflict");
   if (conflicts.length) throw new Error(`refusing apply with ${conflicts.length} conflict(s)`);
+  if (context.hostContract && await hostContractFingerprint(context) !== context.hostContractDigest) throw new Error("host contract sources changed during planning; no targets written");
   const timestamp = new Date().toISOString().replaceAll(":", "-");
   const managed = [];
 
@@ -604,6 +710,10 @@ async function applyPlan(context, plan) {
   }
 
   for (const operation of plan) {
+    if (operation.retained) {
+      managed.push(managedRecord(context.previousState, operation.path));
+      continue;
+    }
     if (operation.status === "unchanged" || operation.status === "adopt") {
       const previous = managedRecord(context.previousState, operation.path);
       if (previous) managed.push(previous);
@@ -633,10 +743,12 @@ async function applyPlan(context, plan) {
     packs: context.packs.map((item) => item.id),
     hosts: context.hosts.map((item) => item.id),
     installedAt: context.previousState?.installedAt ?? new Date().toISOString(),
+    ...hostContractState(context),
     updatedAt: new Date().toISOString(),
     managed,
   };
   const config = {
+    ...(context.hostContract ? context.config : {}),
     profile: context.profile.id,
     packs: state.packs,
     hosts: state.hosts,
@@ -644,7 +756,8 @@ async function applyPlan(context, plan) {
     paths: context.config.paths ?? { obsidianVault: "" },
     vaultAdapter: context.config.vaultAdapter ?? "",
   };
-  await atomicWrite(join(context.stateDir, "config.json"), `${JSON.stringify(config, null, 2)}\n`);
+  // An explicit host contract owns declarations, not private configuration.
+  if (!context.hostContract) await atomicWrite(join(context.stateDir, "config.json"), `${JSON.stringify(config, null, 2)}\n`);
   await atomicWrite(context.statePath, `${JSON.stringify(state, null, 2)}\n`);
   return state;
 }
@@ -653,6 +766,7 @@ async function applyPlan(context, plan) {
 // is for a provenance-only mismatch: the live block must already be exactly
 // what the current portable profile renders, so no host guidance is written.
 async function instructionReconciliationPlan(context) {
+  if (context.hostContract) return ownershipReconciliationPlan(context);
   if (!context.previousState) {
     return [{ id: "instructions:ledger", path: context.statePath, status: "conflict", reason: "managed-state ledger is missing" }];
   }
@@ -678,6 +792,7 @@ async function instructionReconciliationPlan(context) {
 }
 
 async function applyInstructionReconciliation(context, plan) {
+  if (context.hostContract) return applyOwnershipReconciliation(context, plan);
   const conflicts = plan.filter((item) => item.status === "conflict");
   if (conflicts.length) throw new Error(`refusing instruction reconciliation with ${conflicts.length} conflict(s)`);
   if (!plan.some((item) => item.status === "adopt")) return context.previousState;
@@ -721,7 +836,7 @@ async function ownershipReconciliationPlan(context) {
   if (new Set(priorPaths).size !== priorPaths.length) {
     return [{ id: "ownership:ledger", path: context.statePath, status: "conflict", reason: "duplicate managed-state paths" }];
   }
-  const desired = await buildPlan(context);
+  const desired = await buildPlan(context, false);
   const operations = [];
   for (const item of desired) {
     const previous = managedRecord(context.previousState, item.path);
@@ -773,7 +888,7 @@ async function ownershipReconciliationPlan(context) {
     let info;
     try { info = await lstat(item.path); } catch (error) { if (error.code !== "ENOENT") throw error; }
     if (!info) {
-      operations.push({ ...item, status: "retire", reason: "obsolete managed target is absent" });
+      operations.push({ ...item, ...(context.hostContract ? { record: item, status: "retained-drift", reason: "unselected managed target is absent; retain prior ownership without adoption" } : { status: "retire", reason: "obsolete managed target is absent" }) });
       continue;
     }
     const ancestor = await symlinkAncestor(item.path);
@@ -786,14 +901,15 @@ async function ownershipReconciliationPlan(context) {
           : item.kind === "managed-block" && hash(extractBlock(current)?.text ?? "") === item.blockHash;
       } catch { matches = false; }
     }
-    operations.push({ ...item, record: item, status: matches ? "unchanged" : "conflict", reason: matches ? null : "unselected managed target drifted; preserve it" });
+    operations.push({ ...item, record: item, status: matches ? "unchanged" : context.hostContract ? "retained-drift" : "conflict", reason: matches ? null : "unselected managed target drifted; preserve it" });
   }
   return operations;
 }
 
 async function applyOwnershipReconciliation(context, plan) {
   if (plan.some((item) => item.status === "conflict")) throw new Error("refusing ownership reconciliation with conflicts");
-  if (!plan.some((item) => ["adopt", "retire"].includes(item.status))) return context.previousState;
+  if (context.hostContract && await hostContractFingerprint(context) !== context.hostContractDigest) throw new Error("host contract sources changed during reconciliation; no targets written");
+  if (!plan.some((item) => ["adopt", "retire"].includes(item.status)) && JSON.stringify(context.previousState.hostContract ?? null) === JSON.stringify(hostContractState(context).hostContract ?? null)) return context.previousState;
   // Recheck the complete target plan and ledger immediately before mutation.
   const ledgerBefore = await readFile(context.statePath);
   const currentState = JSON.parse(ledgerBefore.toString("utf8"));
@@ -802,6 +918,7 @@ async function applyOwnershipReconciliation(context, plan) {
   if (JSON.stringify(fresh) !== JSON.stringify(plan)) throw new Error("ownership targets changed during reconciliation");
   const state = {
     ...context.previousState,
+    ...hostContractState(context),
     agentOsVersion: context.bundle.package.version,
     manifestDigest: hash(JSON.stringify(context.bundle)),
     updatedAt: new Date().toISOString(),
@@ -1376,6 +1493,7 @@ async function statusReport(context, catalogue = false) {
   const readinessSummary = Object.fromEntries([...new Set(tools.map((tool) => tool.readiness.status))].sort().map((status) => [status, tools.filter((tool) => tool.readiness.status === status).length]));
   const report = {
     reportSchema: 2,
+    ...hostContractState(context),
     installed: health.installed,
     profile: context.profile.id,
     packs: context.packs.map((item) => item.id),
@@ -1405,8 +1523,17 @@ async function statusReport(context, catalogue = false) {
     for (const tool of selectedTools(context)) {
       if (!tool.command || !(await exists(join(context.codexHome, "skills", tool.id, "SKILL.md")))) continue;
       const source = context.bundle.sources.sources.find((item) => item.id === tool.source);
+      const variant = context.hostContract?.variants.tools?.[tool.id];
+      let declaredPin = source?.pin ?? null;
+      if (variant) {
+        const text = await readText(variant.skillSource);
+        const frontmatter = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+        const pin = frontmatter?.match(/^source_pin:\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^#\r\n]*?))\s*(?:#.*)?$/m);
+        declaredPin = pin ? (pin[1] ?? pin[2] ?? pin[3]).trim() || null : null;
+      }
       toolCommands.push({ group: "personal-slash-commands", id: tool.id,
-        description: `${tool.command.purpose} Contract ${source.pin}.`,
+        description: variant ? `${tool.command.purpose}${declaredPin ? ` Declared contract pin ${declaredPin}.` : " Selected contract variant; no source pin declared."}` : `${tool.command.purpose} Contract ${source.pin}.`,
+        declaredSourcePin: declaredPin, contractSource: variant?.skillPath ?? "manifest/sources.json", installedBinaryVersion: "not-probed",
         source: "manifest/tools.json", invocation: tool.command.invocation,
         sourcePath: `<CODEX_HOME>/skills/${tool.id}/SKILL.md`, status: "installed" });
     }
@@ -1627,6 +1754,10 @@ async function uninstallPlan(context) {
   if (!context.previousState) return [];
   const operations = [];
   for (const item of context.previousState.managed ?? []) {
+    if (context.hostContract?.rules?.mode === "host-owned" && item.id === "codex:allow-rules" && isAbsolute(item.path) && ensureUnder(context.userHome, item.path, "managed-state target") === item.path) {
+      operations.push({ ...item, status: "preserved-host-owned", reason: context.hostContract.rules.reason });
+      continue;
+    }
     if (!isAbsolute(item.path) || ensureUnder(context.userHome, item.path, "managed-state target") !== item.path
         || await symlinkAncestor(item.path)) {
       operations.push({ ...item, status: "conflict", reason: "refusing aliased managed-state target or symlink ancestor" });
@@ -1686,7 +1817,8 @@ async function applyUninstall(context, plan) {
       await rm(operation.path, { force: true });
     }
   }
-  const state = { ...context.previousState, managed: [], uninstalledAt: new Date().toISOString() };
+  const retainedPaths = new Set(plan.filter((item) => item.status === "preserved-host-owned").map((item) => item.path));
+  const state = { ...context.previousState, managed: (context.previousState.managed ?? []).filter((item) => retainedPaths.has(item.path)), uninstalledAt: new Date().toISOString() };
   await atomicWrite(context.statePath, `${JSON.stringify(state, null, 2)}\n`);
   return state;
 }
@@ -1709,7 +1841,7 @@ function printHuman(object) {
 async function main(options = parseArgs(process.argv.slice(2)), locked = false) {
   const command = options._[0] ?? "help";
   if (["help", "--help", "-h"].includes(command)) {
-    console.log("Usage: agent-os <setup|install|vault|status|doctor|update|reconcile-instructions|reconcile-ownership|safe-uninstall|live-cutover|live-rollback|render-tool|validate> [--profile ID] [--packs a,b] [--tools a,b] [--hosts codex,claude-code] [--home PATH] [--legacy-root PATH] [--safe] [--adopt-existing] [--apply] [--json]");
+    console.log("Usage: agent-os <setup|install|vault|status|doctor|update|reconcile-instructions|reconcile-ownership|safe-uninstall|live-cutover|live-rollback|render-tool|validate> [--profile ID] [--host-contract REPO_RELATIVE_JSON] [--packs a,b] [--tools a,b] [--hosts codex,claude-code] [--home PATH] [--legacy-root PATH] [--safe] [--adopt-existing] [--apply] [--json]");
     console.log("Vault adapters: agent-os vault bind --kind agent-secrets --root /absolute/path [--helper scripts/agent-secrets] [--apply]; agent-os vault unbind [--apply]");
     return;
   }
@@ -1726,6 +1858,16 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
     const id = options._[1];
     const tool = bundle.tools.tools.find((item) => item.id === id);
     if (!tool) throw new Error("Usage: agent-os render-tool <tool-id>");
+    if (options["host-contract"] !== undefined) {
+      const path = await sourcePath(options["host-contract"], "--host-contract");
+      const selection = await loadSelection(path, { tools: bundle.tools.tools, commands: bundle.commands.commands, skills: bundle.skills.skills });
+      if (!selection.tools.includes(id)) throw new Error(`tool is not selected by the host contract: ${id}`);
+      const variant = selection.variants.tools?.[id];
+      if (variant) {
+        process.stdout.write(await readText(options.routing ? variant.routingSource : variant.skillSource));
+        return;
+      }
+    }
     const source = byId(bundle.sources.sources).get(tool.source);
     process.stdout.write(options.routing ? await readText(join(REPO_ROOT, "templates", "local-tools", tool.id, "routing.md")) : renderToolSkill(tool, source));
     return;

@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { portablePath } from './portable-test-support.mjs';
 
 function setup(home, apply = false) {
   const result = spawnSync(process.execPath, ["bootstrap/cli.mjs", "setup", "--home", home, "--safe", "--json", ...(apply ? ["--apply"] : [])], { encoding: "utf8" });
@@ -16,9 +17,9 @@ test("Pamphlet installs a complete skill package on both hosts", async (context)
   context.after(() => rm(temporary, { recursive: true, force: true }));
   const home = join(temporary, "user");
   const preview = setup(home);
-  const entries = preview.operations.filter((item) => item.path.endsWith(".codex/skills/pamphlet/SKILL.md"));
+  const entries = preview.operations.filter((item) => portablePath(item.path).endsWith(".codex/skills/pamphlet/SKILL.md"));
   assert.equal(entries.length, 1);
-  assert.equal(preview.operations.some((item) => item.path.endsWith(".claude/commands/pamphlet.md")), false);
+  assert.equal(preview.operations.some((item) => portablePath(item.path).endsWith(".claude/commands/pamphlet.md")), false);
   setup(home, true);
   const canonical = await readFile("skills/pamphlet/SKILL.md", "utf8");
   for (const host of [".codex", ".claude"]) {

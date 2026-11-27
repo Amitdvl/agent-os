@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { portablePath } from './portable-test-support.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const coreSkills = ["systematic-debugging", "react-best-practices"];
@@ -26,7 +27,7 @@ async function filesUnder(directory, base = directory) {
     if (entry.isDirectory()) result.push(...await filesUnder(path, base));
     else {
       assert.ok(entry.isFile(), `Package must contain portable regular files: ${path}`);
-      result.push(relative(base, path));
+      result.push(portablePath(relative(base, path)));
     }
   }
   return result.sort();
@@ -70,7 +71,7 @@ test("core installs the canonical debugging and React packages without creator-o
   const repeat = run(args);
   assert.equal(repeat.conflicts, 0);
   for (const id of coreSkills) {
-    const operations = repeat.operations.filter((operation) => operation.path.includes(`/skills/${id}/`));
+    const operations = repeat.operations.filter((operation) => portablePath(operation.path).includes(`/skills/${id}/`));
     assert.ok(operations.length > 0);
     assert.ok(operations.every((operation) => operation.status === "unchanged"), `${id} installation is not stable on replay`);
   }

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { portablePath } from './portable-test-support.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGE = join(ROOT, "skills", "goal-supervisor");
@@ -22,7 +23,7 @@ async function filesUnder(root, directory = root) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) result.push(...await filesUnder(root, path));
-    else if (entry.isFile()) result.push(relative(root, path));
+    else if (entry.isFile()) result.push(portablePath(relative(root, path)));
   }
   return result.sort();
 }
@@ -44,7 +45,7 @@ test("core setup installs the complete supervisor package byte-for-byte for both
   const preview = run(["setup", "--home", home, "--safe", "--json"]);
   for (const host of ["codex", "claude-code"]) {
     for (const file of sourceFiles) {
-      assert.ok(preview.operations.some((item) => item.id === `${host}:skill:goal-supervisor:${file}`),
+      assert.ok(preview.operations.some((item) => portablePath(item.id) === `${host}:skill:goal-supervisor:${file}`),
         `missing ${host} package operation for ${file}`);
     }
   }
@@ -71,7 +72,7 @@ test("core setup installs the complete supervisor package byte-for-byte for both
 
   const repeat = run(["setup", "--home", home, "--safe", "--apply", "--json"]);
   assert.equal(repeat.conflicts, 0);
-  const packageOperations = repeat.operations.filter((item) => item.path.includes("/skills/goal-supervisor/"));
+  const packageOperations = repeat.operations.filter((item) => portablePath(item.path).includes("/skills/goal-supervisor/"));
   assert.equal(packageOperations.length, sourceFiles.length * 2);
   assert.ok(packageOperations.every((item) => item.status === "unchanged"));
 });
@@ -87,10 +88,10 @@ for (const reference of ["references/auditor-contract.md", "references/worker-co
     }
 
     const repair = run(["setup", "--home", home, "--safe", "--json"]);
-    const packageOperations = repair.operations.filter((item) => item.path.includes("/skills/goal-supervisor/"));
+    const packageOperations = repair.operations.filter((item) => portablePath(item.path).includes("/skills/goal-supervisor/"));
     assert.equal(packageOperations.length, 8);
     for (const host of ["codex", "claude-code"]) {
-      assert.equal(packageOperations.find((item) => item.id === `${host}:skill:goal-supervisor:${reference}`)?.status,
+      assert.equal(packageOperations.find((item) => portablePath(item.id) === `${host}:skill:goal-supervisor:${reference}`)?.status,
         "create", `${host} missing contract must be repairable`);
     }
     assert.equal(packageOperations.filter((item) => item.status === "unchanged").length, 6);
@@ -105,7 +106,7 @@ for (const reference of ["references/auditor-contract.md", "references/worker-co
     await writeFile(driftedPath, changedContract);
     const preview = run(["setup", "--home", home, "--safe", "--json"]);
     assert.equal(preview.conflicts, 1);
-    const conflict = preview.operations.find((item) => item.id === `codex:skill:goal-supervisor:${reference}`);
+    const conflict = preview.operations.find((item) => portablePath(item.id) === `codex:skill:goal-supervisor:${reference}`);
     assert.equal(conflict?.status, "conflict");
     assert.equal(conflict?.reason, "managed file drifted");
     const refused = spawnSync(process.execPath,
@@ -167,20 +168,30 @@ test("installed discovery metadata asks for a proposal and generated host instru
   // availability on either host, recovery safety, or cooperative stop timing.
 });
 
-test("model routing stays consistent across the supervisor, goal, orchestration and global policy", async () => {
+test("model routing respects the allowed global contract and routed skill guidance", async () => {
+  const globalPolicy = (await readFile(join(ROOT, "policies/orchestration.md"), "utf8")).replace(/\s+/g, " ");
+  for (const model of ['gpt-6.1-sol', 'gpt-6.1-terra']) {
+    assert.ok(globalPolicy.includes(model), `global routing omits allowed model ${model}`);
+  }
+  assert.match(globalPolicy, /Never (?:select|use).*Ultra/, 'global routing lost the Ultra exclusion');
+  assert.match(globalPolicy, /(?:runtime|supported).*effort|effort.*(?:runtime|supported)/i, 'effort must respect runtime support');
   const paths = [
-    "policies/orchestration.md",
     "skills/goal-supervisor/SKILL.md",
     "skills/goal-prompt/SKILL.md",
     "skills/orchestration/SKILL.md",
   ];
   for (const path of paths) {
     const text = (await readFile(join(ROOT, path), "utf8")).replace(/\s+/g, " ");
-    for (const tier of ["GPT-5.6 Terra Medium", "GPT-6 Sol Medium", "GPT-6.1 Sol High"]) {
-      assert.ok(text.includes(tier), `${path} omits ${tier}`);
-    }
-    assert.match(text, /fresh (?:worker )?context/i, `${path} omits fresh context`);
-    assert.match(text, /Ultra/, `${path} omits the Ultra exclusion`);
+    assert.doesNotMatch(text, /GPT-5\.6 Terra Medium|GPT-6 Sol Medium/, `${path} routes work to an owner-disallowed tier`);
+    assert.match(text, /(?:host|human|configured|allowed).*(?:model|restriction)|(?:model|restriction).*(?:host|human|configured|allowed)/i,
+      `${path} must bind routing to the effective host/human restrictions`);
+    // The entrypoint can route to focused details rather than duplicating model
+    // names and every effort rule in the always-loaded prompt.
+    const guidance = path === 'skills/orchestration/SKILL.md'
+      ? `${text} ${(await readFile(join(ROOT, 'skills/orchestration/references/coordination.md'), 'utf8')).replace(/\s+/g, ' ')}`
+      : text;
+    if (path === 'skills/orchestration/SKILL.md') assert.match(text, /\]\(references\/coordination\.md\)/, 'entrypoint lost the model/staffing guidance route');
+    assert.match(guidance, /fresh(?: compact)? (?:worker )?context/i, `${path} omits fresh context`);
     assert.match(text, /accept/i, `${path} omits acceptance fidelity`);
   }
 });

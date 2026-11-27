@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { textLF } from './portable-test-support.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -56,7 +57,7 @@ test("default completion requires publishing intended work without overriding sc
     "leave the work explicitly unfinished",
     "Read-only and exploratory tasks do not require commits or merges",
   ]) assert.ok(core.includes(phrase), `default completion policy is missing: ${phrase}`);
-  const skill = await readFile(join(ROOT, "commands", "trunk-finish", "SKILL.md"), "utf8");
+  const skill = textLF(await readFile(join(ROOT, "commands", "trunk-finish", "SKILL.md"), "utf8"));
   for (const phrase of ["even\nwithout an explicit finish invocation", "A pushed feature branch alone is not completion", "Verify the intended commits are included in the remote default branch", "Never promote unrelated commits"])
     assert.ok(skill.includes(phrase), `finish skill is missing: ${phrase}`);
 });

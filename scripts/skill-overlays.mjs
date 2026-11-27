@@ -7,6 +7,15 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+export function reviewedSource(bytes, expectedHash, id) {
+  if (hash(bytes) === expectedHash) return bytes;
+  // Git may check reviewed Markdown out with CRLF. Accept only the exact
+  // approved LF text; all other byte/content changes still fail closed.
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  const canonical = Buffer.from(text.replace(/\r\n/g, '\n'), 'utf8');
+  if (hash(canonical) !== expectedHash) throw new Error(`Overlay source changed: ${id}`);
+  return canonical;
+}
 export async function inspectOverlays(pluginRoot, mode = 'preview') {
   if (!['preview', 'check', 'apply'].includes(mode)) throw new Error('Unknown overlay mode');
   const base = await realpath(pluginRoot);
@@ -20,8 +29,8 @@ export async function inspectOverlays(pluginRoot, mode = 'preview') {
     if (!target.startsWith(base + sep)) throw new Error('Overlay target escapes plugin root');
     const source = await realpath(resolve(root, item.source));
     if (!source.startsWith(root + sep)) throw new Error('Overlay source escapes repository');
-    const [actual, expected] = await Promise.all([readFile(target), readFile(source)]);
-    if (hash(expected) !== item.overlaySha256) throw new Error(`Overlay source changed: ${item.id}`);
+    const [actual, sourceBytes] = await Promise.all([readFile(target), readFile(source)]);
+    const expected = reviewedSource(sourceBytes, item.overlaySha256, item.id);
     const actualHash = hash(actual);
     const state = actualHash === item.overlaySha256 ? 'match' : actualHash === item.originalSha256 ? 'reviewed-original' : 'unreviewed';
     plans.push({ id: item.id, target, expected, state });

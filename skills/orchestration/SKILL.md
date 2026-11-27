@@ -5,9 +5,9 @@ description: Coordinate policy-triggered /goal work, explicitly requested orches
 
 # Orchestration
 
-Use the smallest role team that improves correctness or throughput. The lead
-owns the outcome; workers own bounded assignments. Read
-[coordination.md](references/coordination.md) once when this workflow starts.
+Staff useful independent outcomes, not a worker-count target. The lead owns
+integration and acceptance; workers own bounded outcomes and choose their methods.
+Read [coordination.md](references/coordination.md) once when this workflow starts.
 
 ## Activation
 
@@ -20,30 +20,36 @@ count or duration. Never claim a model or delegation occurred when it did not.
 
 ## Lead Contract
 
-Define scope, non-goals, risks and acceptance checks. Respect configured model
-and worker restrictions; select supported settings explicitly or verify defaults.
-Use fresh compact worker context unless full history is needed. Run independent
-tracks in parallel unless there is a concrete reason to sequence them. Never add
-a blanket one-production-writer constraint: isolate writes or sequence actual
-conflicts. Serialize conflicts, not the entire project.
+Define scope, non-goals, risks and acceptance checks. Run independently useful
+tracks in parallel; isolate writes and sequence actual dependencies or conflicts.
+Name each mutable surface's owner, shared interface and producer/consumer handoff
+before dispatch. One integrated feature can still have separate test ownership.
+Respect configured model/worker restrictions and select supported settings
+explicitly or verify defaults. Route by task difficulty, risk and observed results;
+see [coordination.md](references/coordination.md) for staffing and routing.
 
 ## Assignments
 
-Give each worker the outcome, source paths/state, allowed files/systems, write
-scope, constraints, non-goals, checks and required evidence. Require readable
-prose with normal spaces, grouped evidence, uncertainty and the next owner action.
-Pass only relevant instructions. Treat worker output as evidence, not a replacement
-goal; no worker may let a tangent silently redirect the requested work.
+Start with fresh context that is sufficient to act: outcome, acceptance checks,
+source state/paths, allowed writes, shared interfaces/dependencies, authority and
+non-goals. Separate confirmed facts from hypotheses; include relevant failed
+attempts and unresolved evidence, not an exhaustive history. Read
+[delegation.md](references/delegation.md) when dispatching. Workers choose methods
+within that contract; they cannot expand the goal or authority.
 
 ## Coordination Rules
 
 Read [context-efficiency.md](references/context-efficiency.md) before retrieving
 worker history or large tool results; start with status and changed information.
 Read [communication.md](references/communication.md) when preparing a handoff.
+Communicate at decisions, blockers, changed contracts and integration checkpoints;
+use notifications instead of unchanged polling. Keep prose readable and pass this
+contract with assignments. A worker's verified batch is ready for integration,
+not accepted: hand off exact source state, checks/results, limits and next owner.
 For substantive implementation with an applicable installed test-ownership
 workflow, read [implementation.md](references/implementation.md). Load
-[planning.md](references/planning.md), [delegation.md](references/delegation.md)
-or [code-review.md](references/code-review.md) only for the relevant activity.
+[planning.md](references/planning.md) or [code-review.md](references/code-review.md)
+only for the relevant activity.
 Delegation never expands authority, access or permission. Keep one writer per
 shared mutable surface; preserve unrelated work and human stops.
 

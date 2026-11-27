@@ -1,18 +1,59 @@
 # Coordination details
 
-Read this when orchestration is active. Global and project instructions control
-activation, model restrictions, authority, and completion. These procedures do
-not authorize extra external actions or replace the requested outcome.
+Read when orchestration starts. Host and project rules control activation,
+models, authority and completion. This reference grants no external-write or
+chat-creation authority.
 
-- Delegate bounded assignments with allowed files/systems, constraints, verification, and required evidence. Do not allow concurrent edits to shared mutable surfaces; sequence work or isolate it in worktrees.
-- Increase throughput when independent work can finish faster and more efficiently in parallel. Keep available agent slots productively assigned to bounded, non-overlapping work; replenish finished lanes promptly, and stagger expensive shared tests or native work when contention would slow the whole task. Report the actual active-agent count and runtime limit rather than implying concurrency that is unavailable.
-- For a broad outcome the user explicitly wants accelerated, derive top-level acceptance workstreams from the remaining goal, assign bounded outcome contracts, and let workers reason from first principles within their ownership and evidence limits. Aim to sustain about ten confirmed active, independently useful lanes when work, tools, and host resources permit. Use worker notifications and cursor-aware waits where available. Reconcile the lane roster with one compact, batched status check at each worker handoff, blocker, or integration checkpoint. Avoid fixed-interval worker status polling. If a wait times out with no change, resume useful work until the next checkpoint. Replenish useful lanes when those checks show available capacity. Read full worker histories only when needed to review a handoff or diagnose a failure. Use local agents, Codex pages, and isolated CLI sessions as needed. Scale back only for observed contention, conflicting ownership, or exhausted useful work, and report the reason.
-- Give production workers high-level domain or player-journey outcomes that persist through their dependent steps: evidence recovery, implementation, connected operation, focused verification, correction, and the next source-ready family. Let each worker plan the order from first principles inside exclusive ownership. A single test, note, or one-off fix is a checkpoint, not the whole assignment, unless it proves a real blocker or completes the outcome. Hand coherent verified batches to the lead promptly while the worker continues useful work; assign independent reviewers to challenge the integrated result.
-- When delegated work requires another owner to integrate, review, verify, unblock, or continue it, deliver a direct handoff before calling that work complete. Name the exact branch, commit or artifact, checks and evidence, remaining gaps, and the action needed from the receiver; verify delivery through the supported coordination channel. Do not notify the lead for self-contained work or information already delivered that needs no lead action, and do not send duplicate status messages. If the necessary handoff cannot be sent under the tool's authority or access rules, report the undelivered handoff as a blocker.
-- For an explicit short deadline, create a supported task clock or heartbeat with a known stop time, inspect actual progress at meaningful checkpoints, and redirect capacity to the critical path. Plan dependency order and non-overlapping write scopes before scaling a wave; measure accepted integrated behavior and verification, not launch count. A clock does not waive source provenance or final acceptance.
-- At each integration handoff and before assigning new work, reconcile the active backlog with current commits, evidence, and test results. Close completed rows, update stale blockers, merge duplicates, and reprioritize source-ready work. Preserve unresolved historical gaps and provenance.
-- When the user explicitly asks for more parallel capacity than the current agent runtime allows, use separate Codex pages to run additional bounded, independent workstreams when that capability is available. Give each page an isolated checkout and explicit file ownership, replenish pages after their assignments finish while useful work remains, coordinate integration centrally, and report the number actually running rather than counting idle pages as capacity or completion.
-- Treat every task and goal as a five-hour delivery target from its latest human start or reset, regardless of size. Immediately decompose independent outcome work, use the available parallel capacity aggressively, and keep useful lanes replenished; do not spend long stretches serially debugging while independent work waits. Recheck the critical path and accepted output at meaningful checkpoints. If the target is at risk, add bounded lanes or change the approach around the observed bottleneck. Preserve the actual acceptance criteria and report any remaining gap truthfully at the five-hour mark; a deadline never turns partial evidence into completion.
-- If Codex App page creation is stalled or unavailable, use the installed Codex CLI to run bounded independent sessions in isolated Git worktrees when that increases useful throughput. Keep assignments non-overlapping, integrate centrally, and report CLI sessions separately from visible app pages, counting only sessions confirmed running.
-- A local collaboration runtime's agent-slot limit applies only to that interface, not to the project's total parallel capacity. Do not impose an arbitrary fixed cap on independent Codex pages or CLI sessions; add bounded, isolated lanes while they improve net throughput, and scale back for measured resource contention, conflicting ownership, or verification cost. Count and report only sessions confirmed running.
-- Continuously identify the highest-leverage current blocker. Dispatch bounded evidence-recovery lanes when source is missing and bounded implementation or fix lanes when evidence is ready; promptly replenish, stop, or reprioritize lanes according to accepted progress. Preserve independent verification and avoid contention or shared-file conflicts.
+## Useful parallel work
+
+Derive workstreams from remaining acceptance outcomes and critical uncertainties.
+Give production workers continuing domain or user-journey outcomes, including
+their evidence recovery, implementation, focused checks and corrections. Let
+workers choose the order and methods inside their ownership. A coherent verified
+batch can move to integration while independent work continues.
+
+Add a worker when the outcome can progress independently and its expected benefit
+exceeds context, coordination and integration costs. Do not create filler work or
+keep a numerical lane target. Do not impose a blanket single-writer project: keep
+one writer per shared mutable surface and isolate independent changes. Name the
+surface owner, shared interface, dependency and receiving owner before dispatch;
+renegotiate a changed interface before consumers build against it.
+
+At a handoff, blocker or integration checkpoint, reconcile accepted work,
+candidate batches, stale blockers and remaining source-ready outcomes. Reassign
+finished workers when another useful independent outcome remains; otherwise
+release them. Stop or redirect lanes when evidence invalidates their purpose.
+Stagger expensive shared tests and coordinate broad verification at the lead;
+reuse valid unchanged evidence without skipping required checks.
+
+Use notifications and supported cursor-aware waits. A timeout is not changed
+status. Work on an independent lead responsibility instead of repeatedly polling.
+Report actual running agents and runtime limits when capacity matters. Additional
+Codex pages or isolated CLI sessions may help when explicitly authorized and
+supported; count only confirmed running work and reconcile uncertain launches
+before retrying. Runtime capacity is not a target to fill.
+
+## Deadline and model decisions
+
+Treat every task and goal as a five-hour delivery target from its latest human
+start or reset. Recheck the critical path and accepted outcomes at meaningful
+checkpoints. If the target is at risk, remove the observed bottleneck, change the
+approach or add useful independent work. For an explicit short deadline, use a
+supported clock or heartbeat with a known stop time. A deadline never relaxes
+authority, source provenance, required tests or final acceptance; report gaps
+truthfully at the target.
+
+Choose only models and worker types allowed by the host. Select supported model
+and effort explicitly or verify defaults; never claim an unaccepted setting.
+Within those limits, use task difficulty, failure consequences and representative
+evidence to choose effort. Do not route by a model's name alone or assume a lower
+effort is cheaper overall. Escalate demonstrated reasoning difficulty or rework,
+not missing access, assets or a tool failure. Keep high-risk independent review
+appropriately capable. If no allowed setting is available, leave the assignment
+undispatched and report the limitation.
+
+When evaluating routing, hold source state and acceptance criteria fixed. Count
+all worker usage, cached/uncached input, output including reasoning, calls,
+latency, failed attempts and integration rework per accepted outcome. Change one
+decision at a time when comparing alternatives; a short prompt or lower setting
+alone proves no saving. Do not create an unrequested budget or monitoring project.

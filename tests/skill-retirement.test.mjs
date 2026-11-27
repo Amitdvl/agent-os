@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { portablePath } from './portable-test-support.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const retired = ["superpowers", "subagent-driven-development", "sentry", "remotion-best-practices"];
@@ -29,7 +30,7 @@ async function filesUnder(directory, base = directory) {
     if (entry.isDirectory()) files.push(...await filesUnder(target, base));
     else {
       assert.ok(entry.isFile(), `Nonportable package entry: ${target}`);
-      files.push(relative(base, target));
+      files.push(portablePath(relative(base, target)));
     }
   }
   return files.sort();
@@ -80,7 +81,7 @@ for (const [packs, ids] of [["core", ["orchestration", "cover-project"]], ["core
     const replay = cli(args);
     assert.equal(replay.conflicts, 0);
     for (const id of ids) {
-      const operations = replay.operations.filter((operation) => operation.path.includes(`/skills/${id}/`));
+      const operations = replay.operations.filter((operation) => portablePath(operation.path).includes(`/skills/${id}/`));
       assert.ok(operations.length > 0, `No installation operations found for ${id}`);
       assert.ok(operations.every((operation) => operation.status === "unchanged"), `${id} is not stable on replay`);
     }

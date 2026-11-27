@@ -139,6 +139,30 @@ def scan(repo, scope, message_file=None):
     return 1 if findings else 0
 
 
+def hook_script(scope, message_file=False):
+    """Select a usable Python 3 at execution, without embedding machine paths.
+
+    A Windows Store python3 alias can exist but fail to execute. Probe each
+    supported interpreter rather than trusting command lookup. Once selected,
+    propagate the scanner's exit code; never retry a failed scan elsewhere.
+    """
+    arguments = f".agents/publication-safety/guard.py scan --repo . --scope {scope}"
+    if message_file:
+        arguments += ' --message-file "$1"'
+    probe = "import sys; sys.exit(0 if sys.version_info.major == 3 else 1)"
+    return (f"#!/bin/sh\nset -eu\n"
+            f"for python in python3 python; do\n"
+            f"  if \"$python\" -c '{probe}' >/dev/null 2>&1; then\n"
+            f"    exec \"$python\" {arguments}\n"
+            f"  fi\n"
+            f"done\n"
+            f"if py -3 -c '{probe}' >/dev/null 2>&1; then\n"
+            f"  exec py -3 {arguments}\n"
+            f"fi\n"
+            f"printf '%s\\n' 'publication safety: a working Python 3 interpreter is required' >&2\n"
+            f"exit 2\n").encode("utf-8")
+
+
 def install(repo):
     validate(repo)
     # A missing key is normal; any existing hook path belongs to its owner.
@@ -159,7 +183,8 @@ def install(repo):
     if hooks.exists() or hooks.is_symlink() or instructions.is_symlink():
         raise RuntimeError("existing hook directory or linked instructions: integrate manually")
     block = ("\n## Publication safety\n\nBefore every commit or push, run "
-             "`python3 .agents/publication-safety/guard.py scan --repo . --scope all`; "
+             "`.agents/publication-safety/guard.py scan --repo . --scope all` with a verified "
+             "Python 3 interpreter (`python3`, `python`, or `py -3`); "
              "resolve findings without printing values. Never bypass hooks with `--no-verify`. "
              "Before public release, run the independent history scanner and review non-code surfaces.\n")
     prior = instructions.read_text() if instructions.exists() else ""
@@ -167,9 +192,9 @@ def install(repo):
         raise RuntimeError("existing publication instructions: integrate manually")
     outputs = {
         target: Path(__file__).read_bytes(),
-        hooks / "pre-commit": b'#!/bin/sh\nset -eu\nexec python3 .agents/publication-safety/guard.py scan --repo . --scope staged\n',
-        hooks / "commit-msg": b'#!/bin/sh\nset -eu\nexec python3 .agents/publication-safety/guard.py scan --repo . --scope commit-message --message-file "$1"\n',
-        hooks / "pre-push": b'#!/bin/sh\nset -eu\nexec python3 .agents/publication-safety/guard.py scan --repo . --scope outgoing\n',
+        hooks / "pre-commit": hook_script("staged"),
+        hooks / "commit-msg": hook_script("commit-message", message_file=True),
+        hooks / "pre-push": hook_script("outgoing"),
         workflow: b'name: Publication safety\non: [pull_request, push]\npermissions:\n  contents: read\njobs:\n  guard:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - run: python3 .agents/publication-safety/guard.py scan --repo . --scope all\n',
     }
     for path in outputs:

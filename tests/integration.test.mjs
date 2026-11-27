@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { platform } from "node:os";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { portablePath } from './portable-test-support.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = join(ROOT, "bootstrap", "cli.mjs");
@@ -304,7 +305,7 @@ test("status and doctor report an unmanaged dangling host skill link", async (co
   run(["setup", "--home", home, "--safe", "--apply", "--json"], 0, noTools);
   await symlink(join(root, "vanished-skill"), join(home, ".codex", "skills", "unmanaged-broken"));
   const status = JSON.parse(run(["status", "--home", home, "--json"], 0, noTools).stdout);
-  assert.ok(status.drift.some((item) => item.path.endsWith("/.codex/skills/unmanaged-broken") && item.status === "broken-target"));
+  assert.ok(status.drift.some((item) => portablePath(item.path).endsWith("/.codex/skills/unmanaged-broken") && item.status === "broken-target"));
   const doctor = JSON.parse(run(["doctor", "--home", home, "--json"], 1, noTools).stdout);
   assert.equal(doctor.ok, false);
   assert.equal(doctor.coreChecks.find((item) => item.id === "managed-state").ok, false);

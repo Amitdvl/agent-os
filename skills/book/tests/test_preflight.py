@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support import SKILL_ROOT, clean_path, load_script, make_executable
+from tests.support import SKILL_ROOT, clean_path, load_script, make_version_tool
 
 
 class PreflightTests(unittest.TestCase):
@@ -18,8 +19,8 @@ class PreflightTests(unittest.TestCase):
     def _fake_tools(self, root: Path) -> Path:
         bin_dir = root / "fake bin"
         bin_dir.mkdir()
-        make_executable(bin_dir / "pandoc", "echo 'pandoc 3.7.0'")
-        make_executable(bin_dir / "epubcheck", "echo 'EPUBCheck v5.2.1'")
+        make_version_tool(bin_dir / "pandoc", "pandoc 3.7.0")
+        make_version_tool(bin_dir / "epubcheck", "EPUBCheck v5.2.1")
         return bin_dir
 
     def _fake_skill(self, root: Path) -> Path:
@@ -78,8 +79,8 @@ class PreflightTests(unittest.TestCase):
             root = Path(temp)
             bin_dir = root / "bin"
             bin_dir.mkdir()
-            make_executable(bin_dir / "pandoc", "echo 'pandoc 3.7.0'")
-            make_executable(bin_dir / "java", "echo 'EPUBCheck v5.3.0'")
+            make_version_tool(bin_dir / "pandoc", "pandoc 3.7.0")
+            make_version_tool(bin_dir / "java", "EPUBCheck v5.3.0")
             jar = root / "epubcheck.jar"
             jar.write_bytes(b"placeholder")
             skill_root = self._fake_skill(root)
@@ -100,8 +101,8 @@ class PreflightTests(unittest.TestCase):
             root = Path(temp)
             bin_dir = root / "bin"
             bin_dir.mkdir()
-            make_executable(bin_dir / "pandoc", "echo 'pandoc 3.7.0'")
-            make_executable(bin_dir / "java", "echo 'Invalid or corrupt jarfile' >&2; exit 1")
+            make_version_tool(bin_dir / "pandoc", "pandoc 3.7.0")
+            make_version_tool(bin_dir / "java", stderr="Invalid or corrupt jarfile", exit_code=1)
             jar = root / "epubcheck.jar"
             jar.write_bytes(b"not a jar")
             result = self.preflight.run_preflight(
@@ -120,8 +121,8 @@ class PreflightTests(unittest.TestCase):
             root = Path(temp)
             bin_dir = root / "bin"
             bin_dir.mkdir()
-            make_executable(bin_dir / "pandoc", "echo 'pandoc 3.7.0'")
-            make_executable(bin_dir / "epubcheck", "exit 0")
+            make_version_tool(bin_dir / "pandoc", "pandoc 3.7.0")
+            make_version_tool(bin_dir / "epubcheck")
             result = self.preflight.run_preflight(
                 root / "books",
                 skill_root=self._fake_skill(root),
@@ -161,7 +162,7 @@ class PreflightTests(unittest.TestCase):
                 "--skill-root", str(skill_root),
                 "--json",
             ]
-            env = {"PATH": clean_path(bin_dir), "TMPDIR": str(root)}
+            env = {**os.environ, "PATH": clean_path(bin_dir), "TMPDIR": str(root)}
             completed = subprocess.run(command, text=True, capture_output=True, env=env, check=False)
             self.assertEqual(completed.returncode, 0, completed.stderr)
             payload = json.loads(completed.stdout)

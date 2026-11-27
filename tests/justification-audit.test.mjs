@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { portablePath } from './portable-test-support.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = join(ROOT, "bootstrap", "cli.mjs");
@@ -15,7 +16,7 @@ async function filesUnder(root, directory = root) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) files.push(...await filesUnder(root, path));
-    else if (entry.isFile()) files.push(relative(root, path));
+    else if (entry.isFile()) files.push(portablePath(relative(root, path)));
   }
   return files.sort();
 }
@@ -41,7 +42,7 @@ test("fresh core installs both review packages and registers only installed skil
 
   const preview = run(["setup", "--home", home, "--safe", "--json"]);
   for (const id of IDS) {
-    assert.ok(preview.operations.some((item) => item.id === `codex:skill:${id}:references/sources.md`));
+    assert.ok(preview.operations.some((item) => portablePath(item.id) === `codex:skill:${id}:references/sources.md`));
   }
   run(["setup", "--home", home, "--safe", "--apply", "--json"]);
 

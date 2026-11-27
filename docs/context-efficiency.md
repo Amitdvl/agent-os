@@ -66,10 +66,29 @@ requirements. Explicit draft, PR-only, local-only and no-push limits control.
 
 ## Validation and measurement
 
+Delegation owns outcomes rather than scripts for workers to follow. The existing
+orchestration entrypoint and references carry six related decisions: useful
+outcome-based staffing; explicit mutable ownership, interfaces and dependencies;
+sufficient fresh context separating facts, hypotheses and relevant failures;
+event-driven communication; exact evidence handoffs that distinguish ready for
+integration from accepted; and empirical model/effort routing within host limits.
+The owner template retains every-goal activation, Sol/Terra restrictions, the
+five-hour target, authority and independent final acceptance. No worker-count
+target, new skill entry or mandatory task form is introduced.
+
 Run the helper tests and package/twin tests, then the repository's required
 validation, full tests and diff check. Exercise verification-only, policy-triggered
 small goals, constrained finish requests, failed workers, oversized histories,
 and handoffs needing full evidence. Keep required security and completion gates.
+
+Representative trials should include a dependent producer/consumer interface,
+overlapping proposed writes, a misleading hypothesis plus an actual failed
+attempt, a blocked worker needing another owner's action, and a locally passing
+candidate whose integrated acceptance fails. Check the resulting dispatch,
+coordination and acceptance decisions, not whether an agent repeats particular
+headings. For model/effort trials, keep the state and acceptance criteria fixed,
+include all workers and lead integration, and preserve capable independent
+review. A small sample supports a local finding, not a universal routing claim.
 
 Report instruction words/characters and serialized-result characters as text
 measurements. Do not call them measured token or subscription savings. For a

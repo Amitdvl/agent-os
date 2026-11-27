@@ -15,6 +15,11 @@ Do not use output filtering to hide failure or claim completion.
 
 ## Worker retrieval
 
+Dispatch with a sufficient fresh-context package, not a transcript by default;
+see [delegation.md](delegation.md). Preserve decisive facts, labeled hypotheses,
+relevant failed attempts and exact source state. Fetch history when it resolves a
+specific missing dependency or uncertainty; do not repeatedly reread known turns.
+
 Use completion notifications and supported cursor-aware waits. Batch changed
 status at meaningful handoffs, blockers and integration checkpoints; do not poll
 unchanged workers on a fixed interval. A thread listing is discovery, not a
@@ -45,4 +50,8 @@ Compare identical task state and acceptance criteria. Count all worker usage,
 cached and uncached input separately, output including its reasoning subset,
 model calls, tool-result volume, latency, failures and rework. Label character
 reductions as presentation savings, not measured token or allowance savings.
-Avoid arbitrary compaction or model changes in the same experiment.
+Avoid arbitrary compaction or model changes in the same experiment. Include
+integration work and rejected candidates; measure cost per accepted outcome,
+not per worker message or apparently successful local check. Compare supported
+model/effort choices only within host restrictions, with the same required
+evidence and review; do not infer allowance savings from cached-input volume.

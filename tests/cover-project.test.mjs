@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test from "node:test";
+import { portablePath } from './portable-test-support.mjs';
 
 function run(args) {
   const result = spawnSync(process.execPath, ["bootstrap/cli.mjs", ...args], { encoding: "utf8" });
@@ -16,7 +17,7 @@ async function filesUnder(root, directory = root) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) result.push(...await filesUnder(root, path));
-    else if (entry.isFile()) result.push(relative(root, path));
+    else if (entry.isFile()) result.push(portablePath(relative(root, path)));
   }
   return result.sort();
 }
@@ -31,7 +32,7 @@ test("core setup distributes the complete coverage package and exposes accurate 
   assert.deepEqual(entry(run(["status", "--home", home, "--catalog", "--json"])), []);
   const preview = run(["setup", "--home", home, "--safe", "--json"]);
   for (const reference of ["fault-checks.md", "agent-handoff.md"]) {
-    assert.ok(preview.operations.some((item) => item.id === `codex:skill:cover-project:references/${reference}`));
+    assert.ok(preview.operations.some((item) => portablePath(item.id) === `codex:skill:cover-project:references/${reference}`));
   }
   run(["setup", "--home", home, "--safe", "--apply", "--json"]);
 
@@ -78,7 +79,9 @@ test("core setup distributes the complete coverage package and exposes accurate 
 
   const repeat = run(["setup", "--home", home, "--safe", "--json"]);
   assert.equal(repeat.conflicts, 0);
-  assert.ok(repeat.operations.filter((item) => item.path.includes("/skills/cover-project/")).every((item) => item.status === "unchanged"));
+  const replayPackage = repeat.operations.filter((item) => portablePath(item.path).includes("/skills/cover-project/"));
+  assert.ok(replayPackage.length > 0, "Coverage replay did not include the installed package");
+  assert.ok(replayPackage.every((item) => item.status === "unchanged"));
 
   await unlink(join(home, ".codex/skills/cover-project/SKILL.md"));
   assert.deepEqual(entry(run(["status", "--home", home, "--catalog", "--json"])), []);

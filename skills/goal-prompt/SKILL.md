@@ -80,12 +80,12 @@ actual dependency, atomic shared-state change, unavailable capability or concret
 coordination/resource cost requires it. State the reason and the affected scope;
 serialize that dependency, not the entire project. Do not invent work to fill
 agent slots. Respect the available concurrency and human restrictions on models,
-worker types and authority. When model selection is supported, route mechanical
-edits, catalog processing and simple fixtures to GPT-5.6 Terra Medium where
-available; ordinary implementation, focused tests and bounded investigation to
-GPT-6 Sol Medium; and difficult reasoning, architecture or subtle security and
-persistence decisions to GPT-6.1 Sol High. Keep routine supervision at Medium
-where supported, with High for consequential decisions and difficult review.
+worker types and authority. When model selection is supported, use only GPT-6.1 Sol (`gpt-6.1-sol`) or
+GPT-6.1 Terra (`gpt-6.1-terra`) within the host's configured restrictions. Select
+supported settings explicitly or verify defaults; do not substitute a different
+model. Route by observed accepted outcomes, all-worker and integration usage,
+latency and rework. Compare supported Medium effort for bounded routine work
+with stronger effort when reasoning difficulty or risk warrants it.
 Never specify Ultra or weaken independent final acceptance. Escalate for
 demonstrated reasoning difficulty rather than missing assets, permissions,
 resource limits or tool failure. Prefer fresh worker context with a compact

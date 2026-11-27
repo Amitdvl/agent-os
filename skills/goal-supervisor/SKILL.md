@@ -262,14 +262,14 @@ For a project chat,
 resolve its actual project through `list_projects`; preserve the current
 checkout unless worktree isolation was requested. Projectless workers need
 explicit allowed paths. Subagents use the approved checkout and explicit write
-scope; spawning does not itself isolate files. Do not dispatch new work to
-GPT-5.6 models. Choose models per assignment when the runtime supports selection:
-GPT-6 Sol Medium for ordinary implementation, focused tests, catalog processing
-and bounded investigation;
-GPT-6.1 Sol High for difficult reasoning, architecture, subtle security or
-persistence decisions. Medium is the routine supervisor default where
-supported; use High for consequential decisions and difficult reviews without
-weakening independent final acceptance. Respect actual availability and human
+scope; spawning does not itself isolate files. Choose models per assignment when supported, using only GPT-6.1 Sol
+(`gpt-6.1-sol`) or GPT-6.1 Terra (`gpt-6.1-terra`) within configured restrictions.
+Select supported model/effort settings explicitly or verify defaults; report
+unavailable settings instead of substituting an unapproved model. Route from
+observed accepted outcomes, all-worker and integration usage, elapsed time and
+rework. Medium is a candidate for bounded routine work; stronger supported effort
+is appropriate when demonstrated reasoning difficulty or risk warrants it.
+Respect actual availability and human
 preferences. Never use Ultra or an arbitrary
 weaker substitute when risk needs stronger reasoning. Escalate demonstrated
 reasoning difficulty, not missing assets, permissions, resource limits or tool

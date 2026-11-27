@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { portablePath } from './portable-test-support.mjs';
 
 function run(args) {
   const result = spawnSync(process.execPath, ["bootstrap/cli.mjs", ...args], { encoding: "utf8" });
@@ -26,8 +27,8 @@ test("core setup installs Sire's explicit-only package and accurate Commands met
   assert.deepEqual(entry(run(["status", "--home", home, "--catalog", "--json"])), []);
 
   const preview = run(["setup", "--home", home, "--safe", "--json"]);
-  assert.ok(preview.operations.some((item) => item.path.endsWith(".codex/skills/sire/agents/openai.yaml")));
-  assert.equal(preview.operations.some((item) => item.path.endsWith(".claude/commands/sire.md")), false);
+  assert.ok(preview.operations.some((item) => portablePath(item.path).endsWith(".codex/skills/sire/agents/openai.yaml")));
+  assert.equal(preview.operations.some((item) => portablePath(item.path).endsWith(".claude/commands/sire.md")), false);
   run(["setup", "--home", home, "--safe", "--apply", "--json"]);
   for (const host of [".codex", ".claude"]) {
     for (const relative of ["SKILL.md", "agents/openai.yaml"]) {
@@ -47,5 +48,7 @@ test("core setup installs Sire's explicit-only package and accurate Commands met
   assert.ok(installed.description.includes(installed.invocation));
   const repeat = run(["setup", "--home", home, "--safe", "--json"]);
   assert.equal(repeat.conflicts, 0);
-  assert.ok(repeat.operations.filter((item) => item.path.includes("/skills/sire/")).every((item) => item.status === "unchanged"));
+  const replayPackage = repeat.operations.filter((item) => portablePath(item.path).includes("/skills/sire/"));
+  assert.ok(replayPackage.length > 0, "Sire replay did not include the installed package");
+  assert.ok(replayPackage.every((item) => item.status === "unchanged"));
 });

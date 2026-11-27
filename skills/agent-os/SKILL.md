@@ -15,3 +15,10 @@ slash command, policy, routing rule, or setup contract without updating this
 source checkout and running its validation, tests, diff check, and configured
 twin audit. Record a specific exclusion for an intentionally machine-only item;
 never copy credentials, sessions, archives, identity, or machine-specific paths.
+
+When a host has an explicit host-contract selector in its Agent OS state, preserve
+that selected instruction, capability and version contract during updates.
+Preview changes through `--host-contract` when deliberately reviewing a changed
+selection; do not deploy a different bulk profile to repair an audit. The strict
+host selection audit checks the declared managed body, suffix and complete
+selected packages. Unknown instructions or drift remain blockers before writes.

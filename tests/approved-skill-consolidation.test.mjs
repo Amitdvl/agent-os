@@ -7,13 +7,14 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 import test from 'node:test';
+import { portablePath, pythonExecutable, textLF } from './portable-test-support.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const helper = join(root, 'skills/frontend-testing-debugging/scripts/with_server.py');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const quote = value => "'" + String(value).replaceAll("'", "'\\''") + "'";
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const python = 'python3';
+const python = pythonExecutable();
 
 function cli(args) {
   const result = spawnSync(process.execPath, [join(root, 'bootstrap/cli.mjs'), ...args], { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
@@ -32,7 +33,7 @@ async function files(directory, base = directory) {
     if (entry.isDirectory()) found.push(...await files(path, base));
     else {
       assert.ok(entry.isFile(), `Nonportable package file: ${path}`);
-      found.push(relative(base, path));
+      found.push(portablePath(relative(base, path)));
     }
   }
   return found.sort();
@@ -66,7 +67,7 @@ test('approved consolidated packages install completely, remain discoverable, an
   const replay = cli(args);
   assert.equal(replay.conflicts, 0);
   for (const [, id] of packages) {
-    const operations = replay.operations.filter(item => item.path.includes(`/skills/${id}/`));
+    const operations = replay.operations.filter(item => portablePath(item.path).includes(`/skills/${id}/`));
     assert.ok(operations.length > 0, `${id} has no replay operations`);
     assert.ok(operations.every(item => item.status === 'unchanged'), `${id} is not stable on replay`);
   }
@@ -103,7 +104,9 @@ test('deployment reconciliation retains auth, primary references, license and QA
     assert.ok(item.resolution, `Missing reconciliation reason: ${item.path}`);
     const retained = await readFile(join(cloud, item.path));
     if (item.path !== 'SKILL.md' && !item.path.startsWith('references/wrangler/')) {
-      assert.equal(hash(retained), item.platformSha256, `${item.path} no longer retains the reviewed primary reference`);
+      // Review digests describe canonical LF text. Preserve every other byte;
+      // do not replace reviewed hashes with checkout-specific CRLF digests.
+      assert.equal(hash(Buffer.from(textLF(retained.toString('utf8')))), item.platformSha256, `${item.path} no longer retains the reviewed primary reference`);
     }
   }
   for (const file of ['references/wrangler/auth.md', 'references/deployment.md', 'LICENSE.txt']) await access(join(cloud, file));
@@ -150,7 +153,7 @@ async function fixture(context) {
     async server(mode = 'ready') {
       const port = await freePort();
       const pidFile = join(directory, `pid-${servers.length}`);
-      const result = { port, pidFile, command: `${python} ${quote(serverScript)} ${port} ${quote(pidFile)} ${mode} >${quote(join(directory, `server-${servers.length}.log`))} 2>&1 & wait` };
+      const result = { port, pidFile, command: `${quote(python)} ${quote(serverScript)} ${port} ${quote(pidFile)} ${mode} >${quote(join(directory, `server-${servers.length}.log`))} 2>&1 & wait` };
       servers.push(result);
       return result;
     },
@@ -332,7 +335,8 @@ async function overlayFixture(context) {
   for (const [index, entry] of definitions.overlays.entries()) {
     const original = Buffer.from(`Reviewed synthetic original ${index}\n`);
     originals.set(entry.target, original);
-    const source = await readFile(join(root, entry.source));
+    const source = Buffer.from(textLF(await readFile(join(root, entry.source), 'utf8')));
+    assert.equal(hash(source), entry.overlaySha256, `Reviewed overlay content drifted: ${entry.source}`);
     await mkdir(dirname(join(repo, entry.source)), { recursive: true });
     await writeFile(join(repo, entry.source), source);
     await mkdir(dirname(join(cache, entry.target)), { recursive: true });
