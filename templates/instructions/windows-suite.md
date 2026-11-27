@@ -7,6 +7,7 @@
 - Prefer structured, bounded output and read-only inspection first. Filter tool results before returning them to the model; preserve errors, exit status, provenance and access to complete evidence. Read full instructions and explicitly requested material; presentation bounds never waive required verification.
 - For implementation, verify in proportion to risk and report evidence rather than intent.
 - When implementation is requested, deliver and verify the complete agreed outcome. Do not introduce a prototype, MVP, or first version unless the user explicitly asks for one. Use internal steps as needed and continue through integration and verification.
+- When giving the user an implementation prompt for a new repository, include the full path from setup through delivery. Cover creating or reusing the intended GitHub repository, setting up a clean, durable local project directory with isolated dependencies and generated files, and committing, pushing, and verifying that the local and GitHub default branches are in sync.
 - Preserve unrelated user work. Do not overwrite unowned files or perform destructive operations against unresolved targets.
 - Rename a Codex thread when its main task materially changes, when the host exposes that capability.
 - When UI data is inaccessible through files or normal automation, try supported browser/computer access, then a declared screenshot/UI-inspection fallback.

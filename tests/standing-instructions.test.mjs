@@ -231,6 +231,10 @@ test("shared core and the selected Windows instructions require complete deliver
     assert.match(policy, /when implementation is requested, deliver and verify the complete agreed outcome/, name);
     assert.match(policy, /do not introduce a prototype, mvp, or first version unless the user explicitly asks for one/, name);
     assert.match(policy, /internal steps as needed and continue through integration and verification/, name);
+    assert.match(policy, /implementation prompt for a new repository.*full path from setup through delivery/, name);
+    assert.match(policy, /creating or reusing the intended github repository/, name);
+    assert.match(policy, /clean, durable local project directory with isolated dependencies and generated files/, name);
+    assert.match(policy, /committing, pushing, and verifying that the local and github default branches are in sync/, name);
   }
 });
 
