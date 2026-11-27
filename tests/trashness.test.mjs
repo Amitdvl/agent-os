@@ -32,6 +32,19 @@ test("trashness supports explicit agent deletion while preserving authorization 
   }
 });
 
+test("trashness shortfalls preserve the read-only review and exact-action approval boundary", async () => {
+  const skill = await readFile(join(ROOT, "commands", "trashness", "SKILL.md"), "utf8");
+  const review = skill.split("## Storage Target Shortfall Review")[1]?.split("## ")[0].replace(/\s+/g, " ");
+  assert.ok(review, "missing storage target shortfall review");
+  assert.match(review, /eligible estimate or measured recovery leaves a gap.*include a read-only review/);
+  assert.match(review, /total free space from a target for additional bytes recovered/);
+  assert.match(review, /ranked list by category.*estimated local bytes.*what would be lost/);
+  assert.match(review, /non-overlapping combination/);
+  assert.match(review, /Keep review candidates outside the Trashness deletion manifest/);
+  assert.match(review, /category choice is permission to prepare an exact action, not permission to delete/);
+  assert.match(review, /fresh exact manifest/);
+});
+
 test("portable monthly trashness automation is paused and follows scoped authorization", async () => {
   const content = await readFile(join(ROOT, "templates", "automations", "trashness-monthly", "automation.toml"), "utf8");
 

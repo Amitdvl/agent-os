@@ -1,6 +1,6 @@
 ---
 name: trashness
-description: Scan a Mac for high-confidence disposable files, present one exact deletion manifest grouped under Trashness by parent folder, allow explicit agent-requested deletion without separate human approval, permanently delete only the authorized targets, and verify the result. Use for /trashness, periodic Mac cleanup, cache cleanup, stale installers and archives, obsolete IDE extensions, or generated project artifacts for reviewed cleanup or explicit agent-requested deletion.
+description: Use /trashness to find disposable Mac files, present an exact deletion manifest, and verify authorized removals. When a storage target falls short or the user asks for out-of-scope options, show a read-only ranked category review for human decisions.
 ---
 
 # Trashness
@@ -175,6 +175,33 @@ to the database/profile exclusion; ordinary application data stays excluded.
 7. Calculate exact totals from the final manifest, counting shared inodes once.
    Report allocated-byte totals separately from the measured free-space change;
    hardlinks, APFS clones and concurrent activity can make them differ.
+
+## Storage Target Shortfall Review
+
+When the eligible estimate or measured recovery leaves a gap against the
+user's storage goal, include a read-only review of larger items outside the
+deletion manifest. Distinguish a target for total free space from a target
+for additional bytes recovered. Run this review directly when the user asks
+for out-of-scope candidates. Respect narrower roots and scan-only or stop
+instructions.
+
+- Lead with current free space and the remaining gap. Group a short, ranked
+  list by category with one decision row per candidate or coherent group.
+  Give each row a stable label, estimated local bytes, the concrete item or
+  scope, what would be lost or need to be restored, and the smallest next
+  check or supported action. Put exact paths, IDs, and evidence in linked
+  detail when that makes the decision table easier to scan.
+- Prefer measured allocated bytes or a figure reported by the owning app.
+  Count shared files, nested paths, and disk images only once. Mark conditional
+  upper bounds and unverified savings. Show a non-overlapping combination
+  that could reach the target when evidence supports one, or state the gap.
+- Let the user choose rows to investigate, archive, retire, or keep. A
+  category choice is permission to prepare an exact action, not permission to
+  delete. Keep review candidates outside the Trashness deletion manifest.
+  Preserve protected names and all eligibility and authorization rules. If
+  a candidate later qualifies, show a fresh exact manifest. If it stays
+  excluded, use the owning app or a separate authorized workflow for any
+  selected exact action. Never treat a shortfall as deletion authority.
 
 ## Authorization Contract
 

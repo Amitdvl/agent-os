@@ -48,7 +48,7 @@
       "path": "commands/trashness/SKILL.md",
       "disposition": "portable-core",
       "selectedByDefault": true,
-      "purpose": "Use /trashness to scan disposable Mac files, verified retired render/history artifacts, disposable simulator fixtures and internally hardlinked dependencies; preserve source, retained evidence and wanted state. Show the exact manifest, delete authorized targets and verify reclaimed space. Explicit agent deletion requests need no separate human approval.",
+      "purpose": "Use /trashness to scan disposable Mac files, review the exact manifest, delete authorized targets, and verify recovered space. When a storage target falls short, rank out-of-scope options by category and estimated savings for human review.",
       "invocation": "/trashness"
     },
     {
