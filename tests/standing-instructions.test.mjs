@@ -223,6 +223,17 @@ for (const scenario of SCENARIOS) {
   });
 }
 
+test("shared core and the selected Windows instructions require complete delivery", async () => {
+  const { core } = await sources();
+  const selector = JSON.parse(await readFile(join(ROOT, "manifest", "host-contracts", "windows-suite.json"), "utf8"));
+  const windows = normalize(await readFile(join(ROOT, selector.instructions.path), "utf8"));
+  for (const [name, policy] of Object.entries({ core, windows })) {
+    assert.match(policy, /when implementation is requested, deliver and verify the complete agreed outcome/, name);
+    assert.match(policy, /do not introduce a prototype, mvp, or first version unless the user explicitly asks for one/, name);
+    assert.match(policy, /internal steps as needed and continue through integration and verification/, name);
+  }
+});
+
 test("standing policy guards discriminate loss of high-risk obligations", async () => {
   const corpus = await sources();
   for (const index of [0, 2, 3, 4, 5, 6, 7, 8, 11, 13, 14, 16, 17, 18]) {
