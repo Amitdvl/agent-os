@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+function isInside(base, target) {
+  const path = relative(base, target);
+  return path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
 export function reviewedSource(bytes, expectedHash, id) {
   if (hash(bytes) === expectedHash) return bytes;
   // Git may check reviewed Markdown out with CRLF. Accept only the exact
@@ -18,17 +22,17 @@ export function reviewedSource(bytes, expectedHash, id) {
 }
 export async function inspectOverlays(pluginRoot, mode = 'preview') {
   if (!['preview', 'check', 'apply'].includes(mode)) throw new Error('Unknown overlay mode');
-  const base = await realpath(pluginRoot);
-  const { overlays } = JSON.parse(await readFile(resolve(root, 'manifest/skill-overlays.json'), 'utf8'));
+  const [base, sourceRoot] = await Promise.all([realpath(pluginRoot), realpath(root)]);
+  const { overlays } = JSON.parse(await readFile(resolve(sourceRoot, 'manifest/skill-overlays.json'), 'utf8'));
   const plans = [];
   for (const item of overlays) {
     for (const path of [item.target, item.source]) {
       if (isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw new Error('Unsafe overlay path');
     }
     const target = await realpath(resolve(base, item.target));
-    if (!target.startsWith(base + sep)) throw new Error('Overlay target escapes plugin root');
-    const source = await realpath(resolve(root, item.source));
-    if (!source.startsWith(root + sep)) throw new Error('Overlay source escapes repository');
+    if (!isInside(base, target)) throw new Error('Overlay target escapes plugin root');
+    const source = await realpath(resolve(sourceRoot, item.source));
+    if (!isInside(sourceRoot, source)) throw new Error('Overlay source escapes repository');
     const [actual, sourceBytes] = await Promise.all([readFile(target), readFile(source)]);
     const expected = reviewedSource(sourceBytes, item.overlaySha256, item.id);
     const actualHash = hash(actual);

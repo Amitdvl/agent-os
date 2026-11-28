@@ -199,7 +199,7 @@ test('managed root and ownership-file aliases cannot redirect discovery outside 
 
 test('managed paths must be absolute and an ownership pair must declare a nonempty remote identity',async t=>{
   const f=await managedFixture(t);
-  for(const entry of [{...f.entry,managedRoot:relative(process.cwd(),f.managedRoot)},{...f.entry,controller:relative(process.cwd(),f.controller)}]){
+  for(const entry of [{...f.entry,managedRoot:relative(f.home,f.managedRoot)},{...f.entry,controller:relative(f.home,f.controller)}]){
     await f.register({canonicalProjects:[entry]});await assert.rejects(resolveStudio({home:f.home,environment:{}}),/managed Studio installation.*unavailable/i);
   }
   await f.register();

@@ -190,7 +190,9 @@ class GuardTest(unittest.TestCase):
 
     def test_lfs_pointer_and_sensitive_filename_block_without_echo(self):
         pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" + "a" * 64 + "\nsize 5\n"
-        (self.repo / "artifact.bin").write_text(pointer)
+        # LFS pointers use LF bytes, independent of Windows text translation
+        # and the caller's Git autocrlf setting.
+        (self.repo / "artifact.bin").write_bytes(pointer.encode("ascii"))
         token = "ghp_" + "E" * 36
         (self.repo / token).write_text("harmless")
         self.git("add", ".")
