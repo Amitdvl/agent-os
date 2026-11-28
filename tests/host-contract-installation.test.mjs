@@ -28,8 +28,8 @@ async function fixture(t, clone = false) {
   }
   const home = join(temporary, 'home');
   const selection = JSON.parse(await readFile(join(repo, SELECTOR), 'utf8'));
-  const args = ['--home', home, '--hosts', 'codex', '--json'];
-  return { repo, home, selection, args, setup: ['setup', ...args, '--host-contract', SELECTOR], state: join(home, '.agent-os/state.json') };
+  const args = ['--home', home, '--json'];
+  return { repo, home, selection, args, setup: ['setup', ...args, '--hosts', 'codex', '--host-contract', SELECTOR], state: join(home, '.agent-os/state.json') };
 }
 
 function audit(f, expected = 0, { raw = false } = {}) {
@@ -130,6 +130,7 @@ test('host contract installs exact selected sources, retains private files, and 
   const registry = JSON.parse(await readFile(join(f.home, '.agent-os/local-tools/registry.json'), 'utf8'));
   assert.equal(registry.tools.find(tool => tool.id === 'xurl').source, 'xurl-npm');
   assert.equal(state.hostContract.path, SELECTOR);
+  assert.deepEqual(state.hostContract.hosts, ['codex']);
   assert.match(state.hostContract.digest, /^[a-f0-9]{64}$/);
   assert.equal(state.managed.find(item => item.id === 'codex:instructions').kind, 'file');
   assert.equal(await readFile(config, 'utf8'), privateConfig);
@@ -139,6 +140,9 @@ test('host contract installs exact selected sources, retains private files, and 
     assert.deepEqual(await readFile(join(f.home, '.agent-os/local-tools/tools', id, 'routing.md')), await readFile(join(f.repo, variant.routingPath)));
   }
   assert.equal(audit(f).ok, true);
+  const defaultLayoutAudit = spawnSync(process.execPath, [join(f.repo, 'scripts/twin-audit.mjs'), '--selection', SELECTOR, '--windows-owner', '--live-home', f.home], { cwd: f.repo, encoding: 'utf8' });
+  assert.equal(defaultLayoutAudit.status, 0, defaultLayoutAudit.stderr || defaultLayoutAudit.stdout);
+  assert.deepEqual(JSON.parse(defaultLayoutAudit.stdout), audit(f));
   const retained = join(f.home, '.agent-os/retained-owned.txt');
   await writeFile(retained, 'Preserve previously owned data.');
   state.managed.push({ id: 'fixture:retained', kind: 'file', path: retained, hash: createHash('sha256').update('Preserve previously owned data.').digest('hex') });
@@ -160,6 +164,51 @@ test('host contract installs exact selected sources, retains private files, and 
   assert.equal(run(f.repo, ['doctor', ...f.args]).ok, true);
   assert.deepEqual(run(f.repo, ['reconcile-ownership', ...f.args]).conflicts, []);
   assert.equal(await readFile(config, 'utf8'), privateConfig);
+});
+
+test('reviewed legacy reconciliation saves the selected hosts without adopting retained Claude drift', windows, async t => {
+  const f = await fixture(t);
+  run(f.repo, [...f.setup, '--apply']);
+  const state = JSON.parse(await readFile(f.state, 'utf8'));
+  const claude = join(f.home, '.claude/CLAUDE.md');
+  const claudeRecord = { id: 'claude-code:instructions', kind: 'file', path: claude, hash: createHash('sha256').update('Original Claude guidance.').digest('hex') };
+  const currentClaude = 'Edited Claude guidance.';
+  await mkdir(dirname(claude), { recursive: true });
+  await writeFile(claude, currentClaude);
+  state.hosts.push('claude-code');
+  state.managed.push(claudeRecord);
+  delete state.hostContract.hosts;
+  await writeFile(f.state, JSON.stringify(state));
+
+  const originalState = await readFile(f.state);
+  const args = ['reconcile-ownership', ...f.args, '--host-contract', SELECTOR];
+  assert.match(run(f.repo, ['update', ...f.args], 1).stderr, /source or selection drifted/);
+  assert.match(run(f.repo, [...args, '--apply'], 1).stderr, /supply --hosts/);
+  assert.deepEqual(await readFile(f.state), originalState);
+
+  const reviewed = [...args, '--hosts', 'codex'];
+  assert.deepEqual(run(f.repo, reviewed).conflicts, []);
+  run(f.repo, [...reviewed, '--apply']);
+  const reconciled = JSON.parse(await readFile(f.state, 'utf8'));
+  assert.deepEqual(reconciled.hosts, ['codex', 'claude-code']);
+  assert.deepEqual(reconciled.hostContract.hosts, ['codex']);
+  assert.equal(reconciled.hostContract.digest, state.hostContract.digest);
+  assert.deepEqual(run(f.repo, ['status', ...f.args]).hosts, ['codex']);
+  const preview = run(f.repo, ['update', ...f.args]);
+  assert.deepEqual(preview.hosts, ['codex']);
+  assert.equal(preview.conflicts, 0);
+  assert.deepEqual(preview.retainedDrift.map(item => item.id), [claudeRecord.id]);
+  assert.match(run(f.repo, ['update', ...f.args, '--hosts', 'codex,claude-code', '--apply'], 1).stderr, /source or selection drifted/);
+  run(f.repo, ['update', ...f.args, '--apply']);
+  const updated = JSON.parse(await readFile(f.state, 'utf8'));
+  assert.deepEqual(updated.hostContract.hosts, ['codex']);
+  assert.deepEqual(updated.managed.find(item => item.id === claudeRecord.id), claudeRecord);
+  assert.equal(await readFile(claude, 'utf8'), currentClaude);
+
+  updated.hostContract.hosts = ['codex', 'codex'];
+  await writeFile(f.state, JSON.stringify(updated));
+  assert.match(run(f.repo, ['update', ...f.args, '--apply'], 1).stderr, /invalid persisted host contract hosts/);
+  assert.equal(await readFile(claude, 'utf8'), currentClaude);
 });
 
 test('unknown variant registry provenance refuses before any target writes', windows, async t => {

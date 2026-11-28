@@ -1,0 +1,70 @@
+name: Windows portable checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable-checks:
+    name: Validate and test on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve repository line endings
+        run: git config --global core.autocrlf false
+
+      - name: Check out tested revision and history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.13'
+
+      # No install step: the portable checks have no third-party dependencies.
+      - name: Validate portable bundle
+        run: npm run validate
+
+      - name: Run full test suite, including Python hooks
+        run: npm test
+
+      - name: Check changed whitespace
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if ($env:EVENT_NAME -eq 'pull_request') {
+            # HEAD is GitHub's tested merge; its first parent is the base branch.
+            git diff --check 'HEAD^1' HEAD
+          } elseif ($env:BEFORE_SHA -match '^[0-9a-f]{40}$' -and $env:BEFORE_SHA -ne ('0' * 40)) {
+            git cat-file -e "$($env:BEFORE_SHA)^{commit}"
+            if ($LASTEXITCODE -ne 0) {
+              throw 'The push base is unavailable; refusing an incomplete whitespace check.'
+            }
+            git diff --check $env:BEFORE_SHA HEAD
+          } else {
+            # A newly created main branch has no previous revision to compare.
+            git diff-tree --root --no-commit-id -r --check HEAD
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

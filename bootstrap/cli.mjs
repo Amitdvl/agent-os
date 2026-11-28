@@ -252,9 +252,10 @@ async function resolveContext(bundle, options, preferState = false) {
     throw error;
   });
 
-  const contractSelector = options["host-contract"] ?? previousState?.hostContract?.path;
+  const persistedContract = previousState?.hostContract;
+  const contractSelector = options["host-contract"] ?? persistedContract?.path;
   if (Object.hasOwn(options, "host-contract") && (typeof contractSelector !== "string" || !contractSelector.trim())) throw new Error("--host-contract requires a nonempty repository-relative selector");
-  if (previousState?.hostContract && (typeof previousState.hostContract.path !== "string" || !previousState.hostContract.path || typeof previousState.hostContract.digest !== "string")) throw new Error("invalid persisted host contract; refusing a broader default profile");
+  if (persistedContract && (typeof persistedContract.path !== "string" || !persistedContract.path || typeof persistedContract.digest !== "string")) throw new Error("invalid persisted host contract; refusing a broader default profile");
   const contractPath = contractSelector ? await sourcePath(contractSelector, "--host-contract") : null;
   const hostContract = contractPath ? await loadSelection(contractPath, { tools: bundle.tools.tools, commands: bundle.commands.commands, skills: bundle.skills.skills }) : null;
   if (hostContract && hostContract.platform !== platform()) throw new Error("host contract platform does not match this host");
@@ -272,8 +273,13 @@ async function resolveContext(bundle, options, preferState = false) {
     return pack;
   });
 
-  const requestedHosts = splitList(options.hosts) ?? (preferState ? previousState?.hosts : null) ?? profile.defaultHosts;
   const hostMap = new Map(bundle.compatibility.hosts.map((item) => [item.id, item]));
+  const persistedHosts = persistedContract?.hosts;
+  if (persistedHosts !== undefined && (!Array.isArray(persistedHosts) || !persistedHosts.length || new Set(persistedHosts).size !== persistedHosts.length || persistedHosts.some((id) => !hostMap.has(id)))) throw new Error("invalid persisted host contract hosts; refusing to change its scope");
+  const explicitHosts = splitList(options.hosts);
+  if (persistedContract && !persistedHosts && !explicitHosts && options["host-contract"] && previousState.hosts?.length > 1) throw new Error("legacy host contract has no saved host scope; review and supply --hosts with --host-contract");
+  const requestedHosts = explicitHosts ?? persistedHosts ?? (preferState || persistedContract ? previousState?.hosts : null) ?? profile.defaultHosts;
+  if (hostContract && (!requestedHosts.length || new Set(requestedHosts).size !== requestedHosts.length)) throw new Error("host contract requires at least one unique host");
   const hosts = requestedHosts.map((id) => {
     const host = hostMap.get(id);
     if (!host) throw new Error(`unknown host: ${id}`);
@@ -293,7 +299,7 @@ async function resolveContext(bundle, options, preferState = false) {
   const context = { bundle, options, userHome, stateDir, statePath, previousState, profile, packs, hosts, codexHome, claudeHome, localToolsRoot, vaultDir, configPath, config, hostContract, hostContractPath };
   if (hostContract) {
     context.hostContractDigest = await hostContractFingerprint(context);
-    if (previousState?.hostContract && !options["host-contract"] && (previousState.hostContract.path !== hostContractPath || previousState.hostContract.digest !== context.hostContractDigest)) throw new Error("host contract source or selection drifted; review and explicitly select --host-contract before updating");
+    if (persistedContract && !options["host-contract"] && (persistedContract.path !== hostContractPath || persistedContract.digest !== context.hostContractDigest)) throw new Error("host contract source or selection drifted; review and explicitly select --host-contract before updating");
   }
   return context;
 }
@@ -567,7 +573,7 @@ async function hostContractFingerprint(context) {
 }
 
 function hostContractState(context) {
-  return context.hostContract ? { hostContract: { path: context.hostContractPath, digest: context.hostContractDigest } } : {};
+  return context.hostContract ? { hostContract: { path: context.hostContractPath, digest: context.hostContractDigest, hosts: context.hosts.map((host) => host.id) } } : {};
 }
 
 async function buildPlan(context, preserveUnselected = true) {

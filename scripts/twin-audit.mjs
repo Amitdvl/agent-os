@@ -2,6 +2,7 @@
 
 import { lstat, realpath, readdir, readFile, readlink } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -523,17 +524,20 @@ async function main() {
   const [toolsManifest, commandsManifest, skillsManifest] = await Promise.all(["tools", "commands", "skills"].map(async (name) => JSON.parse(await readFile(join(ROOT, "manifest", `${name}.json`), "utf8"))));
   const catalogs = { tools: toolsManifest.tools, commands: commandsManifest.commands, skills: skillsManifest.skills };
   const selection = await loadSelection(selectionPath, catalogs);
-  const liveRegistry = option("--live-registry");
-  const liveCommands = option("--live-commands");
-  const liveGoalPrompt = option("--live-goal-prompt", { required: !selection || selection.skills.includes("goal-prompt") });
-  const liveOrchestration = option("--live-orchestration", { required: !selection || selection.skills.includes("orchestration") });
-  const liveInstructions = option("--live-instructions");
+  const liveHome = optionalPathOption("--live-home") ?? (process.argv.includes("--windows-owner") ? homedir() : null);
+  if (liveHome && selection?.platform !== "win32") throw new Error("the default Windows owner layout requires a Windows --selection");
+  const livePath = (flag, path, required = true) => option(flag, { required: required && !liveHome }) ?? (liveHome ? join(liveHome, path) : null);
+  const liveRegistry = livePath("--live-registry", ".agent-os/local-tools/registry.json");
+  const liveCommands = livePath("--live-commands", ".codex/skills");
+  const liveGoalPrompt = livePath("--live-goal-prompt", ".codex/skills/goal-prompt/SKILL.md", !selection || selection.skills.includes("goal-prompt"));
+  const liveOrchestration = livePath("--live-orchestration", ".codex/skills/orchestration/SKILL.md", !selection || selection.skills.includes("orchestration"));
+  const liveInstructions = livePath("--live-instructions", ".codex/AGENTS.md");
   const forbidRoot = option("--forbid-root", { required: false });
   const requestedPlatform = normalizePlatform(valueOption("--platform"));
   if (selection && requestedPlatform && requestedPlatform !== selection.platform) throw new Error("--platform conflicts with selection platform");
   const targetPlatform = requestedPlatform ?? selection?.platform ?? null;
-  const liveToolRoot = optionalPathOption("--live-tool-root");
-  const liveSkillRoot = optionalPathOption("--live-skill-root");
+  const liveToolRoot = livePath("--live-tool-root", ".agent-os/local-tools/tools", false);
+  const liveSkillRoot = livePath("--live-skill-root", ".codex/skills", false);
   const liveSymlinkRoots = pathOptions("--live-symlink-root");
   const liveCodexConfig = optionalPathOption("--live-codex-config");
   const liveRules = optionalPathOption("--live-rules");

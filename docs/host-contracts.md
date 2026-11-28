@@ -26,12 +26,21 @@ reconciliation can adopt only exact reviewed source matches through the existing
 guarded lifecycle. Unknown content, changed selected assets and unknown global
 preambles/appendices remain conflicts before writes.
 
-The selected repository-relative path and a rendered-source fingerprint are
-stored in the machine-local ledger. Later update/status/doctor operations retain
-that selection. Source or selector drift requires explicit reviewed selection
-again instead of silently deploying a different bulk profile. Private config is
-not rewritten. An explicitly declared suffix makes the complete instruction file
-owned by this exact contract; any new appendix requires deliberate reconciliation.
+The selected repository-relative path, host scope and rendered-source fingerprint
+are stored together in the machine-local ledger. Later update, status and doctor
+commands reuse that host scope when `--hosts` is omitted. Source, selector or
+scope drift requires explicit review. Private config is preserved. An explicitly
+declared suffix makes the complete instruction file owned by this exact contract
+and any new appendix requires deliberate reconciliation.
+
+For an older mixed-host ledger, preview the already-applied Codex selection with
+both flags. This plan compares the selected live files to the current render and
+reports any mismatches. An approved apply records the verified scope and updates
+ownership in the ledger. Unselected host records are retained.
+
+```sh
+node bootstrap/cli.mjs reconcile-ownership --hosts codex --host-contract manifest/host-contracts/windows-suite.json --json
+```
 
 Host-owned rule declarations preserve private execution authorization instead of
 generating new allow rules. They require an explicit reason and are reported as
@@ -42,9 +51,24 @@ guidance or private rules. Selected drift still blocks the selected batch.
 
 ## Exact audit
 
-Run `scripts/twin-audit.mjs` with `--selection` and the configured live registry,
-tool root, skill root and instruction file arguments. The owner machine keeps
-those private paths locally. The audit validates:
+Run `npm run audit:windows` on the Windows owner machine for the standard
+`.codex` and `.agent-os` layout. The audit is read-only and returns a failing
+exit code for drift. For other layouts, pass the configured live registry, tool
+root, skill root and instructions to `scripts/twin-audit.mjs --selection`.
+
+Run the live audit after a selected update, reinstall, or workflow change and
+before publishing a portable mirror. The Windows GitHub Actions workflow checks
+source validation, tests and whitespace on pull requests and pushes to `main`.
+The owner-machine audit checks the actual installation.
+
+When a Codex or tool release changes instructions, discovery, context handling
+or worker coordination, compare the shipped behavior with a representative run
+before changing the host contract. Verify that required instructions and
+references load and that the run retains enough evidence for acceptance. If
+evaluating an efficiency improvement, compare total usage per accepted result,
+including cache effects, retries and integration.
+
+The exact audit validates these properties.
 
 - Known, unique selected IDs and explicit reasons for host-only items/variants.
 - Repository-contained expected source paths; canonical installed roots and

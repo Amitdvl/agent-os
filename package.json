@@ -8,6 +8,7 @@
   },
   "scripts": {
     "validate": "node bootstrap/cli.mjs validate",
+    "audit:windows": "node scripts/twin-audit.mjs --selection manifest/host-contracts/windows-suite.json --windows-owner",
     "test": "node --experimental-strip-types --test skills/skill-cleaner/scripts/skill-cleaner.test.ts tests/*.test.mjs && node scripts/run-python-tests.mjs",
     "test:integration": "node --test tests/integration.test.mjs"
   },
