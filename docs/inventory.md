@@ -32,13 +32,15 @@ Every selected tool is rendered to a managed `SKILL.md` with a data-root placeho
 
 The `remindctl` contract reflects the native limitation: there is no Urgent toggle. Use an alarm when timing matters and leave priority unset unless the user explicitly requests a supported priority.
 
-The audited Homebrew source records currently cover Birdclaw 0.16.3, Discrawl 0.19.0, Instagram CLI 2.1.0, Notcrawl 0.6.10, Peekaboo 4.5.0, Remindctl 0.3.9, Spogo 0.13.2, Wacli 0.25.1, Wacrawl 0.4.4, and yt-dlp 2026.10.26. These pins document reviewed releases; their `automation: disabled` setting continues to prohibit unattended installation.
+The audited Homebrew source records currently cover Birdclaw 0.16.3, Discrawl 0.21.0, Instagram CLI 2.1.0, Notcrawl 0.6.13, Peekaboo 4.5.0, Remindctl 0.3.9, Spogo 0.13.2, Wacli 0.25.1, Wacrawl 0.5.1, and yt-dlp 2026.10.26. These pins document reviewed releases; their `automation: disabled` setting continues to prohibit unattended installation.
 
 The portable core policy also makes reusable-workflow reporting conditional:
 completion summaries name local-tool, Agent OS, command, skill, automation, hook,
 or routing changes only when they occurred, and omit negative placeholder rows.
 
 The local-productivity pack includes NoteBridge for local Wispr Flow and Apple Notes inspection, explicit exports, guarded Apple changes, and one-way Wispr-to-Apple mirroring. Apple body edits preserve the note's retrieved rich HTML, explicitly retain its title, and require a read-back check; a tool must not rewrite a normalized text body.
+
+The reviewed OpenCLI npm pin is 2.0.3 and the reviewed Twitter CLI Python package pin is 0.9.0.
 
 The research pack's OpenCLI contract treats named X bookmark folders as an authenticated adapter workflow: list folders, match the name, then read the folder. If X's folder index returns its known `bookmarkFoldersSlice` 404, it falls back to the current OpenCLI bookmark corpus and marks the outcome as corpus-wide rather than folder-attributed. It never derives folder IDs from cookies, browser storage, or traces.
 
@@ -125,14 +127,14 @@ provider for generic requests.
 
 ## REA
 
-`rea` is the official `rea-agents` npm package, pinned to 6.8.0 and selected by
+`rea` is the official `rea-agents` npm package, pinned to 7.0.0 and selected by
 the research pack. Its generated skill and sibling routing contract require
 explicit invocation through `$rea` or a request to use REA. Codex discovery
 metadata disables implicit invocation while keeping the skill available. The
 Commands catalog records invocation, purpose, source path and installed status.
 
 Use `agent-os install --tools rea` to preview the pinned install and the existing
-reviewed-install flow to apply it deliberately. Node ^22.19.0, ^24.11.0 or >=26
+reviewed-install flow to apply it deliberately. Node ^22.23.4, ^24.22.1 or >=26.12.1
 is required. Static JavaScript/Electron and built-in macOS metadata inspection
 need no decompiler. Native decompilation and other optional providers need their
 own configured tools. CLI use needs no credentials or MCP registration; encrypted
