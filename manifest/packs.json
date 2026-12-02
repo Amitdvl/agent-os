@@ -45,7 +45,7 @@
     {
       "id": "local-productivity",
       "description": "Local apps, personal knowledge, reminders, and macOS UI inspection.",
-      "tools": ["notion", "notcrawl", "notebridge", "obsidian", "remindctl", "peekaboo", "asc"],
+      "tools": ["notion", "notcrawl", "obsidian", "remindctl", "peekaboo", "asc"],
       "commands": [],
       "optionalCommands": [],
       "skills": []

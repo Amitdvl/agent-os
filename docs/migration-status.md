@@ -52,7 +52,6 @@ identifier, or machine-specific absolute path.
 | Local-tool contracts and registry | Configured registry `skill` plus discovery symlink; both resolve to one canonical contract | active dependency | **portable source:** `manifest/tools.json`, `manifest/sources.json`, `manifest/inventory-dispositions.json`, `templates/local-tools/<id>/routing.md`, and generated SKILL/registry in `bootstrap/cli.mjs`. Older directories retain private helpers/configuration, not competing policy copies. |
 | AgentInbox contract | `$CODEX_HOME/local-tools/tools/agent-inbox/SKILL.md` and its registry entry | local-only exclusion | Explicit exclusion: `manifest/inventory-dispositions.json` → `twin.excludedLiveTools[id=agent-inbox]`; no tool contract, source, or install path in Agent OS |
 | Vox contract | `$CODEX_HOME/local-tools/tools/vox/SKILL.md` and its registry entry | local-only exclusion | Explicit exclusion: `manifest/inventory-dispositions.json` → `twin.excludedLiveTools[id=vox]`; telecom/provider configuration and call logs stay local |
-| NoteBridge contract | `$CODEX_HOME/local-tools/tools/notebridge/SKILL.md` and registry entry | active dependency | **portable source:** `manifest/tools.json[id=notebridge]`, `manifest/sources.json[id=notebridge-manual]`, and `manifest/inventory-dispositions.json`; status is `external-local` / manual reviewed install. Its contract is portable; provider databases and Apple/Wispr content are **archive-only** |
 | Policies and global guidance | `$CODEX_HOME/AGENTS.md`, including safety, freshness, focus, local-tool routing, and twin-sync sections | active dependency | **portable source:** `policies/*.md`, `profiles/strict-portable.md`, `manifest/policies.json`, and host rendering in `bootstrap/cli.mjs` |
 | Rules and configuration | `$CODEX_HOME/rules/default.rules`; host configuration under `$CODEX_HOME` | active dependency | **portable source:** generated `~/.codex/rules/agent-os.rules` and `templates/config.example.json`; host-specific paths and transient login allowances are **local-only exclusion** / **archive-only** per `manifest/inventory-dispositions.json` |
 | Scripts and packages | Legacy package/scripts were inspected as migration input; owner-local helpers remain local where explicitly excluded | archive/reference-only after cutover | **portable source:** `package.json`, `bootstrap/cli.mjs`, `bin/*`, and `scripts/twin-audit.mjs` |
@@ -83,17 +82,7 @@ identifier, or machine-specific absolute path.
    remain live dependencies on this owner machine, but Agent OS must not render
    their skills, install instructions, provider settings, records, logs, or
    authentication material.
-2. NoteBridge is a portable **contract**, not portable user data. New Macs may
-   install it manually and grant their own permissions; Wispr Flow data, Apple
-   Notes data, database files, and any export contents remain **archive-only**.
-   Reviewed release `1.0.1` (`88d826a`) adds compact fresh metadata discovery,
-   rich/structured views, explicit raw HTML, real diff/hash previews and guarded
-   append/replace with read-back. Attachment and native list/table body edits fail
-   closed because preservation is unavailable; title-only edits retain those bodies.
-   Native checklist completion/history and atomic CAS are unavailable. Image
-   inspection exports explicit local files with bytes-derived metadata. The tool's
-   reusable `/notebridge` skill is registered in the Commands catalog with purpose,
-   invocation, portable source path, contract version and installed status.
+2. NoteBridge and the Apple Notes to Notion sync are retired. Apple Notes, Wispr Flow, and previously synced archive data remain user-owned.
 
 3. The same boundary applies to all secrets, encrypted-vault values/identities,
    OAuth/browser sessions, private message archives, recordings, host logs,

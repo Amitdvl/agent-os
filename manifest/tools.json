@@ -26,12 +26,6 @@
       "command": {"invocation": "$notcrawl", "purpose": "Notion local archive sync, search, SQL, export, and guarded private share; use the canonical skill and detailed routing safeguards."}
     },
     {
-      "id": "notebridge", "binary": "notebridge", "purpose": "Local Wispr Flow and Apple Notes reads, explicit exports, guarded Apple changes, and one-way mirroring.",
-      "packs": ["local-productivity"], "source": "notebridge-manual", "disposition": "external-local", "platforms": ["darwin"], "auth": ["macos-permission"],
-      "freshness": "Discovery batches fresh native metadata. Body/all search reads current bodies without an index; doctor reports build identity and capabilities. Wispr needs no sync.", "safety": "Wispr is read-only. Apple writes require stable IDs and exact intent. Create/update/append/replace/move/delete resolve real previews and need --if-match HASH --apply --yes; stale writes fail before dispatch and applied edits are read back. Prefer append or exact replace over whole-body replacement. Attachment and ambiguous native list/table body edits fail closed. Native checklist state, history and atomic CAS are unavailable. Mirrors are one-way and never delete Notes.",
-      "command": {"invocation": "/notebridge", "purpose": "Local Wispr Flow and Apple Notes reads, explicit exports, guarded Apple changes, and one-way mirroring; use the canonical skill and detailed routing safeguards."}
-    },
-    {
       "id": "notion", "binary": "notion", "purpose": "Notion API reads and explicit page creation/append.",
       "packs": ["local-productivity"], "source": "notion-manual", "disposition": "external-local", "platforms": ["darwin"], "auth": ["agent-vault"],
       "freshness": "Run an auth status check before authenticated work.", "safety": "Never print injected environment values; writes require target and content.",

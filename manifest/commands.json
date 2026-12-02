@@ -44,14 +44,6 @@
       "purpose": "Audit and harden one identified GitHub project, then make it public only after a complete release gate."
     },
     {
-      "id": "sync-notes",
-      "path": "commands/sync-notes/SKILL.md",
-      "disposition": "portable-optional",
-      "selectedByDefault": false,
-      "purpose": "Sync Apple Notes to the configured Notion archive once, verify the result, and report notes held for review.",
-      "invocation": "/sync-notes"
-    },
-    {
       "id": "trashness",
       "path": "commands/trashness/SKILL.md",
       "disposition": "portable-core",

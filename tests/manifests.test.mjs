@@ -59,16 +59,6 @@ test("secret requirements use a guard-safe manifest filename", async () => {
   await stat(join(ROOT, "manifest", "secret-requirements.json"));
 });
 
-test("NoteBridge source review distinguishes readable references from original rich content", async () => {
-  const sources = await json("sources");
-  const source = sources.sources.find((item) => item.id === "notebridge-manual");
-  assert.equal(source.pin, "1.0.1");
-  assert.equal(source.automation, "disabled");
-  for (const phrase of ["88d826a", "spacing", "blank lines", "list markers", "link destinations", "image references", "raw_content", "Whole-document replacements", "read-back", "stale-write", "fail closed", "no atomic CAS"]) {
-    assert.ok(source.review_notes.includes(phrase), `NoteBridge review missing ${phrase}`);
-  }
-});
-
 test("Windows Suite selects every pack while platform filtering owns its exclusions", async () => {
   const profiles = JSON.parse(await readFile(join(ROOT, "manifest", "profiles.json"), "utf8"));
   const windows = profiles.profiles.find((profile) => profile.id === "windows-suite");
@@ -102,7 +92,7 @@ test("every audited tool and skill has a machine-readable disposition", async ()
   const dispositions = await json("inventory-dispositions");
   const tools = await json("tools");
   const commands = await json("commands");
-  assert.equal(dispositions.localTools.length, 21);
+  assert.equal(dispositions.localTools.length, 20);
   assert.deepEqual(new Set(dispositions.localTools.map((item) => item.id)), new Set(tools.tools.map((item) => item.id)));
   assert.deepEqual(new Set(dispositions.commands.map((item) => item.id)), new Set(commands.commands.map((item) => item.id)));
   const installedSkills = dispositions.skillGroups.flatMap((group) => group.skills);
@@ -116,7 +106,7 @@ test("every audited tool and skill has a machine-readable disposition", async ()
   for (const id of ["systematic-debugging", "react-best-practices", "frontend-design"]) {
     assert.ok(installedSkills.includes(id), `Canonical skill ${id} lacks an inventory group`);
   }
-  for (const id of ["gstack", "browse", "investigate", "impeccable", "make-interfaces-feel-better", "vercel-react-best-practices"]) {
+  for (const id of ["gstack", "browse", "investigate", "impeccable", "make-interfaces-feel-better", "vercel-react-best-practices", "notebridge", "sync-notes"]) {
     assert.ok(!installedSkills.includes(id), `Retired skill ${id} is still classified as installed`);
   }
   for (const item of [...dispositions.hooks, ...dispositions.rules, ...dispositions.policySurfaces]) assert.ok(item.disposition);

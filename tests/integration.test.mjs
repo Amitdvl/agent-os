@@ -14,7 +14,7 @@ const SANDBOX = join(ROOT, ".sandbox", `integration-${process.pid}`);
 const WINDOWS = platform() === "win32";
 const PLATFORM_TOOL_IDS = WINDOWS
   ? ["obsidian", "opencli", "rdt-cli", "rea", "twitter-cli", "wacli", "wacrawl", "xurl", "yt-dlp", "youtube"]
-  : ["asc", "birdclaw", "discrawl", "instagram-cli", "notcrawl", "notebridge", "notion", "obsidian", "opencap", "opencli", "peekaboo", "rdt-cli", "rea", "remindctl", "spogo", "twitter-cli", "wacli", "wacrawl", "xurl", "yt-dlp", "youtube"];
+  : ["asc", "birdclaw", "discrawl", "instagram-cli", "notcrawl", "notion", "obsidian", "opencap", "opencli", "peekaboo", "rdt-cli", "rea", "remindctl", "spogo", "twitter-cli", "wacli", "wacrawl", "xurl", "yt-dlp", "youtube"];
 
 test.after(async () => {
   await rm(SANDBOX, { recursive: true, force: true });
@@ -86,7 +86,7 @@ test("full deployment renders central registry, host symlinks, rules, status and
   assert.ok((await lstat(claudeLink)).isSymbolicLink());
   assert.match(await readFile(join(codexLink, "SKILL.md"), "utf8"), /## Preflight/);
   const toolRequirements = {
-    rea: "rea capabilities --json", asc: "asc auth status --validate", birdclaw: "birdclaw sync", discrawl: "discrawl sync --full", "instagram-cli": "no Instagram website", notcrawl: "notcrawl sync --source desktop", notebridge: "notebridge --format json doctor", notion: "notion auth status", obsidian: "obsidian search", opencap: "opencap record status", opencli: "opencli twitter bookmark-folders", peekaboo: "peekaboo list windows", "rdt-cli": "rdt search", remindctl: "remindctl list", spogo: "spogo auth status", "twitter-cli": "twitter search", wacli: "wacli --read-only --json doctor", wacrawl: "wacrawl sync", xurl: "xurl --help", "yt-dlp": "--no-playlist", youtube: "watch later",
+    rea: "rea capabilities --json", asc: "asc auth status --validate", birdclaw: "birdclaw sync", discrawl: "discrawl sync --full", "instagram-cli": "no Instagram website", notcrawl: "notcrawl sync --source desktop", notion: "notion auth status", obsidian: "obsidian search", opencap: "opencap record status", opencli: "opencli twitter bookmark-folders", peekaboo: "peekaboo list windows", "rdt-cli": "rdt search", remindctl: "remindctl list", spogo: "spogo auth status", "twitter-cli": "twitter search", wacli: "wacli --read-only --json doctor", wacrawl: "wacrawl sync", xurl: "xurl --help", "yt-dlp": "--no-playlist", youtube: "watch later",
   };
   for (const [id, phrase] of Object.entries(toolRequirements).filter(([id]) => PLATFORM_TOOL_IDS.includes(id))) {
     const content = await readFile(join(home, ".agent-os", "local-tools", "tools", id, "SKILL.md"), "utf8");
@@ -97,15 +97,6 @@ test("full deployment renders central registry, host symlinks, rules, status and
     const remindctlContract = await readFile(join(home, ".agent-os", "local-tools", "tools", "remindctl", "SKILL.md"), "utf8");
     assert.match(remindctlContract, /Native Urgent is unsupported/i);
     assert.match(remindctlContract, /leave priority unset unless the user explicitly requests/i);
-  }
-  if (PLATFORM_TOOL_IDS.includes("notebridge")) {
-    const noteBridgeContract = await readFile(join(home, ".agent-os", "local-tools", "tools", "notebridge", "SKILL.md"), "utf8");
-    assert.match(noteBridgeContract, /retrieve raw_content/i);
-    assert.match(noteBridgeContract, /create\/update\/append\/replace\/move\/delete require --if-match HASH/);
-    assert.match(noteBridgeContract, /--view structured/);
-    assert.match(noteBridgeContract, /checklist states unavailable/i);
-    assert.match(noteBridgeContract, /existing title explicitly/i);
-    assert.match(noteBridgeContract, /original-content prefix/i);
   }
   assert.match(await readFile(join(home, ".codex", "rules", "agent-os.rules"), "utf8"), new RegExp(`prefix_rule\\(pattern=\\["${WINDOWS ? "opencli" : "birdclaw"}"\\]`));
   if (!WINDOWS) assert.ok((await readlink(codexLink)).includes(".agent-os/local-tools/tools/birdclaw"));
@@ -145,14 +136,7 @@ test("full deployment renders central registry, host symlinks, rules, status and
   assert.deepEqual(doctor.readinessSummary, status.readinessSummary);
   assert.match(doctor.nextActions[1], /install/);
   const catalogue = JSON.parse(run(["status", "--home", home, "--catalog", "--json"], 0, noTools).stdout);
-  if (!WINDOWS) {
-    const noteBridgeEntry = catalogue.classifiedCatalogue.find((item) => item.id === "notebridge" && item.group === "personal-slash-commands");
-    assert.equal(noteBridgeEntry.invocation, "/notebridge");
-    assert.equal(noteBridgeEntry.source, "manifest/tools.json");
-    assert.equal(noteBridgeEntry.sourcePath, "<CODEX_HOME>/skills/notebridge/SKILL.md");
-    assert.equal(noteBridgeEntry.status, "installed");
-    assert.match(noteBridgeEntry.description, /Contract 1.0.1/);
-  }
+  assert.ok(!catalogue.classifiedCatalogue.some((item) => ["notebridge", "sync-notes"].includes(item.id)));
   assert.equal(catalogue.workflows.length, 7);
   assert.ok(catalogue.hostSkills.codex.includes(WINDOWS ? "opencli" : "birdclaw"));
   assert.deepEqual(catalogue.automations, []);

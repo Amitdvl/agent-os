@@ -38,7 +38,6 @@ The portable core policy also makes reusable-workflow reporting conditional:
 completion summaries name local-tool, Agent OS, command, skill, automation, hook,
 or routing changes only when they occurred, and omit negative placeholder rows.
 
-The local-productivity pack includes NoteBridge for local Wispr Flow and Apple Notes inspection, explicit exports, guarded Apple changes, and one-way Wispr-to-Apple mirroring. Apple body edits preserve the note's retrieved rich HTML, explicitly retain its title, and require a read-back check; a tool must not rewrite a normalized text body.
 
 The reviewed OpenCLI npm pin is 2.0.3 and the reviewed Twitter CLI Python package pin is 0.9.0.
 
