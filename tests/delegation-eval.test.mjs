@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import { grade, prepare } from '../scripts/delegation-eval.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cliPath = join(root, 'scripts/delegation-eval.mjs');
 function workspace(t) {
-  const parent = mkdtempSync(join(tmpdir(), 'agent-os-delegation-eval-'));
+  const parent = mkdtempSync(join(realpathSync(tmpdir()), 'agent-os-delegation-eval-'));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
   return { parent, target: join(parent, 'pilot') };
 }

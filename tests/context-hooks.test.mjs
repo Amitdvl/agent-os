@@ -67,8 +67,12 @@ test('explicit Claude usage ingestion requires an attempt ID and deduplicates it
   assert.doesNotMatch(text,/private|prompt/);
   assert.equal(JSON.parse(text).usage.output_tokens,4);
 });
-test('usage storage inside a Git checkout is rejected', async () => {
-  await assert.rejects(ingest(event(),resolve('.')),/store inside git/);
+test('usage storage inside a Git checkout is rejected', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'hook-usage-repo-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const git = spawnSync('git', ['init', '--quiet', dir], { encoding: 'utf8' });
+  assert.equal(git.status, 0, git.stderr);
+  await assert.rejects(ingest(event(), dir), /store inside git/);
 });
 test('status hook command emits the selected host protocol only when opted in', () => {
   const env={...process.env,AGENT_CONTEXT_STATUS_TOOL:tool};
