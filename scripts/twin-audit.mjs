@@ -533,7 +533,13 @@ async function auditContextRule(liveHome) {
   }
   if (!path) return null;
   try {
-    if (!(await lstat(path)).isFile() || await realpath(path) !== resolve(path)) return { livePath: path, status: "root-mismatch" };
+    // Windows can spell the same directory with a short or long filename.
+    // Check the selected entries themselves for links or non-files.
+    for (let parent = dirname(resolve(path)); ; parent = dirname(parent)) {
+      if (!(await lstat(parent)).isDirectory()) return { livePath: path, status: "root-mismatch" };
+      if (dirname(parent) === parent) break;
+    }
+    if (!(await lstat(path)).isFile()) return { livePath: path, status: "root-mismatch" };
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
     return { livePath: path, status: "missing" };

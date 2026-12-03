@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, win32 } from "node:path";
 import test from "node:test";
@@ -603,7 +603,8 @@ test("selected instruction variants reject lost guards, wrong/repeated markers a
 });
 
 test("an explicitly selected independent Claude rule is audited for presence and exact contents", async context => {
-  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-independent-rule-"));
+  const temp = process.platform === "win32" ? tmpdir() : await realpath(tmpdir());
+  const root = await mkdtemp(join(temp, "agent-os-twin-independent-rule-"));
   context.after(() => rm(root, {recursive:true, force:true}));
   const fixture = await selectedFixture(root);
   const rule = join(root, "agent-os-context.md");
@@ -613,6 +614,13 @@ test("an explicitly selected independent Claude rule is audited for presence and
   assert.equal(JSON.parse(run(args).stdout).contextRule.status, "match");
   await writeFile(rule, "Independent edit");
   assert.equal(JSON.parse(run(args, 1).stdout).contextRule.status, "content-mismatch");
+  const linked = join(root, "linked-parent");
+  const actual = join(root, "actual-parent");
+  await mkdir(join(actual, "rules"), { recursive: true });
+  await writeFile(join(actual, "rules", "rule.md"), await readFile(join(ROOT, "templates/instructions/context-route.md")));
+  await symlink(actual, linked, process.platform === "win32" ? "junction" : "dir");
+  const viaLink = [...fixture.args, "--live-context-rule", join(linked, "rules", "rule.md")];
+  assert.equal(JSON.parse(run(viaLink, 1).stdout).contextRule.status, "root-mismatch");
 });
 
 test("selection keeps routed files exact and rejects unknown, duplicate, conflicting and escaping declarations", async (context) => {

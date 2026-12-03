@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { appendFile, chmod, copyFile, lstat, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, copyFile, lstat, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { freshness } from '../bootstrap/context/evidence/common.mjs';
+import { canonical, freshness } from '../bootstrap/context/evidence/common.mjs';
 import { assessNodeTests } from '../bootstrap/context/evidence/node-tap.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -221,6 +221,91 @@ test('actions require current preflight, exact approval and observed readback; s
   assert.match(replay.json.error, /current successful preflight/);
 });
 
+async function exerciseActionAlias(f, aliasStore, label) {
+  const physicalStore = await realpath(f.store);
+  for (let i = 0; i < 2; i++) {
+    const physicalTarget = join(physicalStore, 'sandbox', `${label}-${i}.txt`);
+    const aliasTarget = join(aliasStore, 'sandbox', `${label}-${i}.txt`);
+    const checkedTarget = i === 0 ? aliasTarget : physicalTarget;
+    const requestedTarget = i === 0 ? physicalTarget : aliasTarget;
+    const selectedStore = i === 0 ? aliasStore : physicalStore;
+    assert.equal(await canonical(aliasTarget), physicalTarget);
+    const preflightPath = await manifest(f, `${label}-preflight-${i}`, { scope: 'fixture', checks: [{ id: 'absent', type: 'file', path: checkedTarget, exists: false }] });
+    const preflight = cli(['preflight', '--store', selectedStore, '--manifest', preflightPath]);
+    assert.equal(preflight.status, 0, JSON.stringify(preflight.json));
+    assert.equal(preflight.json.checks[0].path, physicalTarget);
+    assert.equal(preflight.json.checks[0].requestedPath, checkedTarget);
+    const content = `approved ${label} ${i}\n`, contentSha256 = sha256(content);
+    const value = { scope: 'fixture', operation: 'create-file', target: requestedTarget, content, preflight: preflight.json.id, precondition: { exists: false }, readback: { sha256: contentSha256 }, approval: { by: 'owner', reference: 'request:exact-alias', target: requestedTarget, operation: 'create-file', scope: 'fixture', contentSha256 } };
+    const actionPath = await manifest(f, `${label}-action-${i}`, value);
+    const simulated = cli(['action', '--store', selectedStore, '--manifest', actionPath]);
+    assert.equal(simulated.status, 0, JSON.stringify(simulated.json));
+    assert.equal(simulated.json.action.target, physicalTarget);
+    assert.equal(simulated.json.action.requestedTarget, requestedTarget);
+    assert.equal(simulated.json.action.approval.target, requestedTarget);
+    await assert.rejects(readFile(physicalTarget), { code: 'ENOENT' });
+
+    const otherTarget = join(selectedStore, 'sandbox', `${label}-not-approved-${i}.txt`);
+    await writeFile(actionPath, JSON.stringify({ ...value, target: otherTarget, approval: { ...value.approval, target: otherTarget } }));
+    const differentTarget = cli(['action', '--store', selectedStore, '--manifest', actionPath]);
+    assert.equal(differentTarget.status, 2);
+    assert.match(differentTarget.json.error, /explicitly check the exact missing target/);
+
+    // Physical equivalence does not substitute a different literal approval.
+    await writeFile(actionPath, JSON.stringify({ ...value, approval: { ...value.approval, target: i === 0 ? aliasTarget : physicalTarget } }));
+    const differentApproval = cli(['action', '--store', selectedStore, '--manifest', actionPath]);
+    assert.equal(differentApproval.status, 2);
+    assert.match(differentApproval.json.error, /attributed approval/);
+
+    await writeFile(actionPath, JSON.stringify(value));
+    const executed = cli(['action', '--store', selectedStore, '--manifest', actionPath, '--execute']);
+    assert.equal(executed.status, 0, JSON.stringify(executed.json));
+    assert.equal(await readFile(aliasTarget, 'utf8'), content);
+    assert.equal(await canonical(aliasTarget), await canonical(physicalTarget));
+    const existingPath = await manifest(f, `${label}-existing-${i}`, { scope: 'fixture', checks: [{ id: 'existing', type: 'file', path: aliasTarget, exists: true, sha256: contentSha256 }] });
+    const existing = cli(['preflight', '--store', selectedStore, '--manifest', existingPath]);
+    assert.equal(existing.status, 0, JSON.stringify(existing.json));
+    assert.equal(existing.json.checks[0].path, physicalTarget);
+    const replay = cli(['action', '--store', selectedStore, '--manifest', actionPath, '--execute']);
+    assert.equal(replay.status, 2);
+    assert.equal(await readFile(physicalTarget, 'utf8'), content);
+  }
+}
+
+test('action aliases bind physical existing/absent targets without changing literal approval or scope', async t => {
+  const f = await fixture(t), aliasStore = join(f.temporary, 'private-store-alias');
+  await symlink(await realpath(f.store), aliasStore, process.platform === 'win32' ? 'junction' : 'dir');
+  await exerciseActionAlias(f, aliasStore, 'junction');
+
+  const outside = join(f.temporary, 'outside-sandbox'), escapedAlias = join(f.store, 'sandbox', 'escape');
+  await mkdir(outside);
+  await symlink(outside, escapedAlias, process.platform === 'win32' ? 'junction' : 'dir');
+  const target = join(escapedAlias, 'denied.txt'), content = 'not authorized outside sandbox';
+  const preflightPath = await manifest(f, 'escape-preflight', { scope: 'fixture', checks: [{ id: 'absent', type: 'file', path: target, exists: false }] });
+  const preflight = cli(['preflight', '--store', f.store, '--manifest', preflightPath]);
+  assert.equal(preflight.status, 0);
+  const actionPath = await manifest(f, 'escape-action', { scope: 'fixture', operation: 'create-file', target, content, preflight: preflight.json.id, precondition: { exists: false }, readback: { sha256: sha256(content) }, approval: { by: 'owner', reference: 'request:contained', target, operation: 'create-file', scope: 'fixture', contentSha256: sha256(content) } });
+  const escaped = cli(['action', '--store', f.store, '--manifest', actionPath, '--execute']);
+  assert.equal(escaped.status, 2);
+  assert.match(escaped.json.error, /inside the selected store\/sandbox/);
+  await assert.rejects(readFile(join(outside, 'denied.txt')), { code: 'ENOENT' });
+});
+
+test('Windows 8.3 and long paths share exact physical action/preflight identity', async t => {
+  if (process.platform !== 'win32') return;
+  const f = await fixture(t);
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:AGENT_OS_TEST_DIRECTORY).ShortPath'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, AGENT_OS_TEST_DIRECTORY: f.store }, timeout: 10000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const shortStore = result.stdout.trim();
+  assert.equal(await realpath(shortStore), await realpath(f.store));
+  if (shortStore === await realpath(f.store)) {
+    t.diagnostic('8.3 names are disabled on this volume; the independent junction-alias regression covers physical/lexical path differences.');
+    return;
+  }
+  await exerciseActionAlias(f, shortStore, 'short');
+});
+
 test('stores inside Git are rejected even before nested directories exist', async t => {
   const f = await fixture(t);
   const result = cli(['capture', '--store', join(f.cwd, 'nested', 'private'), '--cwd', f.cwd, '--input', f.input, '--', process.execPath, '-e', '']);
@@ -299,12 +384,13 @@ test('explicit timeout stops waiting for inherited descendant pipes without clai
   assert.ok(performance.now() - started < 5000);
 });
 
-async function nodeTestGate(f, source, expectedTests, coverage = false) {
+async function nodeTestGate(f, source, expectedTests, coverage = false, dependencies = []) {
   const file = join(f.cwd, 'actual.test.mjs');
   await writeFile(file, source);
   const argv = [process.execPath, '--test', '--test-reporter=tap', ...(coverage ? ['--experimental-test-coverage'] : []), file];
-  const result = cli(['capture', '--store', f.store, '--cwd', f.cwd, '--scope', 'fixture', '--input', file, '--', ...argv]);
-  return { result, gate: { id: 'tests', kind: 'node-tests', receipt: result.json.id, expected: { cwd: f.cwd, argv, inputs: [file] }, expectedTests } };
+  const inputs = [file, ...dependencies];
+  const result = cli(['capture', '--store', f.store, '--cwd', f.cwd, '--scope', 'fixture', ...inputs.flatMap(path => ['--input', path]), '--', ...argv]);
+  return { result, gate: { id: 'tests', kind: 'node-tests', receipt: result.json.id, expected: { cwd: f.cwd, argv, inputs }, expectedTests } };
 }
 
 function testAcceptance(gate, testName) {
@@ -325,7 +411,28 @@ test('real all-skipped Node suite cannot pass acceptance despite process exit ze
 
 test('Node adapter reconciles nested named cases, approved skips, partial suites and measured thresholds', async t => {
   const f = await fixture(t);
-  const { result, gate } = await nodeTestGate(f, "import {describe,it} from 'node:test'; function unused(){return 1;} describe('suite', () => {it('pass', () => {}); it.skip('skip', () => {});});", ['suite > pass', 'suite > skip'], true);
+  const subject = join(f.cwd, 'coverage-subject.mjs');
+  await writeFile(subject, [
+    'export function exercised(value) {',
+    '  if (value > 0) {',
+    '    return value + 1;',
+    '  }',
+    '  return value - 1;',
+    '}',
+    'export function unexercised() {',
+    "  return 'unreached';",
+    '}',
+    '',
+  ].join('\n'));
+  const { result, gate } = await nodeTestGate(f, [
+    "import {describe,it} from 'node:test';",
+    "import assert from 'node:assert/strict';",
+    "import {exercised} from './coverage-subject.mjs';",
+    "describe('suite', () => {",
+    "  it('pass', () => { assert.equal(exercised(1), 2); });",
+    "  it.skip('skip', () => {});",
+    '});',
+  ].join('\n'), ['suite > pass', 'suite > skip'], true, [subject]);
   assert.equal(result.status, 0);
   gate.approvedSkips = [{ test: 'suite > skip', gate: 'tests', scope: 'fixture', by: 'owner', reference: 'request:skip', reason: 'Approved boundary' }];
   gate.coverage = { lines: 1, branches: 1, functions: 1 };
@@ -333,6 +440,9 @@ test('Node adapter reconciles nested named cases, approved skips, partial suites
   const passed = cli(['accept', '--store', f.store, '--manifest', path]);
   assert.equal(passed.status, 0, JSON.stringify(passed.json));
   assert.deepEqual(passed.json.gates[0].assessment.counters, { tests: 2, suites: 1, pass: 1, fail: 0, cancelled: 0, skipped: 1, todo: 0 });
+  const measured = passed.json.gates[0].assessment.coverage;
+  assert.ok(measured.functions > 0 && measured.functions < 100, `Expected measured unexercised function: ${JSON.stringify(measured)}`);
+  assert.ok(measured.lines > 0 && measured.lines < 100, `Expected measured unexecuted lines: ${JSON.stringify(measured)}`);
   gate.coverage.functions = 100; await writeFile(path, JSON.stringify(value));
   const threshold = cli(['accept', '--store', f.store, '--manifest', path]);
   assert.equal(threshold.status, 1);

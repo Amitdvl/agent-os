@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { lstat, open, readFile, realpath } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { emit, fail, freshness, hash, integer, loadRecord, newRecord, parse, readJson, required, saveRecord, snapshot, storePath, verifyCapture, within } from './common.mjs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { canonical, emit, fail, freshness, hash, integer, loadRecord, newRecord, parse, readJson, required, saveRecord, snapshot, storePath, verifyCapture, within } from './common.mjs';
 import { assessNodeTests } from './node-tap.mjs';
 import { assessJsonTests } from './test-results.mjs';
 
@@ -196,8 +196,13 @@ export async function preflight(argv) {
   for (const check of manifest.checks) {
     let pass = false, reason, condition;
     if (check.type === 'file') {
-      const path = resolve(cwd, required(check.path, 'check.path'));
-      condition = { path, exists: check.exists, ...(check.sha256 ? { sha256: check.sha256 } : {}) };
+      const requestedPath = resolve(cwd, required(check.path, 'check.path'));
+      // Resolve existing ancestor aliases even when the final file is absent.
+      // Direct symlink dependencies remain unsupported, as in snapshot().
+      try { if ((await lstat(requestedPath)).isSymbolicLink()) fail(`Symlink dependency is unsupported: ${requestedPath}`); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const path = await canonical(requestedPath);
+      condition = { path, requestedPath, exists: check.exists, ...(check.sha256 ? { sha256: check.sha256 } : {}) };
       paths.push(path);
       if (typeof check.exists !== 'boolean') fail('File precondition requires boolean exists');
       const snap = await snapshot([path]);
@@ -235,10 +240,11 @@ export async function action(argv) {
   const scope = required(manifest.scope, 'scope');
   if (manifest.operation !== 'create-file') fail('Only the bounded create-file sandbox action is supported');
   if (typeof manifest.content !== 'string') fail('action.content must be a string');
-  const target = resolve(required(manifest.target, 'action.target'));
-  if (target !== manifest.target) fail('action.target must be an exact absolute normalized path');
+  const requestedTarget = resolve(required(manifest.target, 'action.target'));
+  if (requestedTarget !== manifest.target) fail('action.target must be an exact absolute normalized path');
+  const target = await canonical(requestedTarget);
   const expectedHash = hash(manifest.content), approval = manifest.approval;
-  if (!approval || approval.target !== target || approval.operation !== manifest.operation || approval.scope !== scope || approval.contentSha256 !== expectedHash || !approval.by?.trim() || !approval.reference?.trim()) fail('Exact target, operation, scope, content hash and attributed approval reference are required');
+  if (!approval || approval.target !== requestedTarget || approval.operation !== manifest.operation || approval.scope !== scope || approval.contentSha256 !== expectedHash || !approval.by?.trim() || !approval.reference?.trim()) fail('Exact target, operation, scope, content hash and attributed approval reference are required');
   if (manifest.precondition?.exists !== false) fail('create-file requires precondition.exists=false');
   if (manifest.readback?.sha256 !== expectedHash) fail('Exact expected readback hash is required');
   const preflightReceipt = await loadRecord(store, required(manifest.preflight, 'action.preflight'));
@@ -251,9 +257,9 @@ export async function action(argv) {
   try { await lstat(target); exists = true; } catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (exists) fail('Target already exists; create-file never overwrites');
   const before = await snapshot([target]);
-  if (!preflightReceipt.checks.some(check => check.type === 'file' && check.path === target && check.exists === false && check.pass)) fail('Preflight must explicitly check the exact missing target');
+  if (!preflightReceipt.checks.some(check => check.type === 'file' && relative(check.path, target) === '' && check.exists === false && check.pass)) fail('Preflight must explicitly check the exact missing target');
   const receipt = newRecord('action', scope);
-  receipt.action = { mode: opts.execute ? 'execute' : 'simulate', operation: manifest.operation, target, contentSha256: expectedHash, approval, preflight: preflightReceipt.id, precondition: manifest.precondition, expectedReadback: manifest.readback };
+  receipt.action = { mode: opts.execute ? 'execute' : 'simulate', operation: manifest.operation, target, requestedTarget, contentSha256: expectedHash, approval, preflight: preflightReceipt.id, precondition: manifest.precondition, expectedReadback: manifest.readback };
   receipt.dependencies = before;
   if (!opts.execute) {
     receipt.success = true; receipt.action.outcome = 'would-create'; receipt.action.readback = { state: 'simulated', sha256: expectedHash };
