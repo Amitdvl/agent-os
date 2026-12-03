@@ -1,4 +1,4 @@
-name: Windows portable checks
+name: Windows and macOS portable checks
 
 on:
   pull_request:
@@ -10,13 +10,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.workflow }}-${{ github.ref }}
+  group: portable-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   portable-checks:
-    name: Validate and test on Windows
-    runs-on: windows-latest
+    name: Validate and test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
     timeout-minutes: 20
     defaults:
       run:

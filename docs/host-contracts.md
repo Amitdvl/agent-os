@@ -57,9 +57,9 @@ exit code for drift. For other layouts, pass the configured live registry, tool
 root, skill root and instructions to `scripts/twin-audit.mjs --selection`.
 
 Run the live audit after a selected update, reinstall, or workflow change and
-before publishing a portable mirror. The Windows GitHub Actions workflow checks
-source validation, tests and whitespace on pull requests and pushes to `main`.
-The owner-machine audit checks the actual installation.
+before publishing a portable mirror. GitHub Actions runs source validation,
+tests and whitespace checks on Windows and macOS for pull requests and pushes
+to `main`. The owner-machine audit checks the actual installation.
 
 When a Codex or tool release changes instructions, discovery, context handling
 or worker coordination, compare the shipped behavior with a representative run
