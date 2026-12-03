@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -59,6 +60,24 @@ test("portable and Windows owner instructions delegate warranted verification wo
   assert.match(portable, /When the project warrants .*one bounded subagent .*when delegation is available/);
   assert.match(portable, /The lead integrates it and verifies real pass\/fail behavior/);
   assert.match(portable, /Straightforward checks can run directly/);
+});
+
+test("the scoped Codex overlay uses the core rule and a home-relative launcher", async () => {
+  const script = join(ROOT, "scripts", "render-codex-context-overlay.mjs");
+  const render = path => spawnSync(process.execPath, [script, path], { encoding: "utf8" });
+  const core = await readFile(join(ROOT, "policies", "core.md"), "utf8");
+  const rule = core.split(/\r?\n/).find(line => line.startsWith("- During project implementation, assess whether"));
+  assert.ok(rule);
+  const result = render("Documents/Agent OS/release");
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.split(/\r?\n/).includes(rule));
+  assert.match(result.stdout, /"\$HOME\/Documents\/Agent OS\/release\/bin\/agent-os" context/);
+  assert.match(result.stdout, /^<!-- agent-os-context:start -->\n[\s\S]*\n<!-- agent-os-context:end -->\n$/);
+  for (const invalid of ["/tmp/release", "Documents/../release", "release\`command\`"]) {
+    const rejected = render(invalid);
+    assert.equal(rejected.status, 2, invalid);
+    assert.equal(rejected.stdout, "", invalid);
+  }
 });
 
 test("default completion requires publishing intended work without overriding scope or protections", async () => {

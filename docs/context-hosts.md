@@ -2,6 +2,24 @@
 
 The primary interface is the shared read-only stdio MCP server: `node bootstrap/cli.mjs context serve --root <dedicated-project-directory>`. It exposes the one `project_view` tool. Registering it in one client does not register it in any other client. Registration and native hooks are separate, explicit opt-ins; the following smoke does neither.
 
+## Scoped Codex rollout on an existing Mac
+
+Use the normal Agent OS update when its preview matches the owner's intended
+targets. When unrelated drift blocks that update, use a clean, durable release
+checkout for the context commands and the existing Codex user instructions for
+the context policy. The durable checkout can track the same reviewed GitHub
+release as the other hosts.
+
+From that release, run
+`node scripts/render-codex-context-overlay.mjs HOME_RELATIVE_RELEASE_PATH`
+with the actual release path relative to the owner's home directory. This
+prints a delimited block using the same verification policy as the full profile.
+Review the exact destination and block before inserting it in the active
+user-level Codex instructions. Preserve existing instructions and replace only
+the matching block on later updates. Verify the installed block against a
+fresh render, then exercise the pinned launcher's project and evidence commands.
+Run the Codex smoke on that host to check its native integration.
+
 ## Verified local Codex client
 
 `node scripts/context-host-smoke.mjs` performs an unbilled synthetic integration check using the installed `codex app-server` and its native JSON-RPC API. It creates a temporary Codex home containing only a fixture server configuration and a separate temporary project with a single `README.md`, starts an ephemeral thread, verifies that its complete MCP inventory consists only of `project_view`, and calls `mcpServer/tool/call` with `view: project`. Success requires the exact expected route. It sends no prompt and starts no model turn. The child receives a minimal environment with no inherited Codex credentials or session state. HTTP proxy variables point to localhost port 1 as a precaution, but they are not an operating-system network firewall. The temporary home and fixture are removed after graceful app-server shutdown; failures are reported rather than silently accepted.
