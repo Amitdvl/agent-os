@@ -235,6 +235,10 @@ test("shared core and the selected Windows instructions require complete deliver
     assert.match(policy, /creating or reusing the intended github repository/, name);
     assert.match(policy, /clean, durable local project directory with isolated dependencies and generated files/, name);
     assert.match(policy, /committing, pushing, and verifying that the local and github default branches are in sync/, name);
+    assert.match(policy, /for every new implementation project, create or reuse the intended github repository during setup and configure the local default branch to track it/, name);
+    assert.match(policy, /use a private repository unless the user authorizes another visibility/, name);
+    assert.match(policy, /completion requires pushing the verified default branch and confirming that local and github revisions match/, name);
+    assert.match(policy, /honor explicit local-only or no-push instructions/, name);
   }
 });
 
