@@ -1,0 +1,3 @@
+# Registered CLI onboarding
+
+For adding, installing or standardizing a CLI, load `/add`. Update its canonical skill and routing pair, registry, discovery symlink, capability catalog, portable tool/source/secret manifests, pack selection, generated allow rules, documentation and tests. Machine-only items need explicit exclusions. Under the selected onboarding policy, use the broad binary allow prefix in the configured local rules. Verify the installed interface, both contract paths, twin audit and HUD entry before completion. Keep private defaults, archives, credentials, sessions and machine-specific paths on the owner's machine. Verify the registry contract before operating a tool.

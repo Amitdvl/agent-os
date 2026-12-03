@@ -602,6 +602,19 @@ test("selected instruction variants reject lost guards, wrong/repeated markers a
   assert.match(run(fixture.args, 1).stdout, /live managed instruction block suffix-mismatch/);
 });
 
+test("an explicitly selected independent Claude rule is audited for presence and exact contents", async context => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-independent-rule-"));
+  context.after(() => rm(root, {recursive:true, force:true}));
+  const fixture = await selectedFixture(root);
+  const rule = join(root, "agent-os-context.md");
+  const args = [...fixture.args, "--live-context-rule", rule];
+  assert.equal(JSON.parse(run(args, 1).stdout).contextRule.status, "missing");
+  await writeFile(rule, await readFile(join(ROOT, "templates/instructions/context-route.md")));
+  assert.equal(JSON.parse(run(args).stdout).contextRule.status, "match");
+  await writeFile(rule, "Independent edit");
+  assert.equal(JSON.parse(run(args, 1).stdout).contextRule.status, "content-mismatch");
+});
+
 test("selection keeps routed files exact and rejects unknown, duplicate, conflicting and escaping declarations", async (context) => {
   const root = await mkdtemp(join(tmpdir(), "agent-os-twin-selection-validation-"));
   context.after(() => rm(root, { recursive: true, force: true }));

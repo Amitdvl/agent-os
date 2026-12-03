@@ -577,6 +577,12 @@ function hostContractState(context) {
 async function buildPlan(context, preserveUnselected = true) {
   const operations = [];
   const block = await renderInstructionBlock(context);
+  // A separately configured Claude profile can opt into the shared context CLI
+  // without adopting Codex's instruction body, suffix, permissions or skills.
+  const rulePath = join(context.claudeHome, "rules", "agent-os-context.md");
+  if (context.options["claude-context-rule"] || (!context.hostContract && managedRecord(context.previousState, rulePath)?.id === "claude-code:context-rule")) {
+    operations.push({ id: "claude-code:context-rule", kind: "file", path: rulePath, content: await readText(join(REPO_ROOT, "templates", "instructions", "context-route.md")) });
+  }
   const tools = selectedTools(context);
   const sourceMap = byId(context.bundle.sources.sources);
   operations.push({ kind: "file", path: join(context.localToolsRoot, "registry.json"), content: renderRegistry(tools, context), id: "local-tools:registry" });
@@ -1846,6 +1852,8 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
   const command = options._[0] ?? "help";
   if (["help", "--help", "-h"].includes(command)) {
     console.log("Usage: agent-os <setup|install|vault|status|doctor|update|reconcile-instructions|reconcile-ownership|safe-uninstall|live-cutover|live-rollback|render-tool|validate> [--profile ID] [--host-contract REPO_RELATIVE_JSON] [--packs a,b] [--tools a,b] [--hosts codex,claude-code] [--home PATH] [--legacy-root PATH] [--safe] [--adopt-existing] [--apply] [--json]");
+    console.log("Context tools: agent-os context help");
+    console.log("Optional setup/update target: --claude-context-rule installs the shared CLI route in the independent Claude user rules directory.");
     console.log("Vault adapters: agent-os vault bind --kind agent-secrets --root /absolute/path [--helper scripts/agent-secrets] [--apply]; agent-os vault unbind [--apply]");
     return;
   }
@@ -2009,7 +2017,19 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
   throw new Error(`unknown command: ${command}`);
 }
 
-main().catch((error) => {
-  console.error(`agent-os: ${error.message}`);
-  process.exitCode = 1;
+async function dispatch() {
+  if (process.argv[2] === "context") {
+    const { context } = await import("./context/index.mjs");
+    process.exitCode = await context(process.argv.slice(3));
+  } else await main();
+}
+
+dispatch().catch((error) => {
+  if (process.argv[2] === "context") {
+    console.error(JSON.stringify({ error: error.message.slice(0, 1000), code: error.code, signal: error.signal }));
+    process.exitCode = Number.isInteger(error.code) && error.code > 0 && error.code < 256 ? error.code : 1;
+  } else {
+    console.error(`agent-os: ${error.message}`);
+    process.exitCode = 1;
+  }
 });

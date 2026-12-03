@@ -519,6 +519,28 @@ async function auditExactFile(livePath, expectedPath) {
   }
 }
 
+async function auditContextRule(liveHome) {
+  let path = optionalPathOption("--live-context-rule");
+  if (!path && liveHome) {
+    let ledger;
+    try { ledger = JSON.parse(await readFile(join(liveHome, ".agent-os", "state.json"), "utf8")); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+    const record = ledger?.managed?.find(item => item.id === "claude-code:context-rule");
+    if (record) {
+      path = join(liveHome, ".claude", "rules", "agent-os-context.md");
+      if (resolve(record.path) !== resolve(path) || record.kind !== "file") return { livePath: path, status: "ownership-mismatch" };
+    }
+  }
+  if (!path) return null;
+  try {
+    if (!(await lstat(path)).isFile() || await realpath(path) !== resolve(path)) return { livePath: path, status: "root-mismatch" };
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return { livePath: path, status: "missing" };
+  }
+  return auditExactFile(path, join(ROOT, "templates", "instructions", "context-route.md"));
+}
+
 async function main() {
   const selectionPath = optionalPathOption("--selection");
   const [toolsManifest, commandsManifest, skillsManifest] = await Promise.all(["tools", "commands", "skills"].map(async (name) => JSON.parse(await readFile(join(ROOT, "manifest", `${name}.json`), "utf8"))));
@@ -649,6 +671,8 @@ async function main() {
   const missingLiveCompletionPhrases = selection ? [] : requiredCompletionPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
   const missingPortableCompletionPhrases = requiredCompletionPhrases.filter((phrase) => !normalizedPortableCore.includes(phrase));
   const failures = [];
+  const contextRule = await auditContextRule(liveHome);
+  if (contextRule && contextRule.status !== "match") failures.push(`independent Claude context rule: ${contextRule.status}`);
   if (missingTools.length) failures.push(`live tools missing from Agent OS: ${missingTools.join(", ")}`);
   if (extraTools.length) failures.push(`Agent OS tools absent from live registry: ${extraTools.join(", ")}`);
   for (const source of commandAudit.sources) {
@@ -706,6 +730,7 @@ async function main() {
     uncoveredHostSkills,
     instructionSkillPaths,
     instructionBlock,
+    contextRule,
     rules: rulesAudit,
     ctx7Hook: ctx7Audit,
     noVerifyHook: noVerifyAudit,

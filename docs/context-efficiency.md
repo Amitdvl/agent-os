@@ -1,5 +1,17 @@
 # Context efficiency
 
+## Running the shared adapters
+
+The installed `agent-os context` CLI runs from any project. Start with `project` to discover instruction files and named stack-specific routes. Read applicable instructions in full. Use native service IDs, field lists, limits and cursors when available. For local project data, use `file`, `json`, `git` and `worker` to filter before returning text to the agent. Each view returns its source or selected root, a bounded result and the continuation or narrowing operation where needed. Supply the previous snapshot with `--at` when continuing file and Git pages. Ordinary projects need no generated files.
+
+The [installed command guide](../skills/agent-os/references/context.md) covers exact queries and concurrent restart checkpoints. A repository can declare named workflows in `.agent-context.json`. Keep routes short and use repository-relative references to canonical instructions, inputs and commands. The adapter discovers those records without executing them. Existing and new projects inherit the host default. Non-shell clients can connect a read-only MCP server running `agent-os context serve --root PROJECT` over stdio. Select a trusted project directory at launch. Keep the server scoped to that project rather than registering a machine-wide filesystem root.
+
+The CLI discovers parent and nested project instructions from a Git subdirectory. An MCP caller can pass a relative directory with the project view, and discovery stays inside its configured root. The nearest route manifest supplies the workflow. See the [Agent OS project adapter](../.agent-context.json) and [host compatibility checks](context-hosts.md) for working examples.
+
+Capture long commands once with a private store. Retrieve exact gate receipts, approved exclusions, first actionable failures, reopening conditions and scoped searches using the [evidence commands](context-evidence.md). Fixture state, authorization, action preconditions and final acceptance continue to belong to the project or registered native action tool. Run `agent-os context trials` to measure serialized requests and responses on the included reproducible tasks. The [evaluation guide](context-evaluation.md) describes matched comparisons, provider counters, rework and latency.
+
+Hosts using Agent OS setup receive the shared default through their installed instruction file. For an independently configured Claude Code profile, `setup` or `update` can add the single user-level rule with `--claude-context-rule`. Preview its exact path and contents before applying the selected plan. A Codex-only contract retains its separate host scope. The [optional native hooks](context-hooks.md) describe supported event shapes and private opt-in usage records. Keep cacheable prefixes stable across turns and isolate volatile task data in requests or explicit checkpoints. Preserve selected permissions, routing rules and required checks on every host.
+
 Keep the evidence needed for correct decisions while reducing irrelevant
 model-visible history. This workflow changes presentation and instruction
 loading, not execution permissions, acceptance checks, model availability,

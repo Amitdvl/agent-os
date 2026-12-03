@@ -5,20 +5,8 @@ description: Manage or diagnose the installed Agent OS profile, packs, generated
 
 # Agent OS
 
-Use the `agent-os` CLI for setup previews, status, diagnostics, updates, and safe uninstall previews. Default to preview mode. Never pass `--apply` unless the user explicitly requests deployment after reviewing the target paths and plan.
+Use `agent-os context help` for project reads, evidence and handoffs. The shared command works from any project. Load the [context guide](references/context.md) when choosing a view, evaluating a gate or resuming work.
 
-Agent OS manages only ledger-owned files and delimited instruction blocks. Missing external tools or authentication are human checkpoints, not permission to install or log in silently.
+Use the Agent OS CLI for profile status, diagnosis and installation previews. Only pass `--apply` after the user reviews the exact target paths and plan and explicitly requests deployment. Preserve selected host contracts, ledger ownership, delimited instruction blocks and private state. Resolve unexpected drift before writes. Missing tools and authentication require human action.
 
-On an owner machine, Agent OS is also the privacy-preserving twin of reusable
-local workflow changes. Do not complete a change to a portable local tool,
-slash command, policy, routing rule, or setup contract without updating this
-source checkout and running its validation, tests, diff check, and configured
-twin audit. Record a specific exclusion for an intentionally machine-only item;
-never copy credentials, sessions, archives, identity, or machine-specific paths.
-
-When a host has an explicit host-contract selector in its Agent OS state, preserve
-that selected instruction, capability and version contract during updates.
-Preview changes through `--host-contract` when deliberately reviewing a changed
-selection; do not deploy a different bulk profile to repair an audit. The strict
-host selection audit checks the declared managed body, suffix and complete
-selected packages. Unknown instructions or drift remain blockers before writes.
+Mirror portable workflow changes in Agent OS. Run validation, tests, diff checks and the configured owner twin audit. Record reasoned exclusions for machine-only assets. Keep credentials, sessions, archives, identity and machine paths private.

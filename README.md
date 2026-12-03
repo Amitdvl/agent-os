@@ -46,6 +46,8 @@ archives, or secrets.
 
 ## Manual path
 
+For everyday project work, `agent-os context project` finds the local instructions and workflows. `agent-os context help` lists compact file, JSON, Git, test evidence and worker views. These commands are shared across projects and expose a read-only MCP interface for other clients. See [context efficiency](docs/context-efficiency.md).
+
 If you prefer commands, use [the quickstart](docs/quickstart.md). The
 [fresh-Mac walkthrough](docs/fresh-mac-walkthrough.md) explains every step;
 [architecture](docs/architecture.md) and [inventory](docs/inventory.md) record

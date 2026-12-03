@@ -5,57 +5,24 @@ description: Coordinate policy-triggered /goal work, explicitly requested orches
 
 # Orchestration
 
-Staff useful independent outcomes, not a worker-count target. The lead owns
-integration and acceptance; workers own bounded outcomes and choose their methods.
-Read [coordination.md](references/coordination.md) once when this workflow starts.
+Staff useful independent outcomes. Read [coordination.md](references/coordination.md) once on activation.
 
 ## Activation
 
-Follow the host's global and project activation rules. When they require every
-`/goal` to activate orchestration, do so even for a small goal. Where they opt
-out, goal mode does not by itself require orchestration. An explicit request
-also activates this skill. Outside those rules, activate for independently
-valuable workstreams or consequential independent risk review, not merely file
-count or duration. Never claim a model or delegation occurred when it did not.
+Follow host and project policy. Where they opt out, goal mode does not by itself require orchestration. Otherwise follow the host trigger for every goal, explicit orchestration requests, independent outcomes or consequential review. Never claim a model or delegation occurred without confirmation.
 
 ## Lead Contract
 
-Define scope, non-goals, risks and acceptance checks. Run independently useful
-tracks in parallel; isolate writes and sequence actual dependencies or conflicts.
-Name each mutable surface's owner, shared interface and producer/consumer handoff
-before dispatch. One integrated feature can still have separate test ownership.
-Respect configured model/worker restrictions and select supported settings
-explicitly or verify defaults. Route by task difficulty, risk and observed results;
-see [coordination.md](references/coordination.md) for staffing and routing.
+Set scope, risks, non-goals and acceptance checks. Assign owners, interfaces and dependencies before dispatch. Respect allowed model and effort settings; isolate writes and sequence actual dependencies or conflicts.
 
 ## Assignments
 
-Start with fresh context that is sufficient to act: outcome, acceptance checks,
-source state/paths, allowed writes, shared interfaces/dependencies, authority and
-non-goals. Separate confirmed facts from hypotheses; include relevant failed
-attempts and unresolved evidence, not an exhaustive history. Read
-[delegation.md](references/delegation.md) when dispatching. Workers choose methods
-within that contract; they cannot expand the goal or authority.
+Read [delegation.md](references/delegation.md) before dispatch. Give each worker fresh context. Separate confirmed facts from hypotheses and include relevant failed attempts, source state, authority and checks. Workers choose their methods.
 
 ## Coordination Rules
 
-Read [context-efficiency.md](references/context-efficiency.md) before retrieving
-worker history or large tool results; start with status and changed information.
-Read [communication.md](references/communication.md) when preparing a handoff.
-Communicate at decisions, blockers, changed contracts and integration checkpoints;
-use notifications instead of unchanged polling. Keep prose readable and pass this
-contract with assignments. A worker's verified batch is ready for integration,
-not accepted: hand off exact source state, checks/results, limits and next owner.
-For substantive implementation with an applicable installed test-ownership
-workflow, read [implementation.md](references/implementation.md). Load
-[planning.md](references/planning.md) or [code-review.md](references/code-review.md)
-only for the relevant activity.
-Delegation never expands authority, access or permission. Keep one writer per
-shared mutable surface; preserve unrelated work and human stops.
+Use [context-efficiency.md](references/context-efficiency.md) for large results and changed worker status, [communication.md](references/communication.md) for handoffs, [implementation.md](references/implementation.md) for test ownership, [planning.md](references/planning.md) for planning and [code-review.md](references/code-review.md) for review. Preserve human stops and unrelated work.
 
 ## Completion Gate
 
-The lead independently inspects worker output and the final diff, runs required
-verification, resolves relevant findings and reports residual risks. Status
-summaries and test counts do not prove acceptance. Report Done only when all
-required criteria hold; otherwise name the remaining gap and next action.
+A verified worker batch is ready for integration. The lead independently reviews the integrated diff, checks the requested outcomes and reports gaps. Status summaries and test counts do not prove acceptance.

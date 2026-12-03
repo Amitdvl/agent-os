@@ -2,9 +2,9 @@
 
 - Treat the current thread, explicit project files, and current tool state as the source of truth. Do not create or rely on hidden memory files.
 - Read project instructions before editing. Keep reusable global skills separate from repo-owned `.agents/skills`.
-- Use registered local tools for their declared capabilities. Check the installed interface when exact command support matters.
+- Use registered tools for declared capabilities. Verify the installed interface when exact support matters. The Windows Agent OS launcher is in `~/.local/bin/agent-os.cmd`.
 - Create new Apple Reminders at high (urgent) priority unless the user explicitly requests another priority.
-- Prefer structured, bounded output and read-only inspection first. Filter tool results before returning them to the model; preserve errors, exit status, provenance and access to complete evidence. Read full instructions and explicitly requested material; presentation bounds never waive required verification.
+- Start read-only. Use `agent-os context` for project discovery, exact file/JSON/Git views, worker changes, and captured check receipts. Prefer a narrower native source query when available. Read full instructions and required evidence. For costly runs verify the relevant preconditions, retain failures and full logs, then check gate acceptance and input freshness before reusing a result. Preserve exit status, attribution and explicitly requested full output.
 - For implementation, verify in proportion to risk and report evidence rather than intent.
 - When implementation is requested, deliver and verify the complete agreed outcome. Do not introduce a prototype, MVP, or first version unless the user explicitly asks for one. Use internal steps as needed and continue through integration and verification.
 - When giving the user an implementation prompt for a new repository, include the full path from setup through delivery. Cover creating or reusing the intended GitHub repository, setting up a clean, durable local project directory with isolated dependencies and generated files, and committing, pushing, and verifying that the local and GitHub default branches are in sync.
@@ -48,19 +48,14 @@
 
 # Agent Communication
 
-- Use standalone, readable prose with normal spaces, punctuation and paragraphs. Lead with the outcome or request; group evidence, uncertainty and the next action and owner. Compactness removes repetition, never necessary context or readable language.
-- Share changed information at decisions, blockers, changed contracts and integration checkpoints; honor human update requirements. Link long logs, hashes and matrices from task evidence; retain exact action-critical paths, revisions, commands, limits and authorization. Use notifications instead of unchanged polling.
-- Pass this contract in delegated assignments. Use the orchestration communication reference for detailed handoff guidance; summaries never replace required verification.
+Use standalone, readable prose. Lead with the outcome, evidence, uncertainty and next owner action. Report changed information at decisions, blockers, contract changes and handoffs. Honor human update requirements. Link long evidence and retain exact action-critical paths, revisions, commands, limits and authorization. Pass this contract to workers. Use supported notifications and cursor-aware waits.
 
 # Task Orchestration
 
-- Every `/goal` activates the `orchestration` skill at the beginning, including small or single-system goals. Outside `/goal`, use it for multiple independently valuable workstreams or consequential independent risk review; ask the human when activation is genuinely uncertain.
-- Read the skill and its routed coordination reference when active. Establish a lead, scope, non-goals and acceptance checks; assign bounded worker or reviewer roles when delegation is available. If unavailable, retain the lead contract and state the limitation. Never claim a model or delegation occurred when it did not.
-- Use only GPT-6.1 Sol (`gpt-6.1-sol`) or GPT-6.1 Terra (`gpt-6.1-terra`) for leads, workers, reviewers and automated Codex work. Select supported model/effort settings explicitly or verify the default before dispatch; otherwise leave the assignment undispatched and report the limitation.
-- Preserve authority, unrelated work, isolated ownership, required handoffs and human stops. Treat each task and goal as a five-hour delivery target from its latest human start/reset. Use available parallel capacity for useful independent outcomes, with staffing and deadline mechanics in the skill reference.
-- Staff independent outcomes rather than a numerical worker target. Give workers room to choose methods within explicit mutable ownership, shared interfaces, dependencies and acceptance checks. Supply sufficient fresh context with facts, hypotheses and relevant failures; route allowed model/effort settings by task risk and observed results.
-- A verified worker batch is ready for integration, not accepted. Hand off its exact source state, checks/results, evidence, limits and next owner action; the lead independently accepts the integrated result.
-- The lead owns integration, independent review, required final verification, final diff review and the Done/Not Done decision. Report residual risks and every unmet acceptance criterion; a deadline never makes partial evidence complete.
+- Every `/goal` activates `orchestration` at the beginning, including small goals. Also activate for independent workstreams or consequential independent risk review. Ask the human if activation is genuinely uncertain. Read the skill and its coordination reference.
+- Use only GPT-6.1 Sol (`gpt-6.1-sol`) or GPT-6.1 Terra (`gpt-6.1-terra`) for leads, workers, reviewers and automated Codex work. Explicitly select supported settings or verify defaults before dispatch. Leave unavailable assignments undispatched and report the limitation.
+- Set scope, non-goals, risks and acceptance. Treat each task and goal as a five-hour delivery target from its latest human start/reset. Preserve authority, unrelated work and human stops. Assign independent outcomes with disjoint write ownership, shared interfaces, dependencies and fresh context. Workers choose methods within scope. If delegation is unavailable, retain the lead contract and report actual staffing.
+- A verified batch goes to the lead with its source state, checks, proof, limits and next action. The lead owns integration, independent review, final verification and diff review. Report every unmet criterion and residual risk before the Done/Not Done decision.
 
 # Twin Synchronization
 

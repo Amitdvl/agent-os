@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "routes": {
+    "context": {
+      "instructions": ["docs/context-efficiency.md", "skills/agent-os/references/context.md"],
+      "commands": ["node bootstrap/cli.mjs context help", "node bootstrap/cli.mjs context trials"],
+      "inputs": ["bootstrap/context", "manifest/skills.json"],
+      "rules": ["Follow the evidence, evaluation or host-specific document only when using that interface."]
+    },
+    "verification": {
+      "instructions": ["README.md#maintainers-keep-the-twin-current", "docs/host-contracts.md"],
+      "commands": ["npm run validate", "npm test", "git diff --check", "npm run audit:windows"],
+      "inputs": ["package.json", "bootstrap", "manifest", "profiles", "policies", "skills", "templates", "scripts", "tests"],
+      "rules": ["Use the configured owner audit against declared live sources on the selected machine. Keep private state out of this checkout."]
+    }
+  }
+}
