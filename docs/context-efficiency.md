@@ -8,6 +8,29 @@ The [installed command guide](../skills/agent-os/references/context.md) covers e
 
 The CLI discovers parent and nested project instructions from a Git subdirectory. An MCP caller can pass a relative directory with the project view, and discovery stays inside its configured root. The nearest route manifest supplies the workflow. See the [Agent OS project adapter](../.agent-context.json) and [host compatibility checks](context-hosts.md) for working examples.
 
+## When a project needs a verification workflow
+
+Assess the project's actual checks during implementation. A fast, readable test
+command can run directly. Recurring expensive runs, several required gates,
+special fixtures or setup, and output that buries failures can justify a shared
+entry point. Reuse a suitable workflow already in the repository.
+
+When a new or improved workflow is warranted, use orchestration to give one
+available subagent ownership of that outcome. Give the worker the current
+commands, required outcomes, writable paths and representative pass/fail checks.
+The worker chooses the implementation. The lead integrates and checks the
+result through the normal project entry point, or does the work directly when
+delegation is unavailable.
+
+Start with the project's existing scripts and CI commands. Use a
+`.agent-context.json` verification route when named commands, instructions or
+inputs would help agents discover the workflow. If checks are costly or noisy,
+keep full logs and the actual exit status and return a compact result with
+failure details on demand. Before reusing a result, verify its source and
+material inputs. Confirm a representative successful run and a failing run
+that the workflow reports correctly. Choose the level of tooling that the
+project needs.
+
 Capture long commands once with a private store. Retrieve exact gate receipts, approved exclusions, first actionable failures, reopening conditions and scoped searches using the [evidence commands](context-evidence.md). Fixture state, authorization, action preconditions and final acceptance continue to belong to the project or registered native action tool. Run `agent-os context trials` to measure serialized requests and responses on the included reproducible tasks. The [evaluation guide](context-evaluation.md) describes matched comparisons, provider counters, rework and latency.
 
 Hosts using Agent OS setup receive the shared default through their installed instruction file. For an independently configured Claude Code profile, `setup` or `update` can add the single user-level rule with `--claude-context-rule`. Preview its exact path and contents before applying the selected plan. A Codex-only contract retains its separate host scope. The [optional native hooks](context-hooks.md) describe supported event shapes and private opt-in usage records. Keep cacheable prefixes stable across turns and isolate volatile task data in requests or explicit checkpoints. Preserve selected permissions, routing rules and required checks on every host.

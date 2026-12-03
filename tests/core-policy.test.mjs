@@ -47,6 +47,20 @@ test("core policy requires capability claims to be verified", async () => {
   }
 });
 
+test("portable and Windows owner instructions delegate warranted verification work", async () => {
+  const paths = ["policies/core.md", "templates/instructions/windows-suite.md"];
+  const policies = await Promise.all(paths.map(async path => {
+    const content = await readFile(join(ROOT, path), "utf8");
+    return content.split(/\r?\n/).find(line => line.startsWith("- During project implementation, assess whether"));
+  }));
+  const [portable, windowsOwner] = policies;
+  assert.ok(portable);
+  assert.equal(windowsOwner, portable);
+  assert.match(portable, /When the project warrants .*one bounded subagent .*when delegation is available/);
+  assert.match(portable, /The lead integrates it and verifies real pass\/fail behavior/);
+  assert.match(portable, /Straightforward checks can run directly/);
+});
+
 test("default completion requires publishing intended work without overriding scope or protections", async () => {
   const core = await readFile(join(ROOT, "policies", "core.md"), "utf8");
   for (const phrase of [
