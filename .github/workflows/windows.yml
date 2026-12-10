@@ -51,7 +51,7 @@ jobs:
         run: npm run validate
 
       - name: Run full test suite, including Python hooks
-        run: npm test
+        run: npm run test:full
 
       - name: Check changed whitespace
         env:

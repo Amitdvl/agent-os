@@ -11,7 +11,7 @@
       "instructions": ["README.md#maintainers-keep-the-twin-current", "docs/host-contracts.md"],
       "commands": ["npm run validate", "npm test", "git diff --check", "npm run audit:windows"],
       "inputs": ["package.json", "bootstrap", "manifest", "profiles", "policies", "skills", "templates", "scripts", "tests"],
-      "rules": ["Use the configured owner audit against declared live sources on the selected machine. Keep private state out of this checkout."]
+      "rules": ["npm test always returns compact evidence with full stdout/stderr paths and the exact exit status in a unique private store outside Git. Use npm run test:full to stream the same Node and Python suite; CI uses this explicit full mode. Read the saved logs for complete diagnostics.", "Use the configured owner audit against declared live sources on the selected machine. Keep private state out of this checkout."]
     }
   }
 }
