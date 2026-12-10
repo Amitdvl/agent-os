@@ -33,6 +33,22 @@ Codex pages or isolated CLI sessions may help when explicitly authorized and
 supported; count only confirmed running work and reconcile uncertain launches
 before retrying. Runtime capacity is not a target to fill.
 
+## Checkout and evidence disposition
+
+Before creating a worktree, identify the receiving owner and the integration
+checkout. At handoff, record the feature revision, the revision actually
+integrated (including cherry-picks), and the location of the verification
+evidence. Once the owner accepts it, close the working copy or name its next
+owner and reason for retention. Inspect locks, dirty, untracked and ignored
+files, linked receipts and recovery copies before removing an exact target.
+Keep uncertain historical worktrees intact until ownership is resolved.
+
+When a product objective changes, reconcile its active commands and acceptance
+gates with their current consumers. Preserve dated receipts and a tested
+rollback path. Before reusing an expensive result, compare source, inputs,
+effective runtime, environment and skip identities. Read compact summaries
+first and follow their links to full failures and independent evidence.
+
 ## Deadline and model decisions
 
 Treat every task and goal as a five-hour delivery target from its latest human

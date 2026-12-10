@@ -169,6 +169,10 @@ test("installed discovery metadata asks for a proposal and generated host instru
 });
 
 test("model routing respects the allowed global contract and routed skill guidance", async () => {
+  const handoff = (await readFile(join(ROOT, 'skills/orchestration/references/coordination.md'), 'utf8')).replace(/\s+/g, ' ');
+  assert.match(handoff, /revision actually integrated/);
+  assert.match(handoff, /ignored files, linked receipts and recovery copies/);
+  assert.match(handoff, /runtime, environment and skip identities/);
   const globalPolicy = (await readFile(join(ROOT, "policies/orchestration.md"), "utf8")).replace(/\s+/g, " ");
   for (const model of ['gpt-6.1-sol', 'gpt-6.1-terra']) {
     assert.ok(globalPolicy.includes(model), `global routing omits allowed model ${model}`);

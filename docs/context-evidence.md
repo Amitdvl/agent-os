@@ -1,5 +1,11 @@
 # Local evidence receipts
 
+For a worker checkout, record the accepted feature and integration revisions
+with the external receipt. Before retiring that checkout, verify that the
+receiver can recover its source and required evidence. The orchestration
+[coordination reference](../skills/orchestration/references/coordination.md#checkout-and-evidence-disposition)
+owns checkout disposition and acceptance when objectives change.
+
 `bootstrap/context/evidence/index.mjs` is a dependency-free Node 20+ evidence
 runner. Its `runEvidence(argv)` export returns an integer exit status and emits
 one compact JSON result. It is also directly executable:

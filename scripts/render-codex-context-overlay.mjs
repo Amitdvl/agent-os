@@ -10,6 +10,8 @@ if (!releasePath || extra.length || !releasePath.split("/").every(validPart)) {
 const core = await readFile(new URL("../policies/core.md", import.meta.url), "utf8");
 const verificationRules = core.split(/\r?\n/).filter(line =>
   line.startsWith("- During project implementation, assess whether"));
+const memoryRules = core.split(/\r?\n/).filter(line => line.startsWith("- When memory blocks work,"));
+if (memoryRules.length !== 1) throw new Error("Expected one core memory recovery rule");
 if (verificationRules.length !== 1) {
   throw new Error("Expected one core verification workflow rule");
 }
@@ -22,6 +24,7 @@ const lines = [
   '- Use `"' + releaseRoot + '/bin/agent-os" context` for project discovery, focused reads, worker changes, and verification receipts. Prefer a narrower native query when available. Read full instructions and required evidence. Keep complete logs and real exit status. Check gate acceptance and current inputs before reusing results.',
   '- Read `"' + releaseRoot + '/skills/agent-os/references/context.md"` when choosing a context view or verifying evidence.',
   verificationRules[0],
+  memoryRules[0],
   "<!-- agent-os-context:end -->",
   "",
 ];

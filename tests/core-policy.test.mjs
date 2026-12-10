@@ -71,6 +71,12 @@ test("the scoped Codex overlay uses the core rule and a home-relative launcher",
   const result = render("Documents/Agent OS/release");
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.split(/\r?\n/).includes(rule));
+  const recovery = core.split(/\r?\n/).find(line => line.startsWith("- When memory blocks work,"));
+  const windows = await readFile(join(ROOT, "templates/instructions/windows-suite.md"), "utf8");
+  assert.ok(recovery && windows.split(/\r?\n/).includes(recovery));
+  assert.ok(result.stdout.split(/\r?\n/).includes(recovery));
+  assert.match(recovery, /physical memory and commit headroom/);
+  assert.match(recovery, /Protect unsaved work and unrelated sessions/);
   assert.match(result.stdout, /"\$HOME\/Documents\/Agent OS\/release\/bin\/agent-os" context/);
   assert.match(result.stdout, /^<!-- agent-os-context:start -->\n[\s\S]*\n<!-- agent-os-context:end -->\n$/);
   for (const invalid of ["/tmp/release", "Documents/../release", "release\`command\`"]) {
