@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15-arm64]
+        os: [windows-latest, macos-15]
     timeout-minutes: 20
     defaults:
       run:
