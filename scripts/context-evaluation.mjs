@@ -1,4 +1,6 @@
+import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 const checks = ['fresh', 'correct', 'signalPreserved', 'onTime'];
@@ -37,6 +39,40 @@ export function providerUsage(record) {
     if (normalized.reasoning > normalized.output) throw new Error('reasoning is a subset of output');
   }
   return normalized;
+}
+
+async function readCodexExecUsage(path) {
+  const stream = createReadStream(path, { encoding: 'utf8' });
+  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+  const lifecycle = ['thread.started', 'turn.started', 'turn.completed'];
+  let stage = 0;
+  let usage;
+  try {
+    for await (const line of lines) {
+      const text = line.trim();
+      if (!text) continue;
+      let event;
+      try { event = JSON.parse(text); }
+      catch { throw new Error('invalid JSONL in Codex exec receipt'); }
+      if (stage < lifecycle.length && event?.type === lifecycle[stage]) {
+        stage++;
+        if (event.type === 'turn.completed') {
+          usage = providerUsage({ provider: 'codex', id: 'receipt', usage: event.usage });
+          if (!usage.uncachedInput && !usage.cachedInput) throw new Error('missing model input usage');
+        }
+      } else if (lifecycle[stage] !== 'turn.completed' || !['item.started', 'item.updated', 'item.completed'].includes(event?.type)) {
+        throw new Error('expected one successful Codex exec turn');
+      }
+    }
+  } catch (error) {
+    if (error.code) throw new Error('could not read Codex exec receipt');
+    throw error;
+  } finally {
+    lines.close();
+    stream.destroy();
+  }
+  if (!usage) throw new Error('Codex exec receipt has no completed turn');
+  return usage;
 }
 
 // All inputs are measurements and identifiers, never source text, prompts or tool output.
@@ -148,10 +184,14 @@ export function fixtures() {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args.length === 2 && args[0] === '--codex-exec-receipt') {
+    process.stdout.write(`${JSON.stringify(await readCodexExecUsage(args[1]))}\n`);
+    return;
+  }
   let input;
   if (args.length === 1 && args[0] === '--fixtures') input = fixtures();
   else if (args.length === 2 && args[0] === '--input') input = JSON.parse(await readFile(args[1], 'utf8'));
-  else throw new Error('usage: node scripts/context-evaluation.mjs --fixtures | --input FILE');
+  else throw new Error('usage: node scripts/context-evaluation.mjs --fixtures | --input FILE | --codex-exec-receipt FILE');
   process.stdout.write(`${JSON.stringify(evaluate(input), null, 2)}\n`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(e => { process.stderr.write(`${e.message}\n`); process.exitCode = 1; });

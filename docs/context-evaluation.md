@@ -16,8 +16,31 @@ Each run has:
 
 The report contains case-level acceptance, failures, actor aggregates and arm totals. It adds wall time across runs, not across concurrent actors. Output tokens already include reasoning tokens, so reasoning is a diagnostic subset rather than another quantity to add. Cases with missing or contradictory observations, mismatched state/criteria, invalid numbers, duplicate actors or impossible usage fail validation. The report does not copy input `state`, `criteria`, or unknown fields, but its case IDs and metrics remain metadata that may still be sensitive.
 
+## Optional Codex exec usage extraction
+
+For an experiment using `codex exec --json`, save stdout for one invocation
+in a private task-local JSONL file. Capture stderr and the process exit status
+separately. After a successful exit, run
+`node scripts/context-evaluation.mjs --codex-exec-receipt FILE`. The command
+prints only the normalized `usage` object for the observed turn. Preserve
+unknown reasoning as `null`. Supply model, effort, acceptance evidence, and
+any retries or other actors independently when building the comparison input.
+The reader rejects failed, incomplete, and concatenated event streams. The
+usage result describes a completed turn. Assess the outcome independently and
+keep failed attempts in the experiment's accounting.
+
+For a change proposed specifically to save usage, decide in advance what
+improvement would justify switching and which metric represents that benefit.
+Use repeated matched runs with independent acceptance and complete usage
+coverage. The evaluator reports measurements for that decision. Subscription
+allowance and purchased credits require account-side evidence.
+
+## Local executor trials
+
 The included tests exercise the accounting, UTF-8, privacy projection, mismatch validation and failure cases. `node scripts/context-trials.mjs` (also `node bootstrap/cli.mjs context trials`) runs measured local executor trials using synthetic inputs. Both arms run the same real Node assertion command for the code task, then the baseline reads the full result and the candidate uses the production JSON projector. The research task reads the full article or a production file projection; the action task verifies wrong-target rejection and a correct precondition/readback using a synthetic in-memory target; the handoff detects a failed command and drills down to its actual exit code using the production worker and JSON projectors. Each arm checks its resulting answer. A late failed command is a successful rejection, not a successful worker outcome. Action effects are simulated, not external writes. Measured request and response JSON envelope bytes include all calls, including the second handoff query; the report records command names, retries, actor time, wall time, rework and source sizes. Local executor timings include the projector's read/parse work and temporary file operations within each run; fixture setup and report serialization are excluded. Times use integer millisecond ceilings per call and are not additive wall-clock measurements. No model, provider, production service, or cross-host workload runs here.
 
 The padded sources deliberately favor selective views, the selected answer is known in advance, each arm runs once in fixed order, the candidate benefits from filesystem cache and the in-process function interface avoids real transport overhead. Actual discovery, errors, retries, actor coordination, full-source drill-down, source-side allocations, and integration costs can erase or reverse savings. The mandatory handoff drill-down already adds a call and rework. Treat this as a functional measurement, not a general estimate or adoption proof. Model/provider comparisons require matched real runs, independent verification and repeated trials under controlled conditions.
+
+## Provider records
 
 For metadata-only provider ingestion an actor may supply `model`, `effort` and `providerRecords` instead of `usage`. Both arms must contain the same actor ID with the same model and effort whenever either declares them. Each record has a unique opaque `id`, `provider` (`codex` or `claude`), and a `usage` object. The Codex adapter accepts integer `input_tokens` (total), `cached_input_tokens` (subset), `output_tokens`, and optional `reasoning_output_tokens` (subset). The Claude adapter accepts integer `input_tokens` (noncached), `cache_read_input_tokens`, `cache_creation_input_tokens`, `output_tokens`, and optional `reasoning_output_tokens`; cache creation is counted as uncached input. These are explicit adapter contracts, not automatic extraction of arbitrary provider logs. Supply normalized, disjoint per-call deltas, never cumulative snapshots, and keep IDs unique across all actors and cases within an arm. Duplicate IDs are rejected; distinct IDs cannot prove records do not overlap. Providers that do not expose a metric must not be represented as reporting zero: omit reasoning, and inspect `reasoningActors` coverage. The report sums usage over reporting actors only and never adds reasoning to output. This mechanism ingests no provider credentials, prompts or session files.

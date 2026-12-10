@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { evaluate, fixtures } from '../scripts/context-evaluation.mjs';
 
@@ -70,4 +73,47 @@ test('CLI emits parseable replay and errors on bad invocation', () => {
   const bad = spawnSync(process.execPath, ['scripts/context-evaluation.mjs'], { encoding: 'utf8' });
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /usage:/);
+});
+
+test('opt-in Codex exec receipt reads turn usage without exposing event contents', async t => {
+  const temporary = await mkdtemp(join(tmpdir(), 'agent-os-exec-receipt-'));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const path = join(temporary, 'receipt.jsonl');
+  const read = async events => {
+    await writeFile(path, '\uFEFF' + events.map(event => typeof event === 'string' ? event : JSON.stringify(event)).join('\r\n') + '\r\n');
+    return spawnSync(process.execPath, ['scripts/context-evaluation.mjs', '--codex-exec-receipt', path], { encoding: 'utf8' });
+  };
+  const header = [
+    { type: 'thread.started', thread_id: 'PRIVATE_EXAMPLE_THREAD' },
+    { type: 'turn.started' },
+    { type: 'item.completed', item: { type: 'agent_message', text: 'PRIVATE_EXAMPLE_TEXT' } },
+  ];
+  const complete = { type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 30, output_tokens: 7 } };
+  const ok = await read([...header, complete]);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.doesNotMatch(ok.stdout + ok.stderr, /PRIVATE_EXAMPLE/);
+  const usage = JSON.parse(ok.stdout);
+  assert.deepEqual(usage, { uncachedInput: 70, cachedInput: 30, output: 7, reasoning: null });
+  const input = fresh();
+  input.cases[0].candidate.actors[0].usage = usage;
+  assert.deepEqual(evaluate(input).cases[0].runs.candidate.usage, usage);
+  const withReasoning = await read([...header, { ...complete, usage: { ...complete.usage, reasoning_output_tokens: 0 } }]);
+  assert.equal(withReasoning.status, 0, withReasoning.stderr);
+  assert.equal(JSON.parse(withReasoning.stdout).reasoning, 0);
+
+  for (const events of [
+    header,
+    [complete],
+    [...header, complete, ...header, complete],
+    [...header, complete, { type: 'turn.failed' }],
+    [...header, { type: 'error', message: 'PRIVATE_EXAMPLE_ERROR' }, complete],
+    [...header, 'PRIVATE_EXAMPLE_BAD_JSON', complete],
+    [...header, { ...complete, usage: { ...complete.usage, cached_input_tokens: 101 } }],
+    [...header, { ...complete, usage: { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 } }],
+  ]) {
+    const invalid = await read(events);
+    assert.equal(invalid.status, 1);
+    assert.equal(invalid.stdout, '');
+    assert.doesNotMatch(invalid.stderr, /PRIVATE_EXAMPLE/);
+  }
 });
