@@ -201,3 +201,95 @@ test('pure export imports in an execution layer without a process global', () =>
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'function');
 });
+
+function itemPages() {
+  return {
+    recent: { thread: { id: 'fixture', status: 'idle' }, page: { hasMore: false }, turns: [
+      { id: 't', status: 'completed', items: [{ id: 'new', type: 'agentMessage', text: 'ready' }], nextItemCursor: 'OLDER_ITEMS_PENDING' },
+    ] },
+    older: { threadId: 'fixture', turnId: 't', items: [{ id: 'old', type: 'commandExecution', status: 'failed', exitCode: 17 }], nextItemCursor: null },
+  };
+}
+
+test('current item pages preserve exact cursors and distinguish older-page failures from the recent status', () => {
+  const { recent, older } = itemPages();
+  const initial = workerStatus(recent);
+  assert.deepEqual(initial.threads[0].itemPages, [{ turnId: 't', continuation: false, items: 1, nextItemCursor: 'OLDER_ITEMS_PENDING' }]);
+  assert.equal(initial.threads[0].page.hasMore, false, 'turn pagination and item pagination remain independent');
+  assert.equal(initial.coverage.uninspectedHistory, true);
+  assert.equal(initial.coverage.countsScope, 'provided-items');
+  assert.equal(initial.counts.failedStatuses, 0);
+  const direct = workerStatus(older, { expectedThreadId: 'fixture', expectedTurnId: 't' });
+  const wrapped = workerStatus({ content: [{ type: 'text', text: JSON.stringify(older) }] });
+  for (const result of [direct, wrapped]) {
+    assert.equal(result.counts.items, 1);
+    assert.equal(result.counts.failedStatuses, 1);
+    assert.equal(result.counts.nonzeroExitCodes, 1);
+    assert.equal(result.threads[0].itemPages[0].nextItemCursor, null);
+    assert.equal(result.coverage.uninspectedHistory, true, 'a terminal older page still excludes the newer page');
+    assert.equal(result.threads[0].status.latestTurn, undefined, 'a historical item page must not report latest-turn status');
+  }
+  const both = workerStatus({ content: [recent, older].map(value => ({ type: 'text', text: JSON.stringify(value) })) });
+  assert.equal(both.counts.items, 2);
+  assert.equal(both.counts.nonzeroExitCodes, 1);
+});
+
+test('multiple turn item cursors never replace the turn cursor, and legacy coverage remains unknown', () => {
+  const { recent } = itemPages();
+  recent.page = { hasMore: true, nextCursor: 'OLDER_TURNS' };
+  recent.turns.push({ id: 'second', items: [], nextItemCursor: 'SECOND_TURN_ITEMS' });
+  const result = workerStatus(recent);
+  assert.equal(result.threads[0].page.nextCursor, 'OLDER_TURNS');
+  assert.deepEqual(result.threads[0].itemPages.map(page => [page.turnId, page.nextItemCursor]), [['t', 'OLDER_ITEMS_PENDING'], ['second', 'SECOND_TURN_ITEMS']]);
+  assert.equal(workerStatus(fixture()).coverage.historyUnknown, true);
+  const completePage = itemPages().recent;
+  completePage.turns[0].nextItemCursor = null;
+  assert.equal(workerStatus(completePage).coverage.uninspectedHistory, false);
+});
+
+test('malformed, overlapping, duplicate and wrong-target item pages fail closed without clipping cursors', () => {
+  const { recent, older } = itemPages();
+  for (const change of [value => delete value.threadId, value => value.turnId = '', value => delete value.nextItemCursor,
+    value => value.nextItemCursor = '', value => value.nextItemCursor = 7, value => value.turns = []]) {
+    const bad = structuredClone(older); change(bad);
+    assert.throws(() => workerStatus(bad), TypeError);
+  }
+  assert.throws(() => workerStatus(older, { expectedThreadId: 'wrong' }), /identity/);
+  assert.throws(() => workerStatus(older, { expectedTurnId: 'wrong' }), /identity/);
+  const wrap = values => ({ content: values.map(value => ({ type: 'text', text: JSON.stringify(value) })) });
+  assert.throws(() => workerStatus(wrap([older, older])), /Duplicate/);
+  const overlap = structuredClone(older); overlap.items[0].id = 'new';
+  assert.throws(() => workerStatus(wrap([recent, overlap])), /Overlapping/);
+  recent.turns[0].nextItemCursor = 'EXACT'.repeat(2000);
+  assert.throws(() => workerStatus(recent), /Budget/);
+  assert.throws(() => workerStatus(older, { maxChars: 20 }), /Budget/);
+});
+
+test('ordinary worker CLI accepts the older failed command and verifies its requested identity', () => {
+  const { older } = itemPages();
+  const input = JSON.stringify(older);
+  const run = (...args) => spawnSync(process.execPath, [CLI, ...args, '-'], { input, encoding: 'utf8' });
+  const result = run('--thread-id', 'fixture', '--turn-id', 't');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).counts.nonzeroExitCodes, 1);
+  assert.equal(run('--thread-id', 'other').status, 1);
+  assert.equal(run('--turn-id', 'other').status, 1);
+  assert.equal(run('--turn-id', 't', '--turn-id', 'other').status, 1);
+});
+
+test('an absent requested turn and unknown mixed wrapper blocks cannot establish inspected history', () => {
+  const empty = { thread: { id: 'fixture' }, page: { hasMore: false }, turns: [] };
+  assert.throws(() => workerStatus(empty, { expectedTurnId: 't' }), /unavailable/);
+  assert.throws(() => workerStatus({ content: [{ type: 'text', text: JSON.stringify(empty) }] }, { expectedThreadId: 'fixture', expectedTurnId: 't' }), /unavailable/);
+  const recent = itemPages().recent;
+  recent.turns[0].nextItemCursor = null;
+  for (const block of [{ type: 'text', text: 'unparsed' }, { type: 'image', data: 'DO-NOT-READ' }, { type: 'text', text: JSON.stringify({ unrelated: true }) }]) {
+    const wrapped = { content: [{ type: 'text', text: JSON.stringify(recent) }, block] };
+    const result = workerStatus(wrapped, { expectedThreadId: 'fixture', expectedTurnId: 't' });
+    assert.equal(result.coverage.historyUnknown, true);
+    assert.equal(result.counts.items, 1);
+    assert.equal(JSON.stringify(result).includes('DO-NOT-READ'), false);
+  }
+  const other = structuredClone(recent); other.thread.id = 'other';
+  assert.throws(() => workerStatus({ content: [recent, other].map(value => ({ type: 'text', text: JSON.stringify(value) })) }, { expectedThreadId: 'fixture' }), /identity/);
+});

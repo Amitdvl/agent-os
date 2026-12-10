@@ -6,7 +6,7 @@
  * budgets throw. Optional messages/diagnostics are omitted whole to fit.
  * Only the documented envelope, turn, and item fields are inspected. Nested tool
  * data, arguments, outputs, reasoning, file changes, and histories are not read.
- * CLI: node worker-status.mjs [--max-chars N] [--max-messages N] FILE|-
+ * CLI: node worker-status.mjs [--max-chars N] [--max-messages N] [--thread-id ID] [--turn-id ID] FILE|-
  */
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -33,10 +33,13 @@ function identifier(target, key, value) {
 
 /** Return bounded triage data, never an acceptance or completion decision. */
 export function workerStatus(result, options = {}) {
-  const { maxChars = 6000, maxMessages = 3 } = options;
+  const { maxChars = 6000, maxMessages = 3, expectedThreadId, expectedTurnId } = options;
   if (!Number.isSafeInteger(maxChars) || maxChars < 1) throw new RangeError('maxChars must be a positive safe integer.');
   if (!Number.isSafeInteger(maxMessages) || maxMessages < 0 || maxMessages > 20) throw new RangeError('maxMessages must be an integer from 0 to 20.');
   if (!object(result)) throw new TypeError('Expected a read_thread object or MCP response.');
+  for (const value of [expectedThreadId, expectedTurnId]) {
+    if (value !== undefined && (typeof value !== 'string' || !value.length)) throw new TypeError('Expected identity must be a nonempty string.');
+  }
 
   const summary = {
     kind: 'worker-status',
@@ -44,12 +47,22 @@ export function workerStatus(result, options = {}) {
     threads: [],
     wrapper: { isError: false, textBlocks: 0, unparsedTextBlocks: 0, nonTextBlocks: 0 },
     counts: { turns: 0, items: 0, messages: 0, commands: 0, tools: 0, reasoning: 0, other: 0, failedStatuses: 0, errors: 0, nonzeroExitCodes: 0 },
+    coverage: { countsScope: 'provided-items', uninspectedHistory: false, historyUnknown: false },
     latestMessages: [],
     diagnostics: [],
     omitted: { itemPayloads: true, unknownFields: true, messages: 0, diagnostics: 0, truncatedTexts: 0, statusValues: 0, activeFlags: 0, identityTitles: 0 },
   };
   let candidateMessages = 0;
   let candidateDiagnostics = 0;
+  const seenPages = new Set();
+  const seenItems = new Set();
+  let matchedThread = false;
+  let matchedTurn = false;
+
+  function itemCursor(value) {
+    if (value !== null && (typeof value !== 'string' || !value.length)) throw new TypeError('Invalid nextItemCursor: expected a nonempty string or null.');
+    return value;
+  }
 
   function addDiagnostic(scope, value, ids = {}, includeStatus = false) {
     const status = statusText(value.status);
@@ -85,10 +98,20 @@ export function workerStatus(result, options = {}) {
 
   function readPayload(payload) {
     if (!object(payload)) throw new TypeError('Expected a read_thread object.');
-    const thread = object(payload.thread) ? payload.thread : payload;
-    if (!Array.isArray(payload.turns) || typeof thread.id !== 'string') {
+    const continuation = own(payload, 'items') || own(payload, 'threadId') || own(payload, 'turnId');
+    if (continuation && (own(payload, 'thread') || own(payload, 'turns')
+      || typeof payload.threadId !== 'string' || !payload.threadId.length
+      || typeof payload.turnId !== 'string' || !payload.turnId.length
+      || !Array.isArray(payload.items) || !own(payload, 'nextItemCursor'))) {
+      throw new TypeError('Expected item continuation threadId, turnId, items and nextItemCursor without a turn envelope.');
+    }
+    const thread = continuation ? { id: payload.threadId } : object(payload.thread) ? payload.thread : payload;
+    const turns = continuation ? [{ id: payload.turnId, items: payload.items, nextItemCursor: itemCursor(payload.nextItemCursor) }] : payload.turns;
+    if (!Array.isArray(turns) || typeof thread.id !== 'string' || !thread.id.length) {
       throw new TypeError('Expected read_thread thread.id and turns array.');
     }
+    if (expectedThreadId !== undefined && thread.id !== expectedThreadId) throw new TypeError('Thread identity does not match the requested target.');
+    matchedThread = true;
     const entry = { identity: {}, status: {}, page: {} };
     identifier(entry.identity, 'id', thread.id);
     identifier(entry.identity, 'hostId', thread.hostId);
@@ -107,26 +130,42 @@ export function workerStatus(result, options = {}) {
         else summary.omitted.activeFlags++;
       }
     }
-    const page = object(payload.page) ? payload.page : payload;
+    const page = continuation ? {} : object(payload.page) ? payload.page : payload;
     identifier(entry.page, 'nextCursor', page.nextCursor ?? page.cursor);
     if (own(page, 'hasMore')) {
       if (typeof page.hasMore !== 'boolean') throw new TypeError('Invalid hasMore: expected boolean.');
       entry.page.hasMore = page.hasMore;
     }
     if (page.order === 'newest_first' || page.order === 'oldest_first') entry.page.order = page.order;
+    if (entry.page.hasMore === true || entry.page.nextCursor) summary.coverage.uninspectedHistory = true;
+    if (entry.page.hasMore === true && !entry.page.nextCursor) summary.coverage.historyUnknown = true;
+    if (!continuation && !own(page, 'hasMore') && !own(page, 'nextCursor') && !own(page, 'cursor')) summary.coverage.historyUnknown = true;
+    if (continuation) summary.coverage.uninspectedHistory = true; // Newer items are outside this older page.
     summary.threads.push(entry);
     addDiagnostic('thread', thread, { threadId: thread.id });
     if (payload !== thread) addDiagnostic('response', payload, { threadId: thread.id });
 
-    const turns = payload.turns;
     const oldestFirst = page.order === 'oldest_first';
     for (let index = 0; index < turns.length; index++) {
       const turn = turns[oldestFirst ? turns.length - 1 - index : index];
       if (!object(turn) || !Array.isArray(turn.items)) throw new TypeError('Invalid turn: expected an object with items array.');
+      if (expectedTurnId !== undefined && turn.id !== expectedTurnId) throw new TypeError('Turn identity does not match the requested target.');
+      matchedTurn = true;
       const ids = { threadId: thread.id };
       identifier(ids, 'turnId', turn.id);
+      const hasItemCursor = own(turn, 'nextItemCursor');
+      if (hasItemCursor) {
+        if (typeof turn.id !== 'string' || !turn.id.length) throw new TypeError('Item pagination requires an exact turn id.');
+        const nextItemCursor = itemCursor(turn.nextItemCursor);
+        (entry.itemPages ??= []).push({ turnId: turn.id, continuation, items: turn.items.length, nextItemCursor });
+        if (nextItemCursor !== null) summary.coverage.uninspectedHistory = true;
+      } else summary.coverage.historyUnknown = true;
+      const pageKey = JSON.stringify([thread.id, turn.id, continuation, hasItemCursor ? turn.nextItemCursor : null,
+        turn.items.map(item => object(item) && typeof item.id === 'string' ? item.id : null)]);
+      if (seenPages.has(pageKey)) throw new TypeError('Duplicate item page; counts are not an accumulated history.');
+      seenPages.add(pageKey);
       summary.counts.turns++;
-      if (index === 0) {
+      if (index === 0 && !continuation) {
         identifier(entry.status, 'latestTurnId', turn.id);
         const turnStatus = statusText(turn.status);
         if (turnStatus !== undefined) entry.status.latestTurn = projectStatus(turnStatus);
@@ -135,6 +174,11 @@ export function workerStatus(result, options = {}) {
       for (let itemIndex = turn.items.length - 1; itemIndex >= 0; itemIndex--) {
         const item = turn.items[itemIndex];
         if (!object(item)) throw new TypeError('Invalid turn item: expected an object.');
+        if (typeof item.id === 'string') {
+          const itemKey = JSON.stringify([thread.id, turn.id, item.id]);
+          if (seenItems.has(itemKey)) throw new TypeError('Overlapping item pages; inspect disjoint pages before adding counts.');
+          seenItems.add(itemKey);
+        }
         summary.counts.items++;
         const type = item.type;
         const isMessage = type === 'agentMessage' || type === 'userMessage';
@@ -166,21 +210,27 @@ export function workerStatus(result, options = {}) {
       if (object(block)) addDiagnostic('block', block, {}, true);
       if (!object(block) || block.type !== 'text' || typeof block.text !== 'string') {
         summary.wrapper.nonTextBlocks++;
+        summary.coverage.historyUnknown = true;
         continue;
       }
       summary.wrapper.textBlocks++;
       let payload;
       try { payload = JSON.parse(block.text); }
-      catch { summary.wrapper.unparsedTextBlocks++; continue; }
-      if (object(payload) && (own(payload, 'turns') || own(payload, 'thread'))) {
+      catch { summary.wrapper.unparsedTextBlocks++; summary.coverage.historyUnknown = true; continue; }
+      if (object(payload) && ['turns', 'thread', 'threadId', 'turnId', 'items'].some(key => own(payload, key))) {
         readPayload(payload);
         payloads++;
       } else if (object(payload) && (own(payload, 'error') || own(payload, 'status') || payload.isError === true)) {
         addDiagnostic('content', payload, {}, true);
-      } else summary.wrapper.unparsedTextBlocks++;
+        summary.coverage.historyUnknown = true;
+      } else { summary.wrapper.unparsedTextBlocks++; summary.coverage.historyUnknown = true; }
     }
     if (!payloads && !summary.wrapper.isError && !candidateDiagnostics) throw new TypeError('MCP response contains no read_thread payload or explicit failure.');
   } else readPayload(result);
+  if ((expectedThreadId !== undefined && !matchedThread) || (expectedTurnId !== undefined && !matchedTurn)) {
+    throw new TypeError('Requested identity is unavailable in this response.');
+  }
+  if (!summary.threads.length) summary.coverage.historyUnknown = true;
 
   function omissions() {
     summary.omitted.messages = candidateMessages - summary.latestMessages.length;
@@ -210,7 +260,11 @@ async function main(args) {
       const value = args[++index];
       if (!/^\d+$/.test(value ?? '')) throw new TypeError('Expected an integer option value.');
       options[arg === '--max-chars' ? 'maxChars' : 'maxMessages'] = Number(value);
-    } else if (arg.startsWith('--') || input !== undefined) throw new TypeError('Usage: worker-status.mjs [--max-chars N] [--max-messages N] FILE|-');
+    } else if (arg === '--thread-id' || arg === '--turn-id') {
+      const key = arg === '--thread-id' ? 'expectedThreadId' : 'expectedTurnId';
+      if (options[key] !== undefined || !args[index + 1] || args[index + 1].startsWith('--')) throw new TypeError('Specify one exact identity per option.');
+      options[key] = args[++index];
+    } else if (arg.startsWith('--') || input !== undefined) throw new TypeError('Usage: worker-status.mjs [--max-chars N] [--max-messages N] [--thread-id ID] [--turn-id ID] FILE|-');
     else input = arg;
   }
   if (input === undefined) throw new TypeError('Specify an exact JSON file or - for stdin.');

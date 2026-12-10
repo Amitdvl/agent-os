@@ -17,9 +17,10 @@ function flags(args) {
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i];
     if (!name.startsWith('--') || i + 1 >= args.length) throw new Error('Expected --option value');
+    const key = name === '--thread-id' ? 'threadId' : name === '--turn-id' ? 'turnId' : name.slice(2);
     if (name === '--field') (out.fields ??= []).push(args[i + 1]);
-    else if (Object.hasOwn(out, name.slice(2))) throw new Error('Duplicate option ' + name);
-    else out[name.slice(2)] = args[i + 1];
+    else if (Object.hasOwn(out, key)) throw new Error('Duplicate option ' + name);
+    else out[key] = args[i + 1];
   }
   return out;
 }
@@ -34,10 +35,10 @@ export async function context(args) {
   if (!cmd || ['help','--help','-h'].includes(cmd)) {
     console.log([
       'agent-os context project [--root DIR] [--route NAME]',
-      'agent-os context file|lines --path FILE [--offset BYTE | --from LINE] [--limit N] [--at SNAPSHOT]',
+      'agent-os context file|lines --path FILE [--offset BYTE | --from LINE] [--limit N] [--at SNAPSHOT] (file: 4–8192 bytes; lines: 1–200)',
       'agent-os context json --path FILE [--pointer /array --key /id --id JSON] [--field /name ...]',
       'agent-os context git [--mode files|status|changes] [--path PATH] [--base COMMIT] [--offset N --limit N --at DIGEST]',
-      'agent-os context worker --path RESPONSE [--after CURSOR]',
+      'agent-os context worker --path RESPONSE [--after CURSOR] [--thread-id ID] [--turn-id ID]',
       'agent-os context capture|accept|inspect|reuse|reconcile|search|preflight|action ... (see docs/context-evidence.md)',
       'agent-os context checkpoint show|save --store DIR --id ID [--after N] [--input FILE]',
       'agent-os context serve --root DIR (read-only stdio MCP)',

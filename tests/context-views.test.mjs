@@ -127,3 +127,66 @@ test('line reads recover exact CRLF and UTF-8 ranges, including a final untermin
   assert.equal(last.next, null);
   await assert.rejects(query(dir, 'lines', {path:'rows.txt', from:9}),/past end/);
 });
+
+test('oversized file requests report the bound and a snapshot retry that reconstructs the source through the CLI', async t => {
+  const dir = await fixture(t);
+  const path = 'paged.txt';
+  const original = 'abcשלום🙂\r\n'.repeat(1600);
+  await writeFile(join(dir, path), original);
+  const run = options => spawnSync(process.execPath, [cli, 'context', 'file', '--root', dir,
+    ...Object.entries(options).flatMap(([key, value]) => ['--' + key, String(value)])], { encoding: 'utf8' });
+  const failed = run({ path, offset: 0, limit: 12000 });
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stdout, '');
+  const error = JSON.parse(failed.stderr).error;
+  assert.match(error, /4 to 8192 bytes/);
+  const retry = JSON.parse(error.split('Retry options: ')[1]);
+  assert.equal(retry.limit, 8192);
+  assert.equal(retry.offset, 0);
+  assert.match(retry.at, /^[a-f0-9]{64}$/);
+  const pieces = [];
+  let page;
+  do {
+    const result = run(retry);
+    assert.equal(result.status, 0, result.stderr);
+    page = JSON.parse(result.stdout);
+    assert.equal(page.snapshot, retry.at);
+    assert.ok(Buffer.byteLength(page.text) <= 8192);
+    pieces.push(page.text);
+    retry.offset = page.next;
+  } while (page.next !== null);
+  assert.equal(pieces.join(''), original);
+  await writeFile(join(dir, path), original + 'changed');
+  const stale = run({ ...retry, offset: 0 });
+  assert.equal(stale.status, 1);
+  assert.match(JSON.parse(stale.stderr).error, /changed/);
+  for (const limit of [0, 3, 8193, 12000, 'bad']) {
+    await assert.rejects(query(dir, 'file', { path, limit }), /4 to 8192/);
+  }
+});
+
+test('context worker reads direct and wrapped item continuations, preserves failures and checks identity before unchanged suppression', async t => {
+  const dir = await fixture(t), path = 'response.json';
+  const older = { threadId: 'fixture', turnId: 't', items: [{ id: 'old', type: 'commandExecution', status: 'failed', exitCode: 17 }], nextItemCursor: null };
+  const run = (...args) => spawnSync(process.execPath, [cli, 'context', 'worker', '--root', dir, '--path', path, ...args], { encoding: 'utf8' });
+  for (const raw of [older, { content: [{ type: 'text', text: JSON.stringify(older) }] }]) {
+    await writeFile(join(dir, path), JSON.stringify(raw));
+    const good = run('--thread-id', 'fixture', '--turn-id', 't');
+    assert.equal(good.status, 0, good.stderr);
+    const result = JSON.parse(good.stdout);
+    assert.equal(result.status.counts.failedStatuses, 1);
+    assert.equal(result.status.counts.nonzeroExitCodes, 1);
+    assert.equal(result.status.threads[0].itemPages[0].nextItemCursor, null);
+    assert.equal(result.status.coverage.uninspectedHistory, true);
+    const unchanged = run('--after', result.cursor, '--thread-id', 'fixture', '--turn-id', 't');
+    assert.equal(JSON.parse(unchanged.stdout).changed, false);
+    const wrong = run('--after', result.cursor, '--thread-id', 'other');
+    assert.equal(wrong.status, 1);
+    assert.match(JSON.parse(wrong.stderr).error, /identity/);
+  }
+  assert.equal(run('--turn-id', 't', '--turn-id', 'other').status, 1);
+  await writeFile(join(dir, path), JSON.stringify({ thread: { id: 'fixture' }, page: { hasMore: false }, turns: [] }));
+  const missing = run('--thread-id', 'fixture', '--turn-id', 't');
+  assert.equal(missing.status, 1);
+  assert.match(JSON.parse(missing.stderr).error, /unavailable/);
+});

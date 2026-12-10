@@ -163,6 +163,7 @@
   ],
   "policySurfaces": [
     {"id": "identity-tone", "disposition": "strict-portable-local-config"},
+    {"id": "codex-launch-model", "disposition": "host-configured", "reason": "The selected profile owns the allowed model policy. The host chooses a supported default and effort. Its complete private Codex configuration is excluded from the twin."},
     {"id": "thread-naming", "disposition": "portable-core"},
     {"id": "local-automations", "disposition": "strict-portable"},
     {"id": "memory-disabled", "disposition": "strict-portable"},

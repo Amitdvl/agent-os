@@ -5,11 +5,11 @@ Use a registered tool's exact source query first. The shared `agent-os context` 
 | Decision | Command after `agent-os context` |
 | --- | --- |
 | Discover instructions, manifests and repo-owned workflow names | `project`, then `project --route verification` when advertised |
-| Read a UTF-8 byte range | `file --path README.md --offset 0 --limit 4096`. Continue at the returned byte offset. |
+| Read a UTF-8 byte range | `file --path README.md --offset 0 --limit 4096` (4–8192 bytes). Continue at returned `next` with the same `snapshot` in `--at`. An invalid limit returns the bound and snapshot-bearing retry options; it never clips silently. |
 | Read an exact line range | `lines --path README.md --from 12 --limit 8`. Pass the returned snapshot via `--at` on continuation. |
 | Get only relevant JSON fields | `json --path package.json --field /scripts/test`. Resolve a row with `--pointer /rows --key /id --id 42` and repeated `--field` pointers. String IDs use JSON string syntax. |
 | Inspect tracked files, current status or changed line counts | `git --mode files --path src --limit 20`; `git --mode status`; `git --mode changes --base COMMIT --path src`. Retain the page digest when paging and restart on change. |
-| Resume a worker | Prefer the host's notification or changed-status cursor. For a saved response use `worker --path response.json`, then repeat with `--after CURSOR`. Open exact evidence for acceptance. |
+| Resume a worker | Prefer the host's notification or changed-status cursor. For a saved response use `worker --path response.json`, then repeat with `--after CURSOR`. Add `--thread-id ID --turn-id ID` to verify a known target. This file-change cursor is separate from native turn/item paging cursors. Open exact evidence for acceptance. |
 | Record an expensive verification | Use `capture` with the actual executable, arguments, material inputs and an explicit private store. Run `accept` with the project gate manifest. Use `inspect` for the failure and `reuse` for applicability. |
 | Reopen a question or failure | Use `search` for a finite literal search, `reconcile` when a dependency changes, and `preflight` for the distinguishing prerequisite. |
 | Check action target and readback | `action` simulates or operates only on the explicitly supported local target. Other actions use the registered native tool under its existing authority and freshness rules. |

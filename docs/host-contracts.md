@@ -13,6 +13,24 @@ describes reviewed provenance, not proof of an executable's installed version.
 Tool variants may name a declared `registrySource` to preserve platform-specific
 provenance in the local inventory. It does not change or authorize installation.
 
+### Check the effective Codex launch model
+
+When reconciling a model-policy mismatch, read the allowed names from the
+selected instruction profile. On the intended host, check the native Codex
+model catalog and the effective model and effort of a fresh launch with no
+model override. The app-server's `model/list` and ephemeral `thread/start`
+readback can establish selection without a model turn. A successful small
+turn on that launch separately establishes that the provider accepted it.
+For a child, inspect its actual model and effort after dispatch. Record the
+host, client, and whether the evidence came from launch metadata or a turn.
+
+If the owner chose a different supported default, update only the user
+configuration's `model` key through the native config interface. Preserve
+effort and other keys, then repeat the fresh-launch check. Existing chats or
+project overrides can retain their own settings. The private config stays
+host-owned. A selected twin audit verifies the distributed instruction text;
+runtime readback verifies which choice took effect.
+
 ## Preview and lifecycle
 
 ```sh

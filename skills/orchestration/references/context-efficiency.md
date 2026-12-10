@@ -24,9 +24,13 @@ Use completion notifications and supported cursor-aware waits. Batch changed
 status at meaningful handoffs, blockers and integration checkpoints; do not poll
 unchanged workers on a fixed interval. A thread listing is discovery, not a
 message-history review. Start a targeted Codex App `read_thread` with `turnLimit: 1`,
-`includeOutputs: false` and a modest `maxOutputCharsPerItem`. These parameters do
-not bound a giant turn's item count or total response size. The read cursor pages
-older turns; do not invent an afterRevision parameter for this tool.
+`includeOutputs: false`, a question-appropriate `itemLimit` (1–100) and a modest
+`maxOutputCharsPerItem`. Item count and per-item text limits are separate; neither
+is a total response byte guarantee. `page.nextCursor` pages older turns. Each
+turn's `nextItemCursor` pages older items in that turn: pass it as `itemCursor`
+instead of the turn cursor. The continuation has top-level `threadId`, `turnId`,
+`items` and `nextItemCursor`. Preserve each exact cursor with its thread/turn
+identity. Do not invent an afterRevision parameter for this tool.
 
 Project the result inside the orchestration call before printing it. With the
 Node REPL, import `workerStatus` from the installed sibling
@@ -36,6 +40,22 @@ object. Outside that runtime, the same helper can read saved JSON:
 ```text
 node <orchestration>/scripts/worker-status.mjs <task-result.json>
 ```
+
+For a known continuation target, pass `expectedThreadId` and `expectedTurnId` to
+the export, or `--thread-id ID --turn-id ID` to the CLI. These checks reject a
+wrong saved response; the helper cannot infer the original request from an opaque
+cursor. Direct initial/continuation JSON and MCP wrappers are supported.
+`threads[].page.nextCursor` stays separate from `threads[].itemPages`, which
+retains each turn ID, item count, continuation flag and exact next item cursor.
+Counts cover provided items only. `coverage.uninspectedHistory` marks pending
+pages and the newer items outside an older continuation; `historyUnknown` marks
+legacy/unspecified pagination. A null item cursor closes only that page's older
+direction, not the entire thread. The helper does not accumulate separate calls.
+Unknown/unparsed wrapper blocks also leave history unknown. A requested turn
+missing from an empty result fails rather than silently verifying its identity.
+Use disjoint retained pages if summing counts; duplicate or overlapping pages
+inside one projection fail instead of double-counting. Do not combine changed
+turn snapshots into a purported complete history.
 
 Keep raw responses inside the execution layer or an explicit local task artifact,
 not in the model-visible transcript. The helper is triage only: identity, status,

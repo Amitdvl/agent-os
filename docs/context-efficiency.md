@@ -78,9 +78,21 @@ instead of clipping identifiers. This is post-read projection: the connector
 still allocates/transmits the original response, and input JSON is read fully.
 It is neither a byte/token bound nor a source-side usage guarantee.
 
+Current initial and older-item continuation envelopes are supported, including
+MCP wrappers. `threads[].itemPages` retains exact per-turn cursors independently
+of `threads[].page.nextCursor`. Counts are for provided items only; `coverage`
+marks uninspected history and unknown legacy pagination. A terminal older item
+page does not include the newer items. The helper does not accumulate calls;
+duplicate/overlapping item pages within one projection fail. For a known target,
+use export options `expectedThreadId`/`expectedTurnId` or CLI options
+`--thread-id ID --turn-id ID`; `agent-os context worker` accepts the same CLI
+identity options for saved responses. The `--after` digest there detects changes
+to the saved file, not native pagination or freshness of the original query.
+
 Use supported notifications and cursor-aware waits for changed status. Codex
-App `read_thread` has an older-turn paging cursor; its `turnLimit` and per-item
-limits do not bound a large single turn. Inspect actual source, diffs, check
+App `read_thread` has separate older-turn and older-item paging cursors.
+`itemLimit` (1–100) bounds items per requested turn; `maxOutputCharsPerItem`
+bounds selected text per item. Neither guarantees total response bytes. Inspect actual source, diffs, check
 results and unresolved findings before accepting or integrating work.
 
 ## Instruction routing

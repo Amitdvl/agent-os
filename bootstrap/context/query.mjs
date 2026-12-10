@@ -42,14 +42,17 @@ function pointer(obj, path, optional = false) {
 
 async function pageFile(file, options) {
   const offset = integer(options.offset, 0, Number.MAX_SAFE_INTEGER);
-  const limit = integer(options.limit, 4096, 8192);
-  if (limit < 4) throw new Error('Select at least four bytes');
+  const limit = options.limit === undefined ? 4096 : Number(options.limit);
   const handle = await open(file, 'r');
   try {
     const { size, mtimeMs, ino, ctimeMs } = await handle.stat();
     const snapshot = digest(JSON.stringify([ino, size, mtimeMs, ctimeMs]));
     if (options.at !== undefined && options.at !== snapshot) throw new Error('File changed since the previous page');
     if (offset > size) throw new Error('Offset exceeds file size');
+    if (!Number.isSafeInteger(limit) || limit < 4 || limit > 8192) {
+      throw new RangeError('File limit must be an integer from 4 to 8192 bytes. Retry options: '
+        + JSON.stringify({ path: options.path, offset, limit: 8192, at: snapshot }));
+    }
     const buffer = Buffer.alloc(limit + 1);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
     let end = Math.min(bytesRead, limit);
@@ -197,7 +200,7 @@ async function project(root, options) {
   return { source: manifest, route: options.route, workflow };
 }
 
-const allowed = { file: ['path','offset','limit','at'], lines: ['path','from','limit','at'], json: ['path','pointer','key','id','fields'], git: ['path','mode','offset','limit','base','at'], worker: ['path','after'], project: ['route','path'] };
+const allowed = { file: ['path','offset','limit','at'], lines: ['path','from','limit','at'], json: ['path','pointer','key','id','fields'], git: ['path','mode','offset','limit','base','at'], worker: ['path','after','threadId','turnId'], project: ['route','path'] };
 export async function query(root, view, options = {}) {
   if (!views.includes(view)) throw new Error('Unknown view');
   if (options === null || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => !allowed[view].includes(key))) throw new Error('Unknown option for ' + view);
@@ -215,7 +218,7 @@ export async function query(root, view, options = {}) {
       const value = JSON.parse(raw.replace(/^\uFEFF/u, ''));
       if (view === 'json') data = { value: projectJson(value, options), sha256: digest(raw) };
       else {
-        const status = workerStatus(value);
+        const status = workerStatus(value, { expectedThreadId: options.threadId, expectedTurnId: options.turnId });
         const cursor = digest(raw);
         data = options.after === cursor ? { cursor, changed: false } : { cursor, changed: true, status };
       }
