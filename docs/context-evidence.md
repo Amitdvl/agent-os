@@ -1,5 +1,19 @@
 # Local evidence receipts
 
+For straightforward checks, report the command, tested revision or worktree
+state, real exit status and outcome, any skip names and reasons, and where to
+read the full output. For costly or release-critical checks, also record the
+runtime and the environment and input identities that can affect the result.
+Use the project's existing workflow or the local receipt runner below to keep
+that evidence. Revalidate the gate and relevant inputs before reusing a result.
+
+Compare what checks prove before consolidating them. Two CI triggers can share
+one run when they test equivalent source, inputs and execution conditions and
+the remaining run satisfies both release requirements. A proposed-merge check
+may exercise different source from a branch-head check. An operating-system
+test or a suite with private fixtures still earns its own run when it exercises
+required cases unavailable in the other environment.
+
 For a worker checkout, record the accepted feature and integration revisions
 with the external receipt. Before retiring that checkout, verify that the
 receiver can recover its source and required evidence. The orchestration

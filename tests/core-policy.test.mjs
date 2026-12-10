@@ -75,6 +75,13 @@ test("the scoped Codex overlay uses the core rule and a home-relative launcher",
   assert.ok(result.stdout.split(/\r?\n/).includes(rule));
   const recovery = core.split(/\r?\n/).find(line => line.startsWith("- When memory blocks work,"));
   const windows = await readFile(join(ROOT, "templates/instructions/windows-suite.md"), "utf8");
+  const evidence = core.split(/\r?\n/).find(line => line.startsWith("- When reporting verification,"));
+  assert.ok(evidence && windows.split(/\r?\n/).includes(evidence));
+  assert.ok(result.stdout.split(/\r?\n/).includes(evidence));
+  assert.match(evidence, /tested revision or worktree state.*outcome and exit status.*skipped checks and their reasons.*full evidence/);
+  assert.match(evidence, /release-critical checks.*runtime, relevant environment and material inputs/);
+  assert.match(evidence, /acceptance and inputs still apply/);
+  assert.match(evidence, /same checks on equivalent source, inputs and execution conditions.*same release requirements/);
   const promotion = core.split(/\r?\n/).find(line => line.startsWith("- Before promoting a global default"));
   assert.ok(promotion && windows.split(/\r?\n/).includes(promotion));
   assert.ok(result.stdout.split(/\r?\n/).includes(promotion));

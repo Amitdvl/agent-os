@@ -11,6 +11,7 @@ if (!releasePath || extra.length || !releasePath.split("/").every(validPart)
 const core = await readFile(new URL("../policies/core.md", import.meta.url), "utf8");
 const coreLines = core.split(/\r?\n/);
 const rulePrefixes = [
+  "- When reporting verification,",
   "- During project implementation, assess whether",
   "- Before promoting a global default",
 ];
