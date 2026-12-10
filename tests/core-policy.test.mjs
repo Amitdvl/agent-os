@@ -66,7 +66,7 @@ test("portable and Windows owner instructions delegate warranted verification wo
 
 test("the scoped Codex overlay uses the core rule and a home-relative launcher", async () => {
   const script = join(ROOT, "scripts", "render-codex-context-overlay.mjs");
-  const render = path => spawnSync(process.execPath, [script, path], { encoding: "utf8" });
+  const render = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
   const core = await readFile(join(ROOT, "policies", "core.md"), "utf8");
   const rule = core.split(/\r?\n/).find(line => line.startsWith("- During project implementation, assess whether"));
   assert.ok(rule);
@@ -85,6 +85,10 @@ test("the scoped Codex overlay uses the core rule and a home-relative launcher",
   assert.ok(result.stdout.split(/\r?\n/).includes(recovery));
   assert.match(recovery, /physical memory and commit headroom/);
   assert.match(recovery, /Protect unsaved work and unrelated sessions/);
+  const contextOnly = render("Documents/Agent OS/release", "--context-only");
+  assert.equal(contextOnly.status, 0, contextOnly.stderr);
+  assert.equal(contextOnly.stdout, result.stdout.replace(`${recovery}\n`, ""));
+  assert.equal(render("Documents/Agent OS/release", "--unknown").status, 2);
   assert.match(result.stdout, /"\$HOME\/Documents\/Agent OS\/release\/bin\/agent-os" context/);
   assert.match(result.stdout, /^<!-- agent-os-context:start -->\n[\s\S]*\n<!-- agent-os-context:end -->\n$/);
   for (const invalid of ["/tmp/release", "Documents/../release", "release\`command\`"]) {

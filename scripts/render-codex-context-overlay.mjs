@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 
-const [releasePath, ...extra] = process.argv.slice(2);
+const [releasePath, scope, ...extra] = process.argv.slice(2);
 const validPart = part => /^[A-Za-z0-9_. -]+$/.test(part) && part !== "." && part !== "..";
-if (!releasePath || extra.length || !releasePath.split("/").every(validPart)) {
-  console.error("Usage: node scripts/render-codex-context-overlay.mjs HOME_RELATIVE_RELEASE_PATH");
+if (!releasePath || extra.length || !releasePath.split("/").every(validPart)
+    || (scope !== undefined && scope !== "--context-only")) {
+  console.error("Usage: node scripts/render-codex-context-overlay.mjs HOME_RELATIVE_RELEASE_PATH [--context-only]");
   process.exit(2);
 }
 
@@ -12,8 +13,8 @@ const coreLines = core.split(/\r?\n/);
 const rulePrefixes = [
   "- During project implementation, assess whether",
   "- Before promoting a global default",
-  "- When memory blocks work,",
 ];
+if (scope !== "--context-only") rulePrefixes.push("- When memory blocks work,");
 const selectedRules = rulePrefixes.map(prefix => {
   const matches = coreLines.filter(line => line.startsWith(prefix));
   if (matches.length !== 1) throw new Error(`Expected one core rule beginning with ${prefix}`);

@@ -20,6 +20,10 @@ the matching block on later updates. Verify the installed block against a
 fresh render, then exercise the pinned launcher's project and evidence commands.
 Run the Codex smoke on that host to check its native integration.
 
+For an existing block scoped to context commands and verification policy,
+append `--context-only` to the render command. Record that option with the
+verified revision and use it for subsequent comparisons of that block.
+
 ## Verified local Codex client
 
 `node scripts/context-host-smoke.mjs` performs an unbilled synthetic integration check using the installed `codex app-server` and its native JSON-RPC API. It creates a temporary Codex home containing only a fixture server configuration and a separate temporary project with a single `README.md`, starts an ephemeral thread, verifies that its complete MCP inventory consists only of `project_view`, and calls `mcpServer/tool/call` with `view: project`. Success requires the exact expected route. It sends no prompt and starts no model turn. The child receives a minimal environment with no inherited Codex credentials or session state. HTTP proxy variables point to localhost port 1 as a precaution, but they are not an operating-system network firewall. The temporary home and fixture are removed after graceful app-server shutdown; failures are reported rather than silently accepted.
