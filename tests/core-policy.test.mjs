@@ -58,7 +58,9 @@ test("portable and Windows owner instructions delegate warranted verification wo
   assert.ok(portable);
   assert.equal(windowsOwner, portable);
   assert.match(portable, /When the project warrants .*one bounded subagent .*when delegation is available/);
-  assert.match(portable, /The lead integrates it and verifies real pass\/fail behavior/);
+  assert.match(portable, /Make the normal project-owned verification entry point return compact results by default/);
+  assert.match(portable, /original exit status, actionable failures, and access to complete evidence/);
+  assert.match(portable, /The lead integrates it, verifies real pass\/fail behavior/);
   assert.match(portable, /Straightforward checks can run directly/);
 });
 
@@ -73,6 +75,12 @@ test("the scoped Codex overlay uses the core rule and a home-relative launcher",
   assert.ok(result.stdout.split(/\r?\n/).includes(rule));
   const recovery = core.split(/\r?\n/).find(line => line.startsWith("- When memory blocks work,"));
   const windows = await readFile(join(ROOT, "templates/instructions/windows-suite.md"), "utf8");
+  const promotion = core.split(/\r?\n/).find(line => line.startsWith("- Before promoting a global default"));
+  assert.ok(promotion && windows.split(/\r?\n/).includes(promotion));
+  assert.ok(result.stdout.split(/\r?\n/).includes(promotion));
+  assert.match(promotion, /repeated representative matched runs .* independently verified acceptance criteria .* clear that threshold/);
+  assert.match(promotion, /Claims about credits or quota require account-side evidence/);
+  assert.match(promotion, /Continuous usage collection requires explicit opt-in/);
   assert.ok(recovery && windows.split(/\r?\n/).includes(recovery));
   assert.ok(result.stdout.split(/\r?\n/).includes(recovery));
   assert.match(recovery, /physical memory and commit headroom/);

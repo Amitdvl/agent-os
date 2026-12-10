@@ -29,11 +29,21 @@ The reader rejects failed, incomplete, and concatenated event streams. The
 usage result describes a completed turn. Assess the outcome independently and
 keep failed attempts in the experiment's accounting.
 
-For a change proposed specifically to save usage, decide in advance what
-improvement would justify switching and which metric represents that benefit.
-Use repeated matched runs with independent acceptance and complete usage
-coverage. The evaluator reports measurements for that decision. Subscription
-allowance and purchased credits require account-side evidence.
+## Promoting a global default for savings
+
+Before testing, choose the workflow, metric, and minimum worthwhile improvement.
+Compare repeated representative runs with matching starting state and independently
+verified acceptance. Include failed attempts, retries, all workers, review and
+integration rework. Cover the affected hosts when their behavior differs.
+Promote the default for savings only after the observed improvement clears the
+chosen threshold and the acceptance checks pass. An experiment can use the
+receipt reader and evaluator without enabling continuous measurement.
+
+Use the metric that supports the decision. Bytes can establish a reduction at
+the tool boundary. Provider counters can establish token savings. If the claim
+concerns credits or subscription quota, use account-side evidence with comparable
+usage windows. Record incomplete usage, resets, unrelated activity, and any
+conditions that prevent attributing the change to the candidate.
 
 ## Local executor trials
 

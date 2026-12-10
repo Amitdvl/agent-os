@@ -24,14 +24,24 @@ delegation is unavailable.
 
 Start with the project's existing scripts and CI commands. Use a
 `.agent-context.json` verification route when named commands, instructions or
-inputs would help agents discover the workflow. If checks are costly or noisy,
-keep full logs and the actual exit status and return a compact result with
-failure details on demand. Before reusing a result, verify its source and
-material inputs. Confirm a representative successful run and a failing run
-that the workflow reports correctly. Choose the level of tooling that the
-project needs.
+inputs would help agents discover the workflow. For costly or noisy gates,
+make compact output a property of the normal project-owned command. Preserve
+full logs and the actual exit status, surface actionable failures, and give
+the caller an explicit way to see the complete evidence. Test a representative
+success and failure through that entry point. Before reusing a result, verify
+its source and material inputs. Apply this at the project's verification
+commands so ordinary source reads and unrelated tool output stay available.
+
+In Agent OS, `npm test` is the compact entry point and `npm run test:full`
+streams the same tests. The verification route exposes both.
 
 Capture long commands once with a private store. Retrieve exact gate receipts, approved exclusions, first actionable failures, reopening conditions and scoped searches using the [evidence commands](context-evidence.md). Fixture state, authorization, action preconditions and final acceptance continue to belong to the project or registered native action tool. Run `agent-os context trials` to measure serialized requests and responses on the included reproducible tasks. The [evaluation guide](context-evaluation.md) describes matched comparisons, provider counters, rework and latency.
+
+Before promoting a shared default for savings, meet the
+[measured promotion requirements](context-evaluation.md#promoting-a-global-default-for-savings).
+Run the evaluator and receipt reader when testing a proposed change. Routine
+verification gets compact results from its command. Continuous usage
+collection requires explicit opt-in.
 
 Hosts using Agent OS setup receive the shared default through their installed instruction file. For an independently configured Claude Code profile, `setup` or `update` can add the single user-level rule with `--claude-context-rule`. Preview its exact path and contents before applying the selected plan. A Codex-only contract retains its separate host scope. The [optional native hooks](context-hooks.md) describe supported event shapes and private opt-in usage records. Keep cacheable prefixes stable across turns and isolate volatile task data in requests or explicit checkpoints. Preserve selected permissions, routing rules and required checks on every host.
 
