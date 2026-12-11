@@ -9,3 +9,7 @@
 # Failure Investigation
 
 - When a user reports a failure and asks for a fix, investigate the occurrence that already happened using available evidence and supported diagnostics. Pursue and verify authorized fixes or mitigations before handing the problem back. Distinguish observed facts, likely causes, and unknowns; do not promise prevention without evidence. If a genuine blocker remains, report the evidence, actions taken, and precise next step; do not wait for recurrence when existing evidence is sufficient to act.
+
+# Robot Code Delivery: frc1577/2025RobotCode
+
+- For implementation work in `frc1577/2025RobotCode`, complete the requested robot behavior end-to-end and verify it with the applicable project checks and simulation before declaring readiness. Publish the pull request, independently review the complete diff against the requested behavior and project instructions, fix any findings, and rerun the affected checks after every fix. Request final review from Lidor only after the verified implementation and pull request are ready, with current verification evidence and any remaining limitations recorded. Honor explicit local-only, no-push, or no-contact instructions; report genuine blockers and do not claim readiness while required work remains. This repository-scoped instruction does not authorize robot deployment or unrelated external actions.

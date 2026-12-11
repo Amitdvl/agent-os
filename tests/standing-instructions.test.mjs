@@ -306,3 +306,23 @@ test("named X folder failures retain the OpenCLI corpus fallback without folder 
   assert.match(routing, /corpus-wide, never folder-attributed/);
   assert.match(routing, /do not manufacture folder ids from cookies, storage or traces/);
 });
+
+test("selected Windows robot instruction gates final review on verified PR readiness", async () => {
+  const selector = JSON.parse(await readFile(join(ROOT, "manifest", "host-contracts", "windows-suite.json"), "utf8"));
+  const suffix = normalize(await readFile(join(ROOT, selector.instructions.suffixPath), "utf8"));
+  for (const requirement of [
+    /for implementation work in `frc1577\/2025robotcode`/,
+    /complete the requested robot behavior end-to-end/,
+    /applicable project checks and simulation before declaring readiness/,
+    /publish the pull request/,
+    /independently review the complete diff against the requested behavior and project instructions/,
+    /fix any findings.*rerun the affected checks after every fix/,
+    /request final review from lidor only after the verified implementation and pull request are ready/,
+    /current verification evidence and any remaining limitations recorded/,
+    /honor explicit local-only, no-push, or no-contact instructions/,
+    /do not claim readiness while required work remains/,
+    /does not authorize robot deployment or unrelated external actions/,
+  ]) {
+    assert.match(suffix, requirement);
+  }
+});

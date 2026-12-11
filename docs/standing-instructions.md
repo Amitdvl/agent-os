@@ -58,3 +58,13 @@ audit checks exact managed policies, routing and canonical roots. These checks
 protect instruction content and wiring; they do not guarantee that every future
 model invocation will follow every instruction. Preserve uncertain behavior
 rather than treating text compression as proof of equivalence.
+
+## Scoped robot delivery instruction
+
+The selected Windows suffix contains the `frc1577/2025RobotCode` delivery
+instruction. It requires complete robot behavior, applicable checks and simulation,
+a published pull request, an independent pass over the complete diff, fixes and
+affected-check reruns before requesting Lidor's final review. It preserves
+explicit local-only, no-push and no-contact limits and adds no robot deployment
+authority. It is an instruction, not a new skill or command. The existing host
+contract declares and audits the complete suffix alongside the managed body.
