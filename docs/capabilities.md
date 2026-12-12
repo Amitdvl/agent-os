@@ -221,6 +221,6 @@ Tool declarations live in [manifest/tools.json](../manifest/tools.json). Their r
 
 Skill and command packages are declared in [manifest/skills.json](../manifest/skills.json) and [manifest/commands.json](../manifest/commands.json). Update and verify their Awareness HUD command entries when changing reusable skills or commands.
 
-Policy topics and owners are declared in [manifest/policies.json](../manifest/policies.json). Pack and profile selection live in [manifest/packs.json](../manifest/packs.json) and [manifest/profiles.json](../manifest/profiles.json). Repository workflows are declared in [.agent-context.json](../.agent-context.json).
+Policy topics and owners are declared in [manifest/policies.json](../manifest/policies.json). Discovery terms live in [manifest/discovery.json](../manifest/discovery.json). Pack and profile selection live in [manifest/packs.json](../manifest/packs.json) and [manifest/profiles.json](../manifest/profiles.json). Repository workflows are declared in [.agent-context.json](../.agent-context.json).
 
 Run `npm run validate`, `npm test`, `git diff --check` and the configured owner twin audit before publishing portable workflow changes. Follow [the host contract](../docs/host-contracts.md) and [release guidance](../docs/releases.md) for deployment. Keep credentials, identities, archives and machine paths outside this repository.

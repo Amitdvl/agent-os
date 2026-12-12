@@ -4,7 +4,7 @@
     "guide": {
       "instructions": ["docs/navigation.md", "docs/capabilities.md"],
       "commands": ["node bootstrap/cli.mjs guide --topics", "npm run guide:check", "node scripts/guide-trials.mjs"],
-      "inputs": ["manifest", "policies", "bootstrap", "scripts/guide-map.mjs", "scripts/guide-trials.mjs"],
+      "inputs": ["manifest", "policies", "bootstrap", "scripts/guide-map.mjs", "scripts/guide-trials.mjs", "skills", "commands", "templates", "docs", ".agent-context.json", "tests"],
       "rules": ["Change the owning source. Run npm run guide:build to refresh the generated map. Use the installed catalog for live availability. Keep exact host contracts intact."]
     },
     "efficiency": {

@@ -76,6 +76,17 @@ test("guide pages enumerate portable manifest entries exactly once, including op
     const ids = entries => entries.map(row => row.id).sort();
     assert.deepEqual(ids(rows.filter(row => row.kind === kind)), ids(entries), kind);
   }
+  const inventory = JSON.parse(read("manifest/inventory-dispositions.json"));
+  const templates = rows.filter(row => row.kind === "automation");
+  assert.deepEqual(templates.map(row => row.source).sort(), inventory.automationTemplates.map(row => row.path).sort());
+  for (const row of templates) {
+    assert.match(row.activation, /template-only/);
+    assert.match(read(row.source), /^status = "PAUSED"\r?$/m, row.id);
+  }
+  const hooks = rows.filter(row => row.kind === "hook");
+  for (const hook of inventory.hooks.filter(row => row.path)) {
+    assert.ok(hooks.some(row => row.source.split("/")[2] === hook.path.split("/")[2]), hook.id);
+  }
   const workflows = rows.filter(row => row.kind === "workflow");
   const workflowIds = new Set(workflows.map(row => row.id));
   for (const id of [

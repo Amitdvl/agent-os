@@ -137,6 +137,7 @@ test("portable drift guard reports pinned release state and leaves promotion exp
   assert.match(content, /active launcher and receipt with the current GitHub main head/);
   assert.match(content, /exact commit and hosted macOS and Windows check status/);
   assert.match(content, /report-only check/);
+  assert.match(content, /agent-os status --json.*agent-os doctor --json.*guided-portable.*owner twin audit/);
   assert.match(content, /Request explicit promotion/);
   assert.match(content, /interrupted or failed promotion, preserve its receipt/);
   assert.doesNotMatch(content, /--apply|git push/);
@@ -152,6 +153,7 @@ test("portable local-tool updater upgrades only installed tools after the releas
   assert.match(content, /Never run `brew upgrade` without one explicit formula/);
   assert.match(content, /Never install an absent tool/);
   assert.match(content, /matching Agent OS contract/);
+  assert.match(content, /discovery\.json.*npm run guide:build.*Awareness HUD.*npm run validate/);
   assert.match(content, /npm run validate/);
   assert.match(content, /npm test/);
   assert.match(content, /twin-audit/);

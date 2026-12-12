@@ -5,7 +5,7 @@ Agent OS is my opinionated portable workflow for Codex and Claude Code. It suppo
 
 ## Find a rule, tool or workflow
 
-[Browse the capability map](docs/capabilities.md) · [Change a behavior](docs/navigation.md) · [Verify and release](docs/releases.md)
+[Browse the capability map](docs/capabilities.md) · [Change a behavior](docs/navigation.md) · [Track maintenance](docs/navigation.md#what-keeps-agent-os-current) · [Verify and release](docs/releases.md)
 
 ```sh
 node bootstrap/cli.mjs guide WhatsApp archive
