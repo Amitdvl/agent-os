@@ -93,7 +93,9 @@ are stored together in the machine-local ledger. Later update, status and doctor
 commands reuse that host scope when `--hosts` is omitted. Source, selector or
 scope drift requires explicit review. Private config is preserved. An explicitly
 declared suffix makes the complete instruction file owned by this exact contract
-and any new appendix requires deliberate reconciliation.
+and any new appendix requires deliberate reconciliation. For new standing rules
+edit the source template first and leave the live file to the approved release.
+See [Windows instruction changes and exact-match recovery](releases.md#windows-standing-instructions).
 
 For an older mixed-host ledger, preview the already-applied Codex selection with
 both flags. This plan compares the selected live files to the current render and

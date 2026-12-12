@@ -222,6 +222,9 @@ function parseArgs(argv) {
       result._.push(value);
       continue;
     }
+    if (value.startsWith("--adopt-matching-instructions=")) {
+      throw new Error("use the literal --adopt-matching-instructions flag only on a reviewed manual release");
+    }
     if (valueFlags.has(value)) {
       if (index + 1 >= argv.length) throw new Error(`${value} requires a value`);
       result[value.slice(2)] = argv[index + 1];
@@ -739,6 +742,15 @@ async function applyPlan(context, plan, timestamp = new Date().toISOString().rep
 
   for (const operation of plan) {
     if (operation.status === "handoff") continue;
+    if (operation.status === "adopt-matching-instructions") {
+      // This file already contains the approved release. Preserve its bytes and
+      // metadata, but do not carry forward the stale hash of the old release.
+      if (prepareOnly || !await matchesInstructionRender(operation)) {
+        throw new Error("instruction adoption changed before apply");
+      }
+      managed.push({ id: operation.id, kind: "file", path: operation.path, hash: hash(operation.content) });
+      continue;
+    }
     if (operation.retained) {
       managed.push(managedRecord(context.previousState, operation.path));
       continue;
@@ -806,6 +818,12 @@ function releaseSource(revision) {
     || status.status !== 0 || status.stdout) throw new Error("release source must be a clean detached checkout at the requested revision");
 }
 
+async function matchesInstructionRender(item) {
+  return item.kind === "file" && item.id === "codex:instructions"
+    && !await symlinkAncestor(item.path) && (await lstat(item.path)).isFile()
+    && (await readFile(item.path)).equals(Buffer.from(item.content, "utf8"));
+}
+
 async function release(context) {
   const { options } = context;
   const revision = options.revision;
@@ -816,6 +834,21 @@ async function release(context) {
   }
   releaseSource(revision);
   const plan = await buildPlan(context);
+  if (options["adopt-matching-instructions"]) {
+    const selector = "manifest/host-contracts/windows-suite.json";
+    const item = plan.find(entry => entry.id === "codex:instructions");
+    const prior = item && managedRecord(context.previousState, item.path);
+    if (platform() !== "win32" || options["host-contract"] !== selector ||
+        context.hostContractPath !== selector || context.previousState?.hostContract?.path !== selector ||
+        !item || item.status !== "conflict" || item.reason !== "managed file drifted" ||
+        prior?.id !== item.id || prior.kind !== "file" || !/^[0-9a-f]{64}$/.test(prior.hash) ||
+        item.current !== item.content || !await matchesInstructionRender(item)) {
+      throw new Error("instruction adoption requires an exact candidate match for the owned Windows instruction file");
+    }
+    item.status = "adopt-matching-instructions";
+    item.reason = "record the exact candidate instruction hash without rewriting the live file";
+    item.next = item.current;
+  }
   if (options.supervised) {
     for (const item of plan) {
       if (item.kind === "symlink" && item.status === "create" && item.currentTarget != null) item.status = "update";
@@ -892,6 +925,11 @@ async function release(context) {
     handedOff: plan.filter(item => item.status === "handoff").map(item => managedRecord(context.previousState, item.path)),
   };
   const verify = async state => {
+    for (const item of plan) {
+      if (item.status === "adopt-matching-instructions" && !await matchesInstructionRender(item)) {
+        throw new Error("instruction adoption changed during release");
+      }
+    }
     const readbackContext = { ...context, previousState: state };
     const readback = await buildPlan(readbackContext);
     const mismatches = readback.filter(({ status }) => status !== "unchanged");
@@ -2008,9 +2046,14 @@ function printHuman(object) {
 
 async function main(options = parseArgs(process.argv.slice(2)), locked = false) {
   const command = options._[0] ?? "help";
+  if (options["adopt-matching-instructions"] && (command !== "release" || options.supervised ||
+      options["adopt-existing"] || options["accept-instruction-drift"] ||
+      options["handoff-unselected"] || options["consolidate-context-overlay"])) {
+    throw new Error("--adopt-matching-instructions requires a manual release without other ownership overrides");
+  }
   if (["help", "--help", "-h"].includes(command)) {
     console.log("Usage: agent-os <setup|install|vault|status|doctor|update|reconcile-instructions|reconcile-ownership|safe-uninstall|live-cutover|live-rollback|render-tool|validate> [--profile ID] [--host-contract REPO_RELATIVE_JSON] [--packs a,b] [--tools a,b] [--hosts codex,claude-code] [--home PATH] [--legacy-root PATH] [--safe] [--adopt-existing] [--apply] [--json]");
-    console.log("Release: agent-os release --revision FULL_SHA [--apply --plan-digest SHA256] [--json]");
+    console.log("Release: agent-os release --revision FULL_SHA [--adopt-matching-instructions] [--apply --plan-digest SHA256] [--json]");
     console.log("Supervised: agent-os release --source-root PATH --revision FULL_SHA --supervised [--apply --transaction-id UUID --plan-digest SHA256] [--json]");
     console.log("Recovery: agent-os recover-release --receipt UUID.json [--apply] [--json]");
     console.log("Context tools: agent-os context help");

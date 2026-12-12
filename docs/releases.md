@@ -30,6 +30,43 @@ and installation evidence on the host.
 
 ## Resolve drift
 
+### Windows standing instructions
+
+Check the active release report before changing a standing rule. An agent that
+appends to the live Windows instructions changes the whole-file hash tracked by
+the owner contract. The updater then holds even if a later commit contains the
+same sentence. A separate ownership preview from the new checkout also expects
+the launcher to point there already.
+
+Leave the live file alone. Use a dedicated topic worktree and edit the owning
+source in `templates/instructions/windows-suite.md` or
+`templates/instructions/windows-owner-suffix.md`. Verify the changed render in
+an isolated home. Publish, check both CI jobs and stage a detached release.
+Inspect the ordinary release preview. Apply only the reviewed digest, then
+verify the receipt, host audit and enrollment. Do not record a second live
+edit to mirror the source.
+
+### Manual recovery for matching instructions
+
+If a previous direct edit already matches the reviewed Windows candidate,
+preserve the original and compare the complete file with the intended render.
+Use the candidate CLI and the explicit
+`--host-contract manifest/host-contracts/windows-suite.json` on the manual
+release preview. Add `--adopt-matching-instructions` only for a previously
+owned file that the ordinary plan flags as drifted. Require the operation
+`adopt-matching-instructions` on `codex:instructions`, no other conflicts or
+retained drift, and approval of all operations. Repeat the same arguments
+with `--apply --plan-digest <reviewed-digest>`. The file stays in place.
+The release records the matching hash and handles any launcher switch last.
+Check the release report, twin audit and updater as for any manual release.
+
+This option refuses any byte difference, missing ownership, indirect link,
+different contract, mixed ownership override or supervised invocation. Preserve
+unresolved edits for review. Never copy a private appendix into source or
+modify a ledger or launcher to force a match.
+
+### Other cases
+
 For a known managed link, release can move the exact ledger-recorded target
 to the corresponding candidate source. Unknown live links and edited files
 conflict. Compare the previous release, the live artifact, and the candidate.

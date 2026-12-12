@@ -1,9 +1,11 @@
 ---
 name: agent-os
-description: Manage or diagnose the installed Agent OS profile, packs, generated files, manifests, and deployment plans.
+description: Use before changing global Codex instructions, standing rules or an Agent OS managed file. Manage profiles, manifests and releases.
 ---
 
 # Agent OS
+
+For standing instructions, locate the owning contract first. On Windows the entire managed `~/.codex/AGENTS.md` is generated, including its footer. Never edit or append to that live file. Change the owning template in a dedicated source worktree, verify it, publish and wait for CI, then preview the pinned release. Deploy only after exact plan approval. If someone already changed the live file, preserve it and follow the matching-instructions recovery in `docs/releases.md`. Never edit the ledger or switch the launcher by hand to clear drift.
 
 Use `agent-os context help` for project reads, evidence and handoffs. The shared command works from any project. Load the [context guide](references/context.md) when choosing a view, evaluating a gate or resuming work.
 
