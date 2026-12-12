@@ -75,7 +75,9 @@ target and preserve it for review. Retain all receipts even after recovery.
 For a completed release that needs a rollback, preview and explicitly promote
 the retained previous verified checkout. A rollback uses the same approval and
 readback, and earns a new receipt. If that checkout predates the release command,
-use the recorded backups and link literals for a reviewed restore.
+use the recorded backups and link literals for a reviewed restore. The original
+legacy cutover record remains available for history after release takes over.
+Use release recovery for subsequent changes.
 
 Run the release report on a schedule on each host. On a new head, verify CI and
 stage the candidate. On drift, record the exact issue, its owner, and the next

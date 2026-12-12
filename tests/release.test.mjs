@@ -132,6 +132,16 @@ test("release preview performs no installation and only its exact digest can pro
   const receiptText = (await Promise.all(receiptNames.map((name) => readFile(join(home, ".agent-os", "releases", name), "utf8")))).join("\n");
   assert.ok(receiptText.includes(revision));
   assert.ok(receiptText.includes(plan.planDigest));
+  const report = run(process.execPath, [join(candidate, "scripts", "release-report.mjs"), "--checkout", candidate, "--home", home], candidate);
+  const inspected = JSON.parse(report.stdout);
+  assert.equal(inspected.ledger.receipt.status, "verified", report.stdout);
+  const cutover = join(home, ".agent-os", "live-cutover-state.json");
+  const preservedCutover = '{"status":"applied","links":{}}';
+  await writeFile(cutover, preservedCutover);
+  assert.equal(jsonSuccess(cli(candidate, home, "doctor")).coreChecks.find(({ id }) => id === "live-cutover").detail, "superseded-by-release");
+  rejected(cli(candidate, home, "live-rollback", "--apply"), /superseded/i);
+  rejected(cli(candidate, home, "live-cutover", "--apply"), /superseded/i);
+  assert.equal(await readFile(cutover, "utf8"), preservedCutover);
   assert.match(await readFile(instructions(home), "utf8"), /<!-- agent-os:start profile=/);
   assert.deepEqual(jsonSuccess(cli(candidate, home, "status")).drift, []);
 });

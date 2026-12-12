@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const upstreamRef = "refs/heads/main";
 const revisionPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const digestPattern = /^[a-f0-9]{64}$/;
-const receiptPattern = /^[a-z0-9-]{1,100}\.json$/i;
+const receiptPattern = /^[a-z0-9][a-z0-9.-]{0,99}\.json$/i;
 const startMarker = "<!-- agent-os:start";
 const endMarker = "<!-- agent-os:end -->";
 const missing = error => error.code === "ENOENT" || error.code === "ENOTDIR";

@@ -1548,6 +1548,9 @@ async function applyLiveRollback(context, plan) {
 }
 
 async function liveCutoverStatus(context) {
+  // Keep the original cutover receipt for history, but check the promoted
+  // release ledger for current ownership after the installer takes over.
+  if (context.previousState?.release) return { status: "superseded-by-release", commands: {}, guidance: "release-managed" };
   const state = await readCutoverState(context);
   if (!state) return { status: "not-applied", commands: {}, guidance: "not-managed" };
   if (state.status === "rolled-back") return { status: "rolled-back", commands: {}, guidance: "restored" };
@@ -1720,7 +1723,8 @@ async function doctorReport(context) {
       status.installed ? "Run agent-os status --json and follow each selected tool's readiness.actions." : "Run agent-os setup to review the platform-compatible deployment plan.",
       "Use agent-os install --tools <id> for a reviewed installation plan; it is preview-only unless explicitly confirmed.",
       platformExcludedTools(context).length ? `Skipped on ${platform()}: ${platformExcludedTools(context).map((tool) => tool.id).join(", ")}.` : "All selected tools are compatible with this platform.",
-      platform() === "win32" ? "Live cutover remains macOS-only." : "Use agent-os live-cutover --legacy-root <legacy-root> to preview the separate Codex command cutover.",
+      context.previousState?.release ? "Use a pinned checkout with agent-os release for the next promotion or rollback."
+        : platform() === "win32" ? "Live cutover remains macOS-only." : "Use agent-os live-cutover --legacy-root <legacy-root> to preview the separate Codex command cutover.",
     ],
   };
 }
@@ -2015,6 +2019,9 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
   // All supported writers share one lock, acquired before reloading their
   // ledger/config snapshot. A crashed writer's lock needs explicit inspection;
   // never guess that an existing lock is stale and steal its authority.
+  if (options.apply && context.previousState?.release && ["live-cutover", "live-rollback"].includes(command)) {
+    throw new Error("the legacy cutover is superseded; use a pinned release promotion or recovery");
+  }
   if (options.apply && !locked) {
     if (["reconcile-ownership", "reconcile-instructions"].includes(command) && !context.previousState) throw new Error("refusing reconciliation without an ownership ledger");
     if (await symlinkAncestor(join(context.stateDir, "lifecycle.lock"))) throw new Error("refusing lifecycle state through a symlink ancestor");
