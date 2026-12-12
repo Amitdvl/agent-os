@@ -1,9 +1,10 @@
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { attachDiscovery } from "./guide-search.mjs";
+export { searchIndex } from "./guide-search.mjs";
 
 const CHECKS = ["npm run validate", "npm test", "git diff --check"];
 const MANIFESTS = ["tools", "skills", "commands", "policies", "packs", "profiles"];
-const KIND_ORDER = ["tool", "skill", "command", "workflow", "pack", "policy", "topic", "profile", "guide", "automation", "hook"];
 const MAINTENANCE = {
   tool: "Update the tool manifest, rendered contract and routing together. Preserve vault requirement names and safe defaults. Refresh and verify the Awareness HUD entry for any skill or command change and run the configured owner twin audit.",
   skill: "Edit the skill package and its manifest entry. Update and verify its Awareness HUD command entry, mirror portable behavior and run the configured owner twin audit.",
@@ -156,14 +157,20 @@ export async function buildIndex(root, bundle) {
   for (const policy of catalogs.policies) {
     if (policy.path) await add("policy", policy, policy.path, { edit: ["manifest/policies.json"] });
   }
-  const topics = bundle?.policies?.topics ?? JSON.parse(await read("manifest/policies.json")).topics;
+  const policyManifest = bundle?.policies ?? JSON.parse(await read("manifest/policies.json"));
+  const topics = policyManifest.topics;
+  const { policyViews } = await import("./guide-policy.mjs");
+  const { topics: topicViews } = await policyViews(repository, {
+    policies: policyManifest, profiles: { profiles: catalogs.profiles },
+  });
   for (const topic of topics) {
     const edit = Object.keys(topic.selectors).map(id => catalogs.policies.find(row => row.id === id).path);
     const row = await add("topic", { id: topic.id, description: topic.when }, "manifest/policies.json", {
-      invocation: `agent-os guide --topic ${topic.id}`, edit, maintenance: "Edit rules in their policy files. Adjust the topic selectors only when routing changes. Verify both views and run the configured owner twin audit.",
+      invocation: `agent-os guide --topic ${topic.id}`, instructions: edit, edit,
+      maintenance: "Edit rules in their policy files. Adjust the topic selectors and discovery vocabulary when routing changes. Verify both views and run the configured owner twin audit.",
       verification: [...CHECKS, "node scripts/guide-trials.mjs"],
     });
-    if (row) row.searchText = plain(topic.when);
+    if (row) row.searchText = plain(`${topic.when} ${topicViews.get(topic.id).text}`);
   }
   for (const pack of catalogs.packs) {
     for (const kind of ["pack", "workflow"]) {
@@ -214,40 +221,6 @@ export async function buildIndex(root, bundle) {
       ...(source.name === "README.md" ? {} : { description: `${entry.name.replace(/-/g, " ")} hook template. Review its source before configuring it on a host.` }),
     }, `${directory}/${source.name}`, { activation: "template-only; not installed" });
   }
-  return rows.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
-}
-
-function normalized(value) {
-  return plain(value).toLocaleLowerCase("en-US").replace(/[\u2018\u2019\u201c\u201d"']/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-}
-
-/** Rank all matching catalogue entries; callers may filter kinds or limit output. */
-export function searchIndex(rows, query) {
-  const needle = normalized(query);
-  if (!needle) return [...rows];
-  const tokens = [...new Set(needle.split(" "))];
-  const ranked = [];
-  for (const row of rows) {
-    const id = normalized(row.id);
-    const invocation = normalized(row.invocation);
-    const description = normalized(row.description);
-    const primary = normalized(`${row.id} ${row.invocation || ""} ${row.description} ${row.binary || ""}`);
-    const body = normalized(`${row.searchText || ""} ${(row.packs || []).join(" ")} ${row.source} ${row.kind}`);
-    const haystack = `${primary} ${body}`;
-    if (!tokens.every((token) => haystack.includes(token))) continue;
-    let score = id === needle ? 10000 : invocation && invocation === needle ? 9500 : 0;
-    if (id.startsWith(needle)) score += 1000;
-    if (description.includes(needle)) score += 600;
-    if (primary.includes(needle)) score += 300;
-    // A worked example in a manual must not outrank a capability whose
-    // description contains the entire query in a different word order.
-    if (tokens.every(token => primary.includes(token))) score += 250;
-    if (body.includes(needle)) score += 20;
-    score += tokens.filter((token) => primary.includes(token)).length * 30;
-    if (/^[\s`]*[$/]/.test(String(query)) && row.kind === "command" && invocation === needle) score += 1500;
-    ranked.push({ row, score });
-  }
-  return ranked.sort((a, b) => b.score - a.score || KIND_ORDER.indexOf(a.row.kind) - KIND_ORDER.indexOf(b.row.kind)
-    || a.row.id.localeCompare(b.row.id)).map(({ row }) => row);
+  const discovery = JSON.parse(await read("manifest/discovery.json") || "null");
+  return attachDiscovery(rows.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id)), discovery);
 }

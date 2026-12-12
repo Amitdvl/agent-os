@@ -10,7 +10,8 @@ const help = `Agent OS guide · portable source, read-only
 
 Search by task, name or invocation. Quote dollar-prefixed invocations in your shell.
 Use --json for full records. Use status --catalog --json for installed state.
-The brief and topics cover strict-portable. Host contracts take precedence.`;
+The brief and topics cover strict-portable. Host contracts take precedence.
+Search matches portable vocabulary and intent; a match grants no authority.`;
 
 function number(raw, name, min, max) {
   if (!/^(0|[1-9]\d*)$/.test(raw) || !Number.isSafeInteger(Number(raw)) || +raw < min || +raw > max) {
@@ -83,6 +84,7 @@ export async function guide(root, bundle, args) {
     if (row.contract) lines.push(`  Skill   ${row.contract}`);
     if (row.routing) lines.push(`  Route   ${row.routing}`);
     if (row.kind === "policy") lines.push(`  Read    agent-os guide --read ${row.id}`);
+    if (row.kind === "topic") lines.push(`  Read    agent-os guide --topic ${row.id}`);
     if (row.id === query.replace(/^[$/]/, "") || total === 1 || limit === 1) {
       if (row.safety) lines.push(`  Safety  ${row.safety}`);
       if (row.freshness) lines.push(`  Sync    ${row.freshness}`);
