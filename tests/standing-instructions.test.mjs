@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -256,11 +256,46 @@ test("standing policy guards discriminate loss of high-risk obligations", async 
   }
 });
 
+async function checkGuidedInstall(home) {
+  const cli = (args, expected = 0) => {
+    const result = spawnSync(process.execPath, [join(ROOT, "bootstrap", "cli.mjs"), ...args], {
+      cwd: ROOT, encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home, PATH: join(home, "empty-bin") },
+    });
+    assert.equal(result.status, expected, result.stderr || result.stdout);
+    return result;
+  };
+  const brief = cli(["guide", "--brief"]).stdout.trim();
+  const expected = `<!-- agent-os:start profile=guided-portable -->\n\n${brief}\n\n<!-- agent-os:end -->`;
+  const { topics } = JSON.parse(await readFile(join(ROOT, "manifest", "policies.json"), "utf8"));
+  const files = new Map(topics.map(({ id }) => [`${id}.md`, cli(["guide", "--topic", id]).stdout]));
+  for (const [dir, name] of [[".codex", "AGENTS.md"], [".claude", "CLAUDE.md"]]) {
+    const rendered = await readFile(join(home, dir, name), "utf8");
+    assert.equal(rendered.slice(rendered.indexOf("<!-- agent-os:start")).trim(), expected, name);
+    const folder = join(home, dir, "agent-os-topics");
+    assert.deepEqual((await readdir(folder)).sort(), [...files.keys()].sort());
+    for (const [file, text] of files) assert.equal(await readFile(join(folder, file), "utf8"), text, file);
+  }
+
+  const update = ["update", "--home", home, "--safe", "--json"];
+  const clean = JSON.parse(cli(update).stdout);
+  assert.equal(clean.profile, "guided-portable");
+  assert.equal(clean.conflicts, 0);
+  const edited = join(home, ".codex", "agent-os-topics", "implementation.md");
+  await writeFile(edited, "Local changes\n");
+  const preview = JSON.parse(cli(update).stdout);
+  assert.equal(preview.conflicts, 1);
+  assert.match(cli([...update, "--apply"], 1).stderr, /conflict/i);
+  assert.equal(await readFile(edited, "utf8"), "Local changes\n");
+}
+
 test("all profile renderers preserve every selected policy and the private wrapper", async (context) => {
   const root = await mkdtemp(join(tmpdir(), "agent-os-policy-render-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const policies = JSON.parse(await readFile(join(ROOT, "manifest", "policies.json"), "utf8")).policies;
   const profiles = JSON.parse(await readFile(join(ROOT, "manifest", "profiles.json"), "utf8")).profiles;
+  const guided = profiles.find(profile => profile.id === "guided-portable");
+  assert.ok(guided);
+  assert.deepEqual(guided.policies, profiles.find(profile => profile.id === "strict-portable").policies);
   const wrapper = "# Private Owner Configuration\n\nKeep this private marker and owner-specific binding.\n";
   for (const profile of profiles) {
     const home = join(root, profile.id);
@@ -271,6 +306,11 @@ test("all profile renderers preserve every selected policy and the private wrapp
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const rendered = await readFile(instructions, "utf8");
     assert.ok(rendered.startsWith(wrapper), `${profile.id} changed the private wrapper`);
+    if (profile.id === "guided-portable") {
+      await checkGuidedInstall(home);
+      continue;
+    }
+    await assert.rejects(readdir(join(dirname(instructions), "agent-os-topics")), { code: "ENOENT" });
     const selected = await Promise.all(profile.policies.map(async (id) => (await readFile(join(ROOT, policies.find((item) => item.id === id).path), "utf8")).trim()));
     const expected = `<!-- agent-os:start profile=${profile.id} -->\n\n${selected.join("\n\n")}\n\n<!-- agent-os:end -->`;
     assert.equal(rendered.slice(rendered.indexOf("<!-- agent-os:start" )).trim(), expected, `${profile.id} dropped or changed a policy during rendering`);

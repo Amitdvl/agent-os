@@ -228,7 +228,7 @@ async function auditRegistryContracts(records, requireDeclarations = false) {
   }));
 }
 
-async function auditInstructionBlock(instructions, selection = null) {
+async function auditInstructionBlock(instructions, selection, liveInstructions, verifiedTopics) {
   const candidates = [...instructions.matchAll(/<!--\s*agent-os\s*:\s*(?:start|end)\b/gi)];
   const starts = [...instructions.matchAll(/<!-- agent-os:start profile=([^\s>]+) -->/g)];
   const ends = [...instructions.matchAll(/<!-- agent-os:end -->/g)];
@@ -249,7 +249,26 @@ async function auditInstructionBlock(instructions, selection = null) {
   const profile = profiles.profiles.find((item) => item.id === profileId);
   if (!profile) return { status: "unknown-profile", profile: profileId };
   const policies = JSON.parse(await readFile(join(ROOT, "manifest", "policies.json"), "utf8"));
-  const expected = (await Promise.all(profile.policies.map((id) => readFile(join(ROOT, policies.policies.find((item) => item.id === id).path), "utf8")))).map((text) => text.trim()).join("\n\n");
+  let expected;
+  if (profileId === "guided-portable") {
+    const { policyViews } = await import("../bootstrap/guide-policy.mjs");
+    const { brief, topics } = await policyViews(ROOT, { policies, profiles });
+    expected = brief;
+    const directory = join(dirname(liveInstructions), "agent-os-topics");
+    for (const [id, { text }] of topics) {
+      const path = join(directory, id + ".md");
+      try {
+        if (!(await lstat(directory)).isDirectory() || !(await lstat(path)).isFile()
+            || await readFile(path, "utf8") !== text + "\n") {
+          return { status: "topic-mismatch", profile: profileId, topic: id };
+        }
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        return { status: "topic-missing", profile: profileId, topic: id };
+      }
+    }
+    verifiedTopics.push(...[...topics.values()].map(topic => topic.text));
+  } else expected = (await Promise.all(profile.policies.map((id) => readFile(join(ROOT, policies.policies.find((item) => item.id === id).path), "utf8")))).map((text) => text.trim()).join("\n\n");
   const actual = instructions.slice(starts[0].index + starts[0][0].length, ends[0].index).trim();
   // Identity is explicitly machine-owned and may be appended by the renderer.
   const portable = actual.split("\n\n# Local Identity\n")[0];
@@ -628,10 +647,13 @@ async function main() {
   const ignoredHostSkills = commandAudit.hostSkillIds.filter((id) => knownHostSkills.has(id) && !portableCommandIds.includes(id));
   const discoveredHostSkills = selection ? [...new Set((await Promise.all(roots.map(commandIds))).flat())] : commandAudit.hostSkillIds;
   const uncoveredHostSkills = discoveredHostSkills.filter((id) => !knownHostSkills.has(id));
-  const instructionSkillPaths = await Promise.all(referencedSkillPaths(instructions, liveInstructions).map(async (path) => ({ path, status: await readableStatus(path) })));
-  const instructionPresent = /^#+\s+(?:Agent OS )?Twin Synchronization\s*$/mi.test(instructions);
-  const instructionBlock = await auditInstructionBlock(instructions, selection);
-  const normalizedInstructions = instructions.replace(/\s+/g, " ").toLowerCase();
+  // Include deferred rules only after verifying every installed topic byte for byte.
+  const verifiedTopics = [];
+  const instructionBlock = await auditInstructionBlock(instructions, selection, liveInstructions, verifiedTopics);
+  const completeInstructions = [instructions, ...verifiedTopics].join("\n");
+  const instructionSkillPaths = await Promise.all(referencedSkillPaths(completeInstructions, liveInstructions).map(async (path) => ({ path, status: await readableStatus(path) })));
+  const instructionPresent = /^#+\s+(?:Agent OS )?Twin Synchronization\s*$/mi.test(completeInstructions);
+  const normalizedInstructions = completeInstructions.replace(/\s+/g, " ").toLowerCase();
   const requiredTwinSyncPhrases = ["commit the intended agent os mirror change locally", "push it to the configured agent os `origin`", "never force-push or push unrelated project work"];
   const missingTwinSyncPhrases = requiredTwinSyncPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
   const requiredOrchestrationPhrases = [

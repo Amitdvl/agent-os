@@ -141,6 +141,34 @@ test("twin audit accepts mirrored commands and an explicitly excluded live skill
   assert.deepEqual(report.uncoveredHostSkills, []);
 });
 
+test("twin audit requires the installed guided profile's matching topic files", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "agent-os-twin-guided-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await writeFixture(root);
+  const home = join(root, "home");
+  const install = spawnSync(process.execPath, [join(ROOT, "bootstrap", "cli.mjs"), "setup",
+    "--home", home, "--hosts", "codex", "--profile", "guided-portable", "--safe", "--apply", "--json"],
+  { cwd: ROOT, encoding: "utf8", env: { ...process.env, PATH: join(root, "empty-bin") } });
+  assert.equal(install.status, 0, install.stderr || install.stdout);
+  fixture.instructions = join(home, ".codex", "AGENTS.md");
+  const audit = (expected) => JSON.parse(run(auditArgs(fixture), expected).stdout);
+  const clean = audit(0);
+  assert.equal(clean.ok, true);
+  assert.equal(clean.instructionBlock.profile, "guided-portable");
+  const topic = join(home, ".codex", "agent-os-topics", "supervision.md");
+  const original = await readFile(topic, "utf8");
+  await writeFile(topic, original.replace("Supervisor authority boundary", "Edited boundary"));
+  const edited = audit(1).instructionBlock;
+  assert.equal(edited.status, "topic-mismatch");
+  assert.equal(edited.topic, "supervision");
+  await rm(topic);
+  const missing = audit(1).instructionBlock;
+  assert.equal(missing.status, "topic-missing");
+  assert.equal(missing.topic, "supervision");
+  await writeFile(topic, original);
+  assert.equal(audit(0).ok, true);
+});
+
 test("platform aliases select the same declared tool set and unknown platforms fail closed", async (context) => {
   const root = await mkdtemp(join(tmpdir(), "agent-os-twin-platform-"));
   context.after(() => rm(root, { recursive: true, force: true }));

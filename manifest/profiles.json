@@ -14,6 +14,17 @@
       "defaultHosts": ["codex", "claude-code"]
     },
     {
+      "id": "guided-portable",
+      "displayName": "Guided Portable",
+      "description": "Opt in to a short opening brief with the full Strict Portable rules in local task topics.",
+      "packs": ["core", "local-productivity", "research", "communication", "creator"],
+      "policies": ["core", "external-actions", "secrets", "freshness", "focus", "orchestration", "twin-sync", "strict-portable"],
+      "identityMode": "local-config",
+      "memory": "disabled",
+      "externalWrites": "exact-intent",
+      "defaultHosts": ["codex", "claude-code"]
+    },
+    {
       "id": "windows-suite",
       "displayName": "Windows Suite",
       "description": "The complete Agent OS workflow with every documented Windows-compatible capability, while explicitly excluding macOS-only tools.",

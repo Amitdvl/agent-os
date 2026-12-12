@@ -356,7 +356,13 @@ function renderWindowsLauncher() {
   return `@echo off\r\nnode "${join(REPO_ROOT, "bootstrap", "cli.mjs")}" %*\r\nexit /b %errorlevel%\r\n`;
 }
 
-async function renderInstructionBlock(context) {
+async function guidedViews(context) {
+  if (context.hostContract || context.profile.id !== "guided-portable") return null;
+  const { policyViews } = await import("./guide-policy.mjs");
+  return policyViews(REPO_ROOT, context.bundle);
+}
+
+async function renderInstructionBlock(context, views) {
   if (context.hostContract) {
     const body = (await readText(context.hostContract.instructions.source)).replace(/\r\n/g, "\n").trim();
     if (/<!--\s*agent-os\s*:/i.test(body)) throw new Error("host instruction source must contain a body without managed markers");
@@ -364,7 +370,9 @@ async function renderInstructionBlock(context) {
   }
   const policyMap = byId(context.bundle.policies.policies);
   const sections = [];
-  for (const policyId of context.profile.policies) {
+  if (views === undefined) views = await guidedViews(context);
+  if (views) sections.push(views.brief);
+  else for (const policyId of context.profile.policies) {
     const policy = policyMap.get(policyId);
     sections.push((await readText(join(REPO_ROOT, policy.path))).trim());
   }
@@ -598,7 +606,8 @@ function hostContractState(context) {
 
 async function buildPlan(context, preserveUnselected = true) {
   const operations = [];
-  const block = await renderInstructionBlock(context);
+  const views = await guidedViews(context);
+  const block = await renderInstructionBlock(context, views);
   // A separately configured Claude profile can opt into the shared context CLI
   // without adopting Codex's instruction body, suffix, permissions or skills.
   const rulePath = join(context.claudeHome, "rules", "agent-os-context.md");
@@ -620,6 +629,13 @@ async function buildPlan(context, preserveUnselected = true) {
   }
   for (const host of context.hosts) {
     const hostHome = host.id === "codex" ? context.codexHome : context.claudeHome;
+    // Write the complete detail set before the instruction block references it.
+    if (views) {
+      for (const [id, { text }] of views.topics) {
+        operations.push({ kind: "file", id: `${host.id}:topic:${id}`,
+          path: join(hostHome, "agent-os-topics", `${id}.md`), content: text + "\n" });
+      }
+    }
     if (context.hostContract) {
       const suffix = context.hostContract.instructions.suffixSource ? (await readText(context.hostContract.instructions.suffixSource)).replace(/\r\n/g, "\n").trim() : "";
       operations.push({ kind: "file", path: join(hostHome, host.instructionFile), content: `${block}${suffix ? `\n\n${suffix}` : ""}\n`, id: `${host.id}:instructions` });
@@ -972,7 +988,16 @@ async function instructionReconciliationPlan(context) {
   if (!context.previousState) {
     return [{ id: "instructions:ledger", path: context.statePath, status: "conflict", reason: "managed-state ledger is missing" }];
   }
-  const block = await renderInstructionBlock(context);
+  const views = await guidedViews(context);
+  if (views) {
+    // Never turn an instruction-only reconciliation into adoption of other assets.
+    const topics = (await buildPlan(context, false)).filter(item => item.id.includes(":topic:"));
+    const conflicts = topics.filter(item => item.status !== "unchanged");
+    if (conflicts.length) return conflicts.map(item => ({
+      ...item, status: "conflict", reason: "guided topic missing, modified or unowned",
+    }));
+  }
+  const block = await renderInstructionBlock(context, views);
   const operations = [];
   for (const host of context.hosts) {
     const hostHome = host.id === "codex" ? context.codexHome : context.claudeHome;
@@ -2091,6 +2116,12 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
   const bundle = await loadBundle();
   const validation = await validateBundle(bundle);
   if (command === "validate") {
+    try {
+      const { policyViews } = await import("./guide-policy.mjs");
+      await policyViews(REPO_ROOT, bundle);
+    } catch (error) {
+      validation.errors.push(error.message);
+    }
     const result = { ok: validation.errors.length === 0, ...validation };
     options.json ? console.log(JSON.stringify(result)) : printHuman(result);
     if (!result.ok) process.exitCode = 1;

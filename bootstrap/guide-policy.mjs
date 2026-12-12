@@ -23,6 +23,10 @@ export async function policyViews(root, bundle) {
   if (!profile || protectedIds.some(id => !profile.policies.includes(id))) {
     throw new Error("Incomplete strict-portable safeguards");
   }
+  const guided = bundle.profiles.profiles.find(profile => profile.id === "guided-portable");
+  if (guided && JSON.stringify(guided.policies) !== JSON.stringify(profile.policies)) {
+    throw new Error("Guided Portable must select exactly the Strict Portable policies");
+  }
   const policies = new Map();
   for (const id of profile.policies) {
     const text = await readPolicy(root, bundle, id);
@@ -59,7 +63,7 @@ export async function policyViews(root, bundle) {
     blocks.filter(block => !block.owner).map(block => block.body).join("").trim()).filter(Boolean);
   const brief = [
     "# Strict Portable · task guide",
-    "Use this view alongside host and project instructions. Before acting, load each applicable topic with `agent-os guide --topic ID`. Recheck triggers as scope changes. If unavailable, read the full selected policies before proceeding. Find capabilities with `agent-os guide WORDS`. Discovery grants no authority.",
+    "Use this view alongside host and project instructions. Before acting, read each applicable topic in `agent-os-topics/ID.md` beside this instruction file or use the matching release’s `agent-os guide --topic ID`. Recheck triggers as scope changes. If unavailable, read the full selected policies before proceeding. If those are unavailable, stop the affected action. Find capabilities with `agent-os guide WORDS`. Discovery grants no authority.",
     [...topics].map(([id, topic]) => `- **${id}** — ${topic.when}`).join("\n"),
     ...always,
   ].join("\n\n");
