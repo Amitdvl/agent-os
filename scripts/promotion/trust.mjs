@@ -27,11 +27,22 @@ async function github(endpoint) {
   return JSON.parse(json);
 }
 
-function checkChanges(raw, allowed) {
+function checkChanges(raw, allowed, mode) {
   const entries = raw.split('\0');
-  requireThat(entries.pop() === '' && entries.length > 0 && entries.length % 2 === 0, 'PATH');
+  requireThat(entries.pop() === '' && (entries.length > 0 || mode === 'verified-main') && entries.length % 2 === 0, 'PATH');
   for (let i = 0; i < entries.length; i += 2) {
     const file = entries[i + 1];
+    if (mode === 'verified-main') {
+      const change = /^:(000000|100644|100755) (000000|100644|100755) ([a-f0-9]{40}) ([a-f0-9]{40}) ([AMD])$/.exec(entries[i]);
+      requireThat(change && (change[5] === 'A' ? change[1] === '000000' && change[2] !== '000000'
+        : change[5] === 'D' ? change[1] !== '000000' && change[2] === '000000'
+        : change[1] !== '000000' && change[2] !== '000000'), 'PATH');
+      // Owner-published code, policy and manifests may evolve. Git objects must
+      // still be ordinary repository files, never links or submodule checkouts.
+      requireThat(/^[a-zA-Z0-9_./-]+$/.test(file) && !file.split('/').some(part =>
+        !part || part === '.' || part === '..' || /^\.git$/i.test(part)), 'PATH');
+      continue;
+    }
     // Existing ordinary files only. Never follow symlinks, rename pairs or mode transitions.
     requireThat(/^:100644 100644 [a-f0-9]{40} [a-f0-9]{40} M$/.test(entries[i]), 'PATH');
     if (file === 'policies/orchestration.md') {
@@ -45,10 +56,11 @@ function checkChanges(raw, allowed) {
   }
 }
 
-async function source({ checkout, repo, revision, previous, policy }) {
+export async function source({ checkout, repo, revision, previous, policy }) {
   requireThat(typeof checkout === 'string' && checkout && /^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/.test(repo)
     && sha.test(previous) && sha.test(revision) && previous !== revision && positive(policy.repositoryId)
-    && positive(policy.workflowId) && sha.test(policy.workflowBlob) && Array.isArray(policy.allowedPaths), 'POLICY');
+    && positive(policy.workflowId) && sha.test(policy.workflowBlob) && Array.isArray(policy.allowedPaths)
+    && (policy.mode === undefined || policy.mode === 'verified-main'), 'POLICY');
   const git = (reason, ...args) => command('git', ['--no-replace-objects', ...args], checkout, reason);
   const remote = await git('REMOTE', 'remote', 'get-url', 'origin');
   requireThat(['https://github.com/', 'ssh://git@github.com/', 'git@github.com:']
@@ -57,7 +69,7 @@ async function source({ checkout, repo, revision, previous, policy }) {
   const workflowBlob = await git('WORKFLOW', 'rev-parse', revision + ':' + workflow);
   requireThat(workflowBlob === policy.workflowBlob, 'WORKFLOW');
   checkChanges(await git('PATH', 'diff-tree', '--no-commit-id', '--no-renames', '--no-abbrev', '-r',
-    '--raw', '-z', previous, revision), policy.allowedPaths);
+    '--raw', '-z', previous, revision), policy.allowedPaths, policy.mode);
   const tree = await git('ANCESTRY', 'rev-parse', revision + '^{tree}');
   requireThat(sha.test(tree), 'ANCESTRY');
   return { tree, workflowBlob };

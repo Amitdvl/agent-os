@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ciEvidence, proof } from '../scripts/promotion/trust.mjs';
+import { ciEvidence, proof, source } from '../scripts/promotion/trust.mjs';
 
 const repo = 'Amitdvl/agent-os';
 const workflow = '.github/workflows/windows.yml';
@@ -46,12 +46,13 @@ function fixture(revision = '9784ca613b283710f6eef8d87f9064d86c45400f') {
   return { run, jobs, response, read };
 }
 
-test('pinned historical CI evidence and tampering cases', async () => {
+async function checkEvidence(mode) {
   const original = fixture();
-  const input = { repo, revision: original.run.head_sha, policy };
+  const input = { repo, revision: original.run.head_sha, policy: { ...policy, mode } };
   assert.equal((await ciEvidence(original.read, input)).id, 48995609635);
   for (const change of [
     f => { f.run.repository.id++; }, f => { f.run.head_repository.full_name = 'fork/repo'; },
+    f => { f.run.head_branch = 'feature'; }, f => { f.jobs[0].head_sha = '0'.repeat(40); },
     f => { f.run.event = 'pull_request'; }, f => { f.run.head_sha = '0'.repeat(40); },
     f => { f.run.workflow_id++; }, f => { f.run.path = '.github/workflows/other.yml'; },
     f => { f.run.status = 'queued'; }, f => { f.run.conclusion = 'failure'; },
@@ -72,12 +73,15 @@ test('pinned historical CI evidence and tampering cases', async () => {
     return rerun.read(path);
   }, input), { code: 'TRUST_STALE' });
   original.run.triggering_actor.login = 'other';
-  input.policy = { ...policy, publishers: [...policy.publishers, 'other'] };
+  input.policy = { ...input.policy, publishers: [...policy.publishers, 'other'] };
   await assert.rejects(ciEvidence(original.read, input), { code: 'TRUST_PUBLISHER' });
   original.run.triggering_actor.login = 'Amitdvl';
   original.run.actor.login = 'other';
   await assert.rejects(ciEvidence(original.read, input), { code: 'TRUST_PUBLISHER' });
-});
+}
+
+test('pinned historical CI evidence and tampering cases', () => checkEvidence());
+test('verified-main requires the same exact publisher, CI and current head', () => checkEvidence('verified-main'));
 
 function repository(t) {
   const checkout = mkdtempSync(join(tmpdir(), 'promotion-trust-'));
@@ -105,7 +109,7 @@ function repository(t) {
   const previous = commit('docs/example.md', 'before');
   const revision = commit('docs/example.md', 'after');
   const input = { checkout, repo, previous, revision, policy: { ...policy, workflowBlob: git('rev-parse', 'HEAD:' + workflow) } };
-  return { input, commit };
+  return { input, commit, file, git };
 }
 
 test('remote, ancestry, trust controls, weakened tests and added paths fail closed', async t => {
@@ -117,5 +121,37 @@ test('remote, ancestry, trust controls, weakened tests and added paths fail clos
     const revision = commit(path, 'altered');
     await assert.rejects(proof({ ...input, revision }), { code: path === workflow ? 'TRUST_WORKFLOW' : 'TRUST_PATH' });
     input.previous = revision;
+  }
+});
+
+test('verified-main accepts portable code and policy changes only with pinned workflow and ancestry', async t => {
+  const { input, file, commit, git } = repository(t);
+  file('bootstrap/cli.mjs', 'export const version = 2;');
+  file('policies/core.md', 'updated policy');
+  file('manifest/guide.json', '{}');
+  git('rm', '-q', 'skills/example/tool.js');
+  file('skills/example/config.json', '{"updated":true}');
+  git('add', '.');
+  git('update-index', '--chmod=+x', 'skills/example/scripts/tool.md');
+  git('commit', '-qm', 'mixed rollout');
+  const revision = git('rev-parse', 'HEAD');
+  const candidate = { ...input, revision, policy: { ...input.policy, mode: 'verified-main' } };
+  await assert.rejects(source({ ...input, revision }), { code: 'TRUST_PATH' });
+  await assert.rejects(source({ ...candidate, policy: { ...input.policy, mode: 'other' } }), { code: 'TRUST_POLICY' });
+  assert.deepEqual(await source(candidate), {
+    tree: git('rev-parse', 'HEAD^{tree}'), workflowBlob: input.policy.workflowBlob,
+  });
+  await assert.rejects(source({ ...candidate, repo: 'Other/agent-os' }), { code: 'TRUST_REMOTE' });
+  await assert.rejects(source({ ...candidate, previous: revision, revision: input.previous }), { code: 'TRUST_ANCESTRY' });
+  await assert.rejects(source({ ...candidate, revision: commit(workflow, 'replacement') }), { code: 'TRUST_WORKFLOW' });
+});
+
+test('verified-main refuses Git links without needing a filesystem symlink', async t => {
+  const { input, git } = repository(t);
+  const policy = { ...input.policy, mode: 'verified-main' };
+  for (const [mode, oid] of [['120000', git('rev-parse', 'HEAD:docs/example.md')], ['160000', input.previous]]) {
+    git('update-index', '--add', '--cacheinfo', mode, oid, 'link');
+    git('commit', '-qm', 'link');
+    await assert.rejects(source({ ...input, policy, revision: git('rev-parse', 'HEAD') }), { code: 'TRUST_PATH' });
   }
 });

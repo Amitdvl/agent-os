@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tick } from './controller.mjs';
+import { enrollmentMode } from './enrollment.mjs';
 import { active, base, liveRoot, load, pinned, releaseArgs, root, run, runtime, save } from './runtime.mjs';
 
 process.env.GIT_TERMINAL_PROMPT='0';
@@ -12,6 +13,7 @@ const git=(...argv)=>run(root,'git',argv);
 const repo='Amitdvl/agent-os';
 
 function enrollment() {
+  const {mode:enrolledMode,auditArgs:requestedAuditArgs}=enrollmentMode(args);
   const supervisor=active();
   git('ls-remote','--exit-code','origin','refs/heads/main');
   run(root,'gh',['--version']);
@@ -20,10 +22,11 @@ function enrollment() {
   const workflowBlob=git('rev-parse','HEAD:.github/workflows/windows.yml');
   const policy={repositoryId:1324583681,workflowId:433301984,workflowBlob,
     publishers:[repo.split('/')[0]],allowedPaths:['docs/','skills/','templates/instructions/','templates/host-contracts/','commands/','policies/orchestration.md']};
+  if (enrolledMode) policy.mode=enrolledMode;
   const preview=JSON.parse(run(root,process.execPath,['bootstrap/cli.mjs','release','--supervised','--revision',supervisor,...releaseArgs,'--json']));
   if (!preview.operations.length || preview.operations.some(o=>o.status!=='unchanged')) throw Error('baseline must be clean');
   const targets=preview.operations.map(({id,path})=>({id,path}));
-  const auditArgs=process.platform==='win32'?['--selection',releaseArgs[1],'--windows-owner']:args;
+  const auditArgs=process.platform==='win32'?['--selection',releaseArgs[1],'--windows-owner']:requestedAuditArgs;
   if (!auditArgs.length) throw Error('supply the Mac audit arguments');
   const config={repo,supervisor,policy,targets,auditArgs,limit:targets.length};
   runtime(config).verify(supervisor);
@@ -32,6 +35,7 @@ function enrollment() {
 
 async function main() {
   if (!['enroll','poll','check'].includes(mode)) throw Error('use enroll, check or poll');
+  if (mode!=='enroll' && args.length) throw Error('arguments are only accepted for enroll');
   if (mode==='check') {
     const cfg=load('config.json');
     const io=runtime(cfg);
@@ -52,7 +56,7 @@ async function main() {
       const cfg=enrollment();
       save('state.json',{pending:null,quarantine:{},expected:cfg.supervisor});
       save('config.json',cfg);
-      return {ok:true,supervisor:cfg.supervisor,targets:cfg.targets.length};
+      return {ok:true,supervisor:cfg.supervisor,targets:cfg.targets.length,mode:cfg.policy.mode??'legacy'};
     }
     const cfg=load('config.json');
     const state=load('state.json');
