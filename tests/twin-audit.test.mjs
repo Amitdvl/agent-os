@@ -322,7 +322,7 @@ test("twin audit protects parallel work, scoped exceptions and shared-surface ow
   const content = await readFile(fixture.instructions, "utf8");
   assert.equal(JSON.parse(run(auditArgs(fixture)).stdout).ok, true);
   const cases = [
-    ["blanket single executor", /^- Run independently actionable implementation, testing and review tracks in parallel.*$/m,
+    ["blanket single executor", /Run independently actionable implementation, testing and review tracks in parallel[^.]*\./,
       "- For other work, use one executor by default. Automatically use the `orchestration` skill only when required.",
       "run independently actionable implementation, testing and review tracks in parallel"],
     ["global single writer", "Never impose one production writer for the whole project", "Keep one production writer for the whole project",

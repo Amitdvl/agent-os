@@ -131,17 +131,15 @@ test("portable automation, hook, and skill-cleaner assets have declared sources 
   }
 });
 
-test("portable drift guard is paused and completes safe repairs without overwriting semantic surfaces", async () => {
+test("portable drift guard reports pinned release state and leaves promotion explicit", async () => {
   const content = await readFile(join(ROOT, "templates", "automations", "agent-os-drift-guard", "automation.toml"), "utf8");
   assert.match(content, /status = "PAUSED"/);
-  assert.match(content, /agent-os update --adopt-existing --apply/);
-  assert.match(content, /Mandatory completion rule: do not stop at diagnosis/);
-  assert.match(content, /Escalate methodically/);
-  assert.match(content, /Never perform an irreversible, externally visible/);
-  assert.match(content, /--live-symlink-root ~\/\.agents\/skills/);
-  assert.match(content, /--live-ctx7-test ~\/\.codex\/hooks\/tests\/test_ctx7_guard\.py/);
-  assert.match(content, /missing registered `routing\.md`/);
-  assert.match(content, /Stay quiet when every check is clean/);
+  assert.match(content, /active launcher and receipt with the current GitHub main head/);
+  assert.match(content, /exact commit and hosted macOS and Windows check status/);
+  assert.match(content, /report-only check/);
+  assert.match(content, /Request explicit promotion/);
+  assert.match(content, /interrupted or failed promotion, preserve its receipt/);
+  assert.doesNotMatch(content, /--apply|git push/);
 });
 
 test("portable local-tool updater upgrades only installed tools after the release window", async () => {
