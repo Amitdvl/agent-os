@@ -187,8 +187,10 @@ test("model routing respects the allowed global contract and routed skill guidan
     'templates/instructions/compact-coordination.md', 'skills/goal-supervisor/SKILL.md',
     'skills/goal-prompt/SKILL.md', 'templates/host-contracts/windows/skills/goal-prompt/SKILL.md']) {
     const source = (await readFile(join(ROOT, path), 'utf8')).replace(/\s+/g, ' ');
-    assert.match(source, /gpt-6\.3-astra.*Medium by default and Low for routine bounded work/, path);
-    assert.match(source, /Astra technical limitation, immediately switch only the affected chat.*gpt-6\.1-sol.*at High/, path);
+    assert.match(source, /gpt-6\.3-astra.*Medium .*Low for routine work/, path);
+    assert.match(source, /gpt-6\.1-sol.*at High/, path);
+    assert.match(source, /Neither model is preferred.*Switch only the affected chat in either direction/, path);
+    assert.doesNotMatch(source, /Medium by default|confirmed Astra technical limitation/, path);
     assert.match(source, /immediately ask its lead or another authorized chat to switch it/, path);
     assert.doesNotMatch(source, /gpt-6\.1-terra|Use only GPT-6\.1 Sol/, path);
   }

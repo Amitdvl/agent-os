@@ -7,7 +7,7 @@ It does not infer selection from whatever happens to be installed.
 
 The Windows owner contract is `manifest/host-contracts/windows-suite.json`.
 Its portable instruction sources preserve every-goal orchestration, the selected
-Astra Medium/Low policy with a per-chat Sol High fallback and existing safety/authority rules. Other source profiles
+adaptive Astra/Sol routing without a preferred model and existing safety/authority rules. Other source profiles
 remain available with their own explicit activation policy. A declared source pin
 describes reviewed provenance, not proof of an executable's installed version.
 Tool variants may name a declared `registrySource` to preserve platform-specific
@@ -15,11 +15,10 @@ provenance in the local inventory. It does not change or authorize installation.
 
 ### Model selection for Codex chats
 
-Use GPT-6.3 Astra Medium for active work and Low for routine bounded work.
-A confirmed model-specific technical limitation triggers an immediate switch
-of that chat alone to GPT-6.1 Sol High. If self-switching is unavailable, ask
-the lead or another authorized chat to apply it immediately. Verify readback
-and preserve the original goal. The fallback never overrides safety or access rules.
+Choose Astra Medium (Low for routine work) or Sol High by task fit and observed
+results. Neither model is preferred. Honor explicit user and batch assignments.
+Switch in either direction when warranted and verify the effective settings.
+Keep safety and access rules in force.
 
 For a human-authorized batch, use the message and return procedure in
 [coordination](../skills/orchestration/references/coordination.md#model-routing-and-return).
