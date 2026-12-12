@@ -51,6 +51,39 @@ first and follow their links to full failures and independent evidence.
 
 ## Deadline and model decisions
 
+## Model routing and return
+
+When the human authorizes a model coordinator, workers immediately send
+ROUTE_REQUEST to that coordinator on a model limitation. Include the thread
+identifier, batch identifier, failed operation, evidence, bounded jobs and
+acceptance checks. The coordinator reads the current state, applies the
+authorized model and effort through the supported thread tool, and verifies
+readback. Preserve the goal, checkout, work and permissions. Treat genuine
+missing files, unknown rules and tool failures as explicit dependencies.
+
+For a human-authorized source batch on GPT-6.1 Sol High, send
+ROUTE_SOURCE_OPEN with the thread identifier, batch identifier and source
+jobs. Keep the batch on Sol High while its source jobs remain unresolved.
+Send ROUTE_SOURCE_DONE to the coordinator and integration lead after the
+owned jobs pass the required checks. Include exact source state, completed
+jobs, residual gaps and receipts. A blocked or abandoned job is not complete.
+
+The integration lead tracks the batch roster and shared dependencies. Only
+after every source job in that roster is accepted does it send
+ROUTE_ALL_SOURCE_DONE to the coordinator. The coordinator then returns the
+batch to GPT-6.3 Astra Medium and verifies every thread. Later routine work
+may use Low. A partial handoff or one worker's completion never returns the
+whole batch early. Honor any later explicit human model instruction.
+
+Deliver messages through the supported cross-thread tool under the human's
+authorization. On delivery failure, retain the message and report the failure.
+If the coordinator is unavailable, notify the authorized integration lead.
+A standing alert may reconcile missed reports when requested. Configure it
+through the native automation tool, keep its state and thread identifiers
+machine-local, and pause it once its batch is restored or the human stops it.
+Send updates only for meaningful changes. Never claim immediate unattended
+execution while the application or message delivery is unavailable.
+
 Treat every task and goal as a five-hour delivery target from its latest human
 start or reset. Recheck the critical path and accepted outcomes at meaningful
 checkpoints. If the target is at risk, remove the observed bottleneck, change the

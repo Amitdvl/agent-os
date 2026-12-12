@@ -173,6 +173,12 @@ test("model routing respects the allowed global contract and routed skill guidan
   assert.match(handoff, /revision actually integrated/);
   assert.match(handoff, /ignored files, linked receipts and recovery copies/);
   assert.match(handoff, /runtime, environment and skip identities/);
+  for (const signal of ['ROUTE_REQUEST', 'ROUTE_SOURCE_OPEN', 'ROUTE_SOURCE_DONE', 'ROUTE_ALL_SOURCE_DONE']) {
+    assert.ok(handoff.includes(signal), `routing lacks ${signal}`);
+  }
+  assert.match(handoff, /Only after every source job in that roster is accepted/);
+  assert.match(handoff, /returns the batch to GPT-6\.3 Astra Medium and verifies every thread/);
+  assert.match(handoff, /pause it once its batch is restored or the human stops it/);
   const globalPolicy = (await readFile(join(ROOT, "policies/orchestration.md"), "utf8")).replace(/\s+/g, " ");
   for (const model of ['gpt-6.3-astra', 'gpt-6.1-sol']) {
     assert.ok(globalPolicy.includes(model), `global routing omits allowed model ${model}`);

@@ -21,6 +21,11 @@ of that chat alone to GPT-6.1 Sol High. If self-switching is unavailable, ask
 the lead or another authorized chat to apply it immediately. Verify readback
 and preserve the original goal. The fallback never overrides safety or access rules.
 
+For a human-authorized batch, use the message and return procedure in
+[coordination](../skills/orchestration/references/coordination.md#model-routing-and-return).
+The coordinator verifies each switch. The lead accepts the whole source batch
+before its return to Astra. Keep identifiers and live routing records outside Git.
+
 New delegation evaluation cases use Astra Medium. The optional `--low`
 comparison runs the same brief at Low. The old `--terra` spelling remains an
 alias for the optional pair. Version 1 receipts retain their original settings
