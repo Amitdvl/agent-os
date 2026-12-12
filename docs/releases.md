@@ -86,7 +86,9 @@ on targets still selected by the contract.
 
 ## Promote and verify
 
-For an approved rollout, append `--apply --plan-digest <preview-digest>` to
+The owner has granted standing authority to ship verified main to all configured Agent OS installations. The agent reviews each plan against the enrolled scope, runs independent release checks and handles routine retries without human sign-off. Preserve local restrictions and recovery state. New hosts, expanded authority, unresolved conflicts and authentication still require resolution. Record pending hosts until live readback succeeds. On each reconnect, resume with the latest verified main.
+
+For an authorized rollout, append `--apply --plan-digest <preview-digest>` to
 the very same preview command. A changed target or ledger invalidates approval.
 The installer uses the lifecycle lock, saves its inputs and old file contents,
 records the targeted changes, applies the plan, and verifies the result. It
@@ -118,14 +120,14 @@ Use release recovery for subsequent changes.
 
 ## Optional per-user automatic updates
 
-Manual installations retain the preview and approval workflow. Enrollment authorizes
+Use the [standing maintenance procedure](maintenance.md). Preview every rollout and verify scope automatically. Enrollment authorizes
 the pinned supervisor once. Each machine checks the same public main independently.
 No private state is published. There is no fleet-wide health signal. An offline
 host stays on its last verified release until it reconnects.
 
 Use Node 22.13+ or 24 with node, git and gh available to the scheduler.
 After the first reviewed release, from the active clean detached checkout run
-`node scripts/promotion/poll.mjs enroll` (on macOS append the exact local twin
+`node scripts/promotion/poll.mjs enroll --verified-main` (on macOS append the exact local twin
 audit arguments). Review the local approved target set. Then run the appropriate
 scripts/promotion/install-windows.ps1 or install-mac.sh once. These register the
 current user's Agent OS Update task or local.agent-os.update LaunchAgent. The
@@ -135,15 +137,16 @@ Run `node scripts/promotion/poll.mjs poll` for an immediate check.
 
 The owner account is trusted to publish routine Markdown edits, including instructions.
 Require a descendant on main, the pinned repository and workflow, an owner-triggered
-push and both exact passing jobs. Only existing approved Markdown files can change.
+push and both exact passing jobs. Use verified-main enrollment for owner environments. The pinned supervisor verifies publisher, repository, ancestry, unchanged CI workflow, exact checks and the existing target set before applying. For a held revision the responsible agent resolves the cause, verifies the exact scope and follows the digest-bound release path. Never bypass a trust failure.
+
+In legacy enrollment only existing approved Markdown files can change.
 Changes to runtime code, the updater, tests, workflows, ownership, permissions or
 unrecognized paths require separate review. These holds also cover subsequent heads
 containing the same unapproved diff. Follow the manual release process to advance
 the baseline. Re-enroll after manual changes to the release baseline.
 
 At login and every 30 minutes, the native task checks for a pending transaction,
-then considers the latest main. It never starts an LLM. The daily report-only
-guard handles unresolved exceptions. Local state is under ~/.agent-os/promotion.
+then considers the latest main. It never starts an LLM. The next eligible Codex session checks unresolved exceptions. Local state is under ~/.agent-os/promotion.
 Create STOP there to pause new promotions. Recovery takes precedence over STOP.
 Remove only that marker to resume. Use last.json and the release receipts to
 diagnose holds. A failed install or verification restores only known transaction

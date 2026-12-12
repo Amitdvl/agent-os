@@ -42,11 +42,12 @@
     },
     {
       "id": "maintenance",
-      "reviewed": "e651a180a435c3c01e5975bdd25a718146e814e31c97b180d186c9c2e28d2071",
-      "when": "Before changing reusable workflows, skills, commands, policies or local tools.",
+      "reviewed": "597fffac185e0e01aa82b63d6fbd8c255a74e872c7e877a579ed7736d75e3eb1",
+      "when": "At session start when upkeep is due, after Agent OS changes and before changing reusable workflows, skills, policies or tools.",
       "always": [
         "Read tool-routing before CLI onboarding. Keep registry, canonical contracts, discovery links, catalog, vault requirements and binary allow rules in sync. Every reusable skill or slash command change requires an Awareness HUD Commands entry with name, purpose, invocation, source and status. Refresh and verify visibility or report incomplete.",
-        "Mirror portable behavior in Agent OS in the same task. Exclude private data, record machine-only exclusions and preserve live settings. Run validation, full tests, git diff --check and the configured owner twin audit. Commit and push the intended default branch. Publication grants no deployment authority.",
+        "Mirror portable behavior in Agent OS in the same task. Exclude private data, record machine-only exclusions and preserve live settings. Run validation, full tests, git diff --check and the configured owner twin audit. Commit and push the intended default branch. Ship verified main to every configured Agent OS environment without routine human approval. Preserve host scope, pauses and private state. Verify each live revision and retry pending hosts. CI alone is insufficient.",
+        "Follow docs/maintenance.md from the active release for daily drift checks, weekly registered tool upkeep and fortnightly skill audits. Catch up missed work on the next eligible session and verify dated receipts. Do not recreate recurring Codex jobs.",
         "Include Reusable workflow updates only for actual workflow changes. Report publication and, for skills or commands, Awareness HUD verification or its blocker."
       ],
       "selectors": {
@@ -59,7 +60,9 @@
           "# Twin Synchronization",
           "Treat the Agent OS source checkout",
           "Before completion, run Agent OS validation",
-          "Mirror only portable contracts."
+          "Mirror only portable contracts.",
+          "Standing Agent OS release authority.",
+          "Codex owns ongoing maintenance."
         ]
       }
     },

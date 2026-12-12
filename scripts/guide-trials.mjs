@@ -61,7 +61,7 @@ const cues = {
   implementation: [/choose test ownership/i, /require independent review/i, /persisted-data/i,
     /trunk-finish/, /no-push/, /never (?:bypass protections or )?force-push/i],
   maintenance: [/Awareness HUD/, /refresh and verify|refresh the page and verify/i, /configured (?:owner )?twin audit/i,
-    /grants no deployment authority|does not authorize deployment/i],
+    /every configured Agent OS environment/i, /without (?:asking for )?routine human/i, /daily drift check/i, /fortnightly skill audit/i],
   coordination: [/eight (?:active )?Codex App chats/i, /gpt-6.1-sol/, /gpt-6.3-astra/, /Mikmak/, /never (?:select|use) Ultra/i],
   projects: [/verify (?:actual project )?membership/i, /supported (?:installed capabilities|controls)/i],
   supervision: [/fresh independent final auditor/i, /explicit (?:human approval|approval of the concrete target)/i,

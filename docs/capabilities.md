@@ -27,7 +27,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 | Topic | When to read it | Owning sources |
 | --- | --- | --- |
 | implementation | Before coding, planning a new repository, assigning tests, reporting checks or delivering a change. | [core](../policies/core.md) |
-| maintenance | Before changing reusable workflows, skills, commands, policies or local tools. | [core](../policies/core.md), [twin-sync](../policies/twin-sync.md) |
+| maintenance | At session start when upkeep is due, after Agent OS changes and before changing reusable workflows, skills, policies or tools. | [core](../policies/core.md), [twin-sync](../policies/twin-sync.md) |
 | coordination | Before delegation, model selection, parallel work, deadlines or long runs. | [orchestration](../policies/orchestration.md) |
 | projects | When starting, resuming or expanding substantial Codex work, organize and verify project membership. | [orchestration](../policies/orchestration.md) |
 | supervision | Before proposing or operating goal-supervisor. | [orchestration](../policies/orchestration.md) |
@@ -79,7 +79,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 
 | Capability | Purpose | Invocation or scope |
 | --- | --- | --- |
-| [agent-os](../skills/agent-os/SKILL.md) | Use before changing global Codex instructions, standing rules or an Agent OS managed file. Manage profiles, manifests and releases. | core |
+| [agent-os](../skills/agent-os/SKILL.md) | Use before changing global Codex instructions, standing rules or an Agent OS managed file. Manage profiles, manifests and releases. | `$agent-os` |
 | [agent-secrets](../skills/agent-secrets/SKILL.md) | Apply the portable SOPS plus age encrypted-vault contract when credentials, API keys, tokens, cookies, backup codes, or agent-accessible secrets are required. | `$agent-secrets` |
 | [agents-sdk](../skills/agents-sdk/SKILL.md) | Build or extend Cloudflare Agents SDK applications when Cloudflare Workers/Agents is explicitly chosen or already used by the project. Includes state, scheduling, MCP, chat, voice and durable execution on that stack. | `$agents-sdk` |
 | [book](../skills/book/SKILL.md) | Create a deeply researched, human-readable 10,000–30,000-word nonfiction book from a subject, with one editorial approval gate and final validated EPUB delivery. Use only when explicitly invoked with $book. | core |
@@ -200,6 +200,7 @@ These are source templates. Configure a host only through its authorized setup f
 | [fresh-mac-walkthrough](../docs/fresh-mac-walkthrough.md) | This is the recommended first-day setup for a nontechnical friend. Each command is local and reviewable; no command in this guide copies data from another Mac. | Source guidance |
 | [host-contracts](../docs/host-contracts.md) | A source repository can contain more capabilities and profiles than one owner has selected. An exact host contract declares that intended subset, reviewed entrypoint/version variants, instruction body/suffix and… | Source guidance |
 | [inventory](../docs/inventory.md) | The manifest is the source of truth for the portable inventory: | Source guidance |
+| [maintenance](../docs/maintenance.md) | At the start of an eligible working session run node scripts/maintenance.mjs in the active release. Check affected areas immediately after changes even if recently checked. Use the actual host registry, launcher and… | Source guidance |
 | [migration](../docs/migration.md) | Migrate only the repository checkout. On the new Mac, run the safe preview, apply the core, then add optional packs/tools deliberately. | Source guidance |
 | [migration-status](../docs/migration-status.md) | Snapshot: 2026-09-13. The owner machine retains a legacy command cutover; normal Agent OS setup is the managed deployment path. This is an evidence inventory, not an installation plan. | Source guidance |
 | [navigation](../docs/navigation.md) | Find the owning file, choose the applicable instructions and verify the result. Start with the capability map or run the guide from a checkout. | Source guidance |

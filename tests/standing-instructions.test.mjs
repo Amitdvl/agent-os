@@ -141,7 +141,11 @@ const SCENARIOS = [
   ["portable synchronization does not export private state or redeploy it", "twin-sync", [
     /never copy credentials, secret values, sessions, private archives, recordings, identities, account data, or machine-specific absolute paths/,
     /one-way synchronization/,
-    /does not authorize deployment onto the owner machine/,
+    /private state stays on its original host/,
+    /every configured agent os environment/,
+    /without asking for routine human review/,
+    /retry on reconnect/,
+    /daily drift check, weekly registered tool upkeep and fortnightly skill audit/,
   ]],
   ["registered tool routing retains authoritative contracts and automatic recording", "all", [
     /`skill\.md` and (?:sibling )?`routing\.md`/,

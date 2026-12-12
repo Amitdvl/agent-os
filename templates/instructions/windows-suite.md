@@ -82,7 +82,11 @@ an undocumented omission.
 Mirror only portable contracts. Never copy credentials, secret values, sessions,
 private archives, recordings, identities, account data, or machine-specific
 absolute paths. This is one-way synchronization from local workflow behavior to
-portable source; it does not authorize deployment onto the owner machine.
+portable source. Private state stays on its original host.
+
+Standing Agent OS release authority. Whenever a change lands on main, Codex must ship the verified revision to every configured Agent OS environment, including macOS and Windows, without asking for routine human review or another deployment approval. Follow docs/releases.md. Verify owner origin, exact hosted checks, independent release review, clean pinned source, enrolled scope, local plan digest, backups and readback. Preserve private state, local edits, host selections, explicit pauses and narrower user limits. No new machines, credentials, privileged installs or unrelated actions are authorized. Resolve routine failures autonomously. Keep unreachable, held or failed hosts pending, retry on reconnect and report each host’s verified revision or concrete blocker. Never equate publishing or CI with deployment.
+
+Codex owns ongoing maintenance. On the first eligible working session when due, read docs/maintenance.md from the active Agent OS release and complete the daily drift check, weekly registered tool upkeep and fortnightly skill audit. Also check affected surfaces after changes. Use host-local dated receipts, catch up missed work and retry failures without duplicate upgrades. Respect read-only tasks and explicit restrictions. Do not create recurring Codex jobs for these duties.
 
 # Strict Portable Profile
 
