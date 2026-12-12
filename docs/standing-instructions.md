@@ -69,5 +69,8 @@ explicit local-only, no-push and no-contact limits and adds no robot deployment
 authority. It is an instruction, not a new skill or command. The existing host
 contract declares and audits the complete suffix alongside the managed body.
 
-The robot convention also calls for brief comments on non-obvious decisions
-and a review for stale explanations. Skip comments that repeat the code.
+For robot code, tests and simulation tools, start each new or modified function,
+method and constructor with a brief explanation of its purpose and approach.
+Group named constants by purpose and include units where relevant. Use inline
+comments for decisions a teammate might otherwise have to guess. Review the
+algorithm for readability, clear names and accurate explanations before handoff.
