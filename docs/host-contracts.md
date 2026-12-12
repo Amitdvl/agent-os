@@ -142,3 +142,19 @@ for mismatches. Legacy all-source auditing remains available without a selection
 Tests challenge missing routes/helpers, modified security and model restrictions,
 unknown artifacts, path escapes, source/version drift, lost discovery links,
 unknown instruction wrappers, and preservation of private/unselected state.
+
+## Checking an enrolled host
+
+The pinned supervisor and the active launcher have different jobs. The supervisor
+can stay on the enrollment revision while the launcher advances to a newer
+approved commit. Compare the launcher's revision with the verified receipt and
+the current upstream head. Do not move the supervisor to clear a version gap.
+
+Read the most recent local poll in `~/.agent-os/promotion/last.json`. A
+`current` or `promoted` result requires no action. A pending transaction
+takes priority over updates. A `restored` or `quarantined` result means
+inspect the failed revision before considering it again. A `held` result
+can be transient while CI runs. Check the latest run for the exact head
+before treating a hold as a policy decision. For an unresolved recovery
+preserve the ledger, journal and installation and consult the
+[release runbook](releases.md). Keep these records on the affected host.
