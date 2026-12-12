@@ -137,7 +137,7 @@ Run `node scripts/promotion/poll.mjs poll` for an immediate check.
 
 The owner account is trusted to publish routine Markdown edits, including instructions.
 Require a descendant on main, the pinned repository and workflow, an owner-triggered
-push and both exact passing jobs. Use verified-main enrollment for owner environments. The pinned supervisor verifies publisher, repository, ancestry, unchanged CI workflow, exact checks and the existing target set before applying. For a held revision the responsible agent resolves the cause, verifies the exact scope and follows the digest-bound release path. Never bypass a trust failure.
+push and both exact passing jobs. Use verified-main enrollment for owner environments. The pinned supervisor verifies publisher, repository, ancestry, unchanged CI workflow, exact checks and the existing target set before applying. The supervisor stays pinned for trust and rollback. In verified-main mode, after successful proof, preview and apply use the clean candidate renderer so the selected host fingerprint matches the activated executable. Existing target IDs and paths stay pinned. New targets, permission changes, links outside scope and workflow changes cannot silently expand that set. For a held revision the responsible agent resolves the cause, verifies the exact scope and follows the digest-bound release path. Never bypass a trust failure.
 
 In legacy enrollment only existing approved Markdown files can change.
 Changes to runtime code, the updater, tests, workflows, ownership, permissions or

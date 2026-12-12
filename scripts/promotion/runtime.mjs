@@ -65,11 +65,35 @@ export function stage(repo,revision) {
   pinned(dir,revision);
   return {checkout:dir,revision};
 }
+
+// The controller and recovery stay on the enrolled supervisor. Native releases
+// use the proven candidate's renderer so code changes and host-contract hashes
+// describe the executable that the launcher will actually activate.
+export function releaseRenderer(mode, supervisor=root, execute=node) {
+  if (mode !== undefined && mode !== 'verified-main') throw Error('unknown promotion mode');
+  const authorized=new Map();
+  return {
+    acceptProof(candidate,evidence) {
+      authorized.set(candidate.checkout,{revision:candidate.revision,url:evidence.url});
+    },
+    release(candidate,url,...extra) {
+      const {checkout,revision}=candidate;
+      if (mode==='verified-main') {
+        const evidence=authorized.get(checkout);
+        if (!evidence || evidence.revision!==revision || evidence.url!==url) throw Error('candidate proof required');
+        pinned(checkout,revision);
+      }
+      const renderer=mode==='verified-main'?checkout:supervisor;
+      return execute(renderer,'bootstrap/cli.mjs',['release','--source-root',checkout,'--revision',revision,
+        '--verification-url',url,'--supervised',...releaseArgs,...extra,'--json']);
+    }
+  };
+}
+
 export function runtime(cfg) {
   pinned(root,cfg.supervisor);
   const cli=(...args)=>node(root,'bootstrap/cli.mjs',[...args,'--json']);
-  const args=({checkout,revision},url)=>['release','--source-root',checkout,'--revision',revision,
-    '--verification-url',url,'--supervised',...releaseArgs];
+  const renderer=releaseRenderer(cfg.policy.mode);
   return {
     liveRoot,current:active, stopped:()=>existsSync(join(base,'STOP')),
     head:()=>git(root,'ls-remote','--exit-code','origin','refs/heads/main').split('\t')[0],
@@ -79,11 +103,12 @@ export function runtime(cfg) {
       const {repo,policy} = cfg;
       const evidence=await proof({...candidate,repo,previous,policy});
       pinned(candidate.checkout,candidate.revision);
+      renderer.acceptProof(candidate,evidence);
       return evidence;
     },
-    preview:(c,url)=>cli(...args(c,url)),
+    preview:(c,url)=>renderer.release(c,url),
     apply(c,job,url) {
-      const result=cli(...args(c,url),'--transaction-id',job.id,'--plan-digest',job.digest,'--apply');
+      const result=renderer.release(c,url,'--transaction-id',job.id,'--plan-digest',job.digest,'--apply');
       if (!result.verified || result.receipt!=='releases/'+job.id+'.json') throw Error('unverified application');
     },
     recover(job) {

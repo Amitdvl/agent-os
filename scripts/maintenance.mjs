@@ -1,10 +1,9 @@
 // Session-driven due dates. A failed attempt never advances a successful check.
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 
 const periods = { drift: 1, tools: 7, skills: 14 };
 
