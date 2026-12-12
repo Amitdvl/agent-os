@@ -54,12 +54,21 @@ export function validateDiscovery(data, rows) {
 
 export function attachDiscovery(rows, data) {
   validateDiscovery(data, rows);
-  const aliases = Object.entries(data.aliases).flatMap(([term, forms]) => forms.map(form => [words(form), term]))
-    .sort((a, b) => b[0].length - a[0].length || b[0].join(" ").length - a[0].join(" ").length);
+  // Index by the first word so adding vocabulary does not multiply the cost
+  // of parsing every unrelated word in every indexed document.
+  const aliases = new Map();
+  for (const [term, forms] of Object.entries(data.aliases)) {
+    for (const form of forms) {
+      const parts = words(form);
+      if (!aliases.has(parts[0])) aliases.set(parts[0], []);
+      aliases.get(parts[0]).push([parts, term]);
+    }
+  }
+  for (const bucket of aliases.values()) bucket.sort(([a], [b]) => b.length - a.length);
   function tokenize(value) {
     const input = words(value), result = [];
     for (let i = 0; i < input.length;) {
-      const match = aliases.find(([form]) => form.every((word, index) => input[i + index] === word));
+      const match = aliases.get(input[i])?.find(([form]) => form.every((word, index) => input[i + index] === word));
       if (match) { result.push(match[1]); i += match[0].length; }
       else result.push(input[i++]);
     }
@@ -82,12 +91,16 @@ export function attachDiscovery(rows, data) {
 /** Rank whole tokens, then declared intent, before incidental source mentions. */
 export function searchIndex(rows, query) {
   const needle = normalized(query);
-  if (!needle) return [...rows];
+  if (!needle) return String(query ?? "").trim() ? [] : [...rows];
   const ranked = [];
+  const queries = new Map();
   for (const row of rows) {
     const metadata = row[META];
     const { tokenize = words, stopWords = new Set(), entry = {} } = metadata || {};
-    const tokens = [...new Set(tokenize(query).filter(token => !stopWords.has(token)))];
+    if (!queries.has(tokenize)) {
+      queries.set(tokenize, [...new Set(tokenize(query).filter(token => !stopWords.has(token)))]);
+    }
+    const tokens = queries.get(tokenize);
     const id = normalized(row.id), invocation = normalized(row.invocation);
     const exact = id === needle || (invocation && invocation === needle);
     if (!tokens.length && !exact) continue;

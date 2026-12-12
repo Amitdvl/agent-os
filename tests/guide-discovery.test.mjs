@@ -80,3 +80,21 @@ test("discovery rejects missing, stale or ambiguous routing metadata", () => {
   }
   assert.throws(() => validateDiscovery({ ...valid, kindTerms: { typo: ["tools"] } }, rows), /discovery kind/i);
 });
+
+test("unfiltered requests distinguish maintenance, delivery, scheduling and live tools", async () => {
+  for (const [query, kind, id] of [
+    ["What jobs keep AgentOS up to date?", "guide", "navigation"],
+    ["How do I check for drift?", "automation", "agent-os-drift-guard"],
+    ["Who is allowed to promote this version?", "guide", "releases"],
+    ["Can this run on a timer?", "topic", "automation"],
+    ["Can we divide this among several agents?", "topic", "coordination"],
+    ["Create a private repository", "topic", "implementation"],
+    ["How do I check that my changes made it to GitHub?", "topic", "implementation"],
+    ["I need to see what was said on WhatsApp last month", "tool", "wacrawl"],
+    ["Send a message via WhatsApp", "tool", "wacli"],
+    ["What did I miss in Discord yesterday?", "tool", "discrawl"],
+    ["Look up my reminders for this morning", "tool", "remindctl"],
+    ["Does Chrome support this feature?", "topic", "research"],
+  ]) assert.deepEqual(await first(query), [[kind, id]], query);
+  assert.deepEqual(await first("???"), []);
+});

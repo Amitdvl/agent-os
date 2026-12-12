@@ -91,7 +91,7 @@ export async function guide(root, bundle, args) {
       lines.push(`  Edit    ${row.edit.join(", ")}`, `  ${row.maintenance}`, `  Check   ${row.verification.join(" · ")}`);
     }
   }
-  if (!results.length) lines.push("No matches on this page. Try fewer words or remove filters.");
+  if (!results.length) lines.push("No matches on this page. Try fewer words, remove filters or list the entire kind. Check guide --topics for duties. A miss does not establish absence or permission.");
   if (next !== null) lines.push("", `Continue with --offset ${next}`);
   return lines.join("\n");
 }
