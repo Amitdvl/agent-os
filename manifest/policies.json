@@ -9,5 +9,140 @@
     {"id": "orchestration", "path": "policies/orchestration.md"},
     {"id": "twin-sync", "path": "policies/twin-sync.md"},
     {"id": "strict-portable", "path": "policies/strict-portable.md"}
+  ],
+  "topics": [
+    {
+      "id": "implementation",
+      "when": "Before coding, planning a new repository, assigning tests, reporting checks or delivering a change. Require independent review for consequential security, persisted-data or release changes. Apply trunk-finish and respect scope limits.",
+      "selectors": {
+        "core": [
+          "## Implementation test ownership",
+          "Before substantive implementation, choose test ownership;",
+          "- **Start with one agent.** Keep",
+          "- **Require independent review** for consequential",
+          "- **Stabilize, then assign.** Shared production",
+          "An assigned testing worker executes the",
+          "- For implementation, verify in proportion",
+          "- When reporting verification, record what",
+          "- During project implementation, assess whether",
+          "- When implementation is requested, deliver",
+          "- When giving the user an",
+          "- For every new implementation project,",
+          "- During coding, make frequent small,",
+          "- For completed repository implementation work,"
+        ]
+      }
+    },
+    {
+      "id": "maintenance",
+      "when": "Before changing reusable workflows, skills, commands, policies or local tools. Include the HUD, twin audit and publication requirements.",
+      "selectors": {
+        "core": [
+          "- **Mandatory command-registry step:** Whenever instructed",
+          "- At the end of a",
+          "- Before adding, installing, or standardizing"
+        ],
+        "twin-sync": [
+          "*"
+        ]
+      }
+    },
+    {
+      "id": "coordination",
+      "when": "Before delegation, model selection, parallel work, deadlines or long runs. Check the eight-chat ceiling before opening chats. Use orchestration for independent tracks or consequential review.",
+      "selectors": {
+        "orchestration": [
+          "- Apply the core **Implementation test",
+          "- Start with one agent for",
+          "- Increase throughput when independent work",
+          "- Never create or launch more",
+          "- For a broad outcome the",
+          "- Give production workers high-level domain",
+          "- When delegated work requires another",
+          "- For an explicit short deadline,",
+          "- At each integration handoff and",
+          "- When the user explicitly asks",
+          "- If Codex App page creation",
+          "- A local collaboration runtime's agent-slot",
+          "- Continuously identify the highest-leverage current",
+          "- When delegation is justified, establish",
+          "- Keep the host anchored to",
+          "- For long-running work, keep the",
+          "- Do not create user-visible tasks",
+          "- Select each assignment's model and"
+        ]
+      }
+    },
+    {
+      "id": "projects",
+      "when": "When starting, resuming or expanding substantial Codex work, organize and verify project membership.",
+      "selectors": {
+        "orchestration": [
+          "- Substantial Codex projects, including multi-session",
+          "- Codex owns project organization: automatically",
+          "- Use only supported installed capabilities"
+        ]
+      }
+    },
+    {
+      "id": "supervision",
+      "when": "Before proposing or operating goal-supervisor. Require separate human approval for shared installs, machine changes and major scope expansion.",
+      "selectors": {
+        "orchestration": [
+          "- An approved `goal-supervisor` run keeps",
+          "- Supervisor authority boundary: ask the"
+        ]
+      }
+    },
+    {
+      "id": "automation",
+      "when": "When scheduling work or a later wake-up would help, including thread heartbeats and their cleanup.",
+      "selectors": {
+        "strict-portable": [
+          "- For local-machine or Codex workflow",
+          "- Proactively create or reuse a"
+        ]
+      }
+    },
+    {
+      "id": "resources",
+      "when": "Before app builds, artifact cleanup or memory recovery. Preserve unrelated work and ask before closing user apps or changing system settings.",
+      "selectors": {
+        "core": [
+          "- When memory blocks work, reclaim",
+          "- For macOS build and test",
+          "- Before completing a build or",
+          "- When obsolete build artifacts remain,"
+        ]
+      }
+    },
+    {
+      "id": "evidence",
+      "when": "Before evaluating or promoting a global efficiency default. Continuous collection requires explicit opt-in.",
+      "selectors": {
+        "core": [
+          "- Before promoting a global default"
+        ]
+      }
+    },
+    {
+      "id": "ui",
+      "when": "Before declaring UI access blocked or when screenshots are unreliable.",
+      "selectors": {
+        "core": [
+          "- Before declaring UI access blocked,"
+        ]
+      }
+    },
+    {
+      "id": "research",
+      "when": "Before selecting tools, comparing products or making capability claims.",
+      "selectors": {
+        "core": [
+          "- Before recommending or committing to",
+          "- When a task depends on"
+        ]
+      }
+    }
   ]
 }
