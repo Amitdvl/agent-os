@@ -3,9 +3,9 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 
 const CHECKS = ["npm run validate", "npm test", "git diff --check"];
 const MANIFESTS = ["tools", "skills", "commands", "policies", "packs", "profiles"];
-const KIND_ORDER = ["tool", "skill", "command", "workflow", "pack", "policy", "profile", "guide", "automation", "hook"];
+const KIND_ORDER = ["tool", "skill", "command", "workflow", "pack", "policy", "topic", "profile", "guide", "automation", "hook"];
 const MAINTENANCE = {
-  tool: "Update the tool manifest, rendered contract and routing together. Preserve vault requirement names and safe defaults. Refresh the Awareness HUD command entry when its invocation changes and run the configured owner twin audit.",
+  tool: "Update the tool manifest, rendered contract and routing together. Preserve vault requirement names and safe defaults. Refresh and verify the Awareness HUD entry for any skill or command change and run the configured owner twin audit.",
   skill: "Edit the skill package and its manifest entry. Update and verify its Awareness HUD command entry, mirror portable behavior and run the configured owner twin audit.",
   command: "Edit the command source and owning manifest. Update and verify its Awareness HUD command entry, mirror portable behavior and run the configured owner twin audit.",
   policy: "Edit the policy source and manifest. Check affected profiles and selected host templates, validate rendered instructions and run the configured owner twin audit.",
@@ -117,10 +117,10 @@ export async function buildIndex(root, bundle) {
   for (const tool of catalogs.tools) {
     const routing = await sourceFile(`templates/local-tools/${tool.id}/routing.md`);
     const row = await add("tool", tool, "manifest/tools.json", {
-      binary: tool.binary,
+      binary: tool.binary, safety: tool.safety, freshness: tool.freshness,
       ...(tool.command?.invocation ? { invocation: tool.command.invocation } : {}),
       ...(routing ? { routing } : {}),
-      edit: ["bootstrap/cli.mjs", ...(routing ? [routing] : [])],
+      edit: ["bootstrap/cli.mjs", "manifest/sources.json", ...(routing ? [routing] : [])],
     });
     // Avoid making every tool match every other tool in the shared manifest.
     if (row) row.searchText = plain(`${JSON.stringify(tool)} ${routing ? await read(routing) : ""}`);
@@ -155,6 +155,15 @@ export async function buildIndex(root, bundle) {
   for (const policy of catalogs.policies) {
     if (policy.path) await add("policy", policy, policy.path, { edit: ["manifest/policies.json"] });
   }
+  const topics = bundle?.policies?.topics ?? JSON.parse(await read("manifest/policies.json")).topics;
+  for (const topic of topics) {
+    const edit = Object.keys(topic.selectors).map(id => catalogs.policies.find(row => row.id === id).path);
+    const row = await add("topic", { id: topic.id, description: topic.when }, "manifest/policies.json", {
+      invocation: `agent-os guide --topic ${topic.id}`, edit, maintenance: "Edit rules in their policy files. Adjust the topic selectors only when routing changes. Verify both views and run the configured owner twin audit.",
+      verification: [...CHECKS, "node scripts/guide-trials.mjs"],
+    });
+    if (row) row.searchText = plain(topic.when);
+  }
   for (const pack of catalogs.packs) {
     for (const kind of ["pack", "workflow"]) {
       const row = await add(kind, pack, "manifest/packs.json", {
@@ -176,10 +185,10 @@ export async function buildIndex(root, bundle) {
       const file = await sourceFile(path);
       if (file) instructions.push(file);
     }
-    const text = await Promise.all(instructions.map(read));
-    const row = await add("workflow", { id, description: text.map(descriptionFrom).filter(Boolean).join(" ") || `Repository ${id} workflow.` }, ".agent-context.json", {
+    const text = await Promise.all(instructions.filter(file => file !== "docs/capabilities.md").map(read));
+    const row = await add("workflow", { id, description: route.rules?.[0] || text.map(descriptionFrom).filter(Boolean).join(" ") || `Repository ${id} workflow.` }, ".agent-context.json", {
       targetKind: "route", invocation: `agent-os context project --route ${id}`,
-      instructions, commands: route.commands || [], rules: route.rules || [], edit: instructions,
+      instructions, commands: route.commands || [], rules: route.rules || [], edit: instructions.filter(file => file !== "docs/capabilities.md"),
       verification: route.commands?.length ? route.commands : [...CHECKS],
     });
     if (row) row.searchText = plain(`${id} ${JSON.stringify(route)} ${text.join(" ")}`);
@@ -230,7 +239,10 @@ export function searchIndex(rows, query) {
     if (id.startsWith(needle)) score += 1000;
     if (description.includes(needle)) score += 600;
     if (primary.includes(needle)) score += 300;
-    if (body.includes(needle)) score += 100;
+    // A worked example in a manual must not outrank a capability whose
+    // description contains the entire query in a different word order.
+    if (tokens.every(token => primary.includes(token))) score += 250;
+    if (body.includes(needle)) score += 20;
     score += tokens.filter((token) => primary.includes(token)).length * 30;
     if (/^[\s`]*[$/]/.test(String(query)) && row.kind === "command" && invocation === needle) score += 1500;
     ranked.push({ row, score });

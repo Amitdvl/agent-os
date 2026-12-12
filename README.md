@@ -3,6 +3,19 @@
 Agent OS is my opinionated portable workflow for Codex and Claude Code. It supports the full workflow on macOS and a named Windows Suite containing every documented Windows-compatible capability. It packages policy, commands, skills, capability manifests, and a guarded installer without packaging credentials, sessions, archives, identity, or machine-specific state.
 
 
+## Find a rule, tool or workflow
+
+[Browse the capability map](docs/capabilities.md) · [Change a behavior](docs/navigation.md) · [Verify and release](docs/releases.md)
+
+```sh
+node bootstrap/cli.mjs guide WhatsApp archive
+node bootstrap/cli.mjs guide --kind tool wacrawl --limit 1
+node bootstrap/cli.mjs guide --topics
+```
+
+The guide shows portable sources and checks. Use `agent-os status --catalog --json` for installed state.
+[Guided Portable](docs/navigation.md#choose-the-instruction-view) offers a short opening brief and local task instructions. Existing profiles keep their full instructions.
+
 ## The easy path: ask Codex
 
 You do not need to understand local tools, registries, vaults, or shell commands.
@@ -62,6 +75,8 @@ profile local responses, compare thread strategies and evaluate matched outcomes
 Discover the commands with `node bootstrap/cli.mjs context project --route efficiency`.
 
 ## Maintainers: keep the twin current
+
+Refresh the generated capability map with `npm run guide:build` after changing catalog sources.
 
 Agent OS is the privacy-preserving twin of its owner's reusable local workflow.
 When changing a portable local tool, slash command, policy, routing rule, or

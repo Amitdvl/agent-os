@@ -34,6 +34,7 @@ export async function context(args) {
   }
   if (!cmd || ['help','--help','-h'].includes(cmd)) {
     console.log([
+      'agent-os guide [WORDS...] | --topics | --topic ID | --read POLICY (portable capabilities and instructions)',
       'agent-os context project [--root DIR] [--route NAME]',
       'agent-os context file|lines --path FILE [--offset BYTE | --from LINE] [--limit N] [--at SNAPSHOT] (file: 4–8192 bytes; lines: 1–200)',
       'agent-os context json --path FILE [--pointer /array --key /id --id JSON] [--field /name ...]',

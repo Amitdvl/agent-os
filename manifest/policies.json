@@ -1,14 +1,14 @@
 {
   "version": 1,
   "policies": [
-    {"id": "core", "path": "policies/core.md"},
-    {"id": "external-actions", "path": "policies/external-actions.md"},
-    {"id": "secrets", "path": "policies/secrets.md"},
-    {"id": "freshness", "path": "policies/freshness.md"},
-    {"id": "focus", "path": "policies/focus.md"},
-    {"id": "orchestration", "path": "policies/orchestration.md"},
-    {"id": "twin-sync", "path": "policies/twin-sync.md"},
-    {"id": "strict-portable", "path": "policies/strict-portable.md"}
+    {"id": "core", "path": "policies/core.md", "description": "Task ownership, verification, workspace navigation, delivery, tool selection and completion."},
+    {"id": "external-actions", "path": "policies/external-actions.md", "description": "Authority, exact targets, confirmation, recoverable actions and readback."},
+    {"id": "secrets", "path": "policies/secrets.md", "description": "Vault requirements, authentication, inventory, safe injection and privacy."},
+    {"id": "freshness", "path": "policies/freshness.md", "description": "Sync and verify communication archives before answering or reporting writes."},
+    {"id": "focus", "path": "policies/focus.md", "description": "Protected sites, allowed access and required responses to bypass requests."},
+    {"id": "orchestration", "path": "policies/orchestration.md", "description": "Projects, parallel work, model selection, deadlines, handoffs and supervisor consent."},
+    {"id": "twin-sync", "path": "policies/twin-sync.md", "description": "Mirror portable changes, audit live sources and publish verified changes to the default branch."},
+    {"id": "strict-portable", "path": "policies/strict-portable.md", "description": "Local autonomy, automation, heartbeats and identity boundaries."}
   ],
   "topics": [
     {

@@ -50,11 +50,32 @@ export async function guide(root, bundle, args) {
     throw new Error(`Unknown guide kind. Choose ${kinds.join(", ")}.`);
   }
   const selected = values.kind ? rows.filter(row => row.kind === values.kind) : rows;
-  const matches = query ? searchIndex(selected, query) : selected;
+  // A skill can be a workflow and expose a command. Show the highest ranked
+  // representation once in task searches, keeping full enumeration available.
+  const seen = new Set();
+  const matches = query ? searchIndex(selected, query).filter(row => {
+    if (values.kind) return true;
+    const key = (row.targetKind || row.kind) + ":" + row.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }) : selected;
   const results = matches.slice(offset, offset + limit);
   const total = matches.length;
   const next = offset + results.length < total ? offset + results.length : null;
   if (values.json) return JSON.stringify({ total, offset, next, kinds, results });
+  if (!args.length) {
+    return [
+      "Agent OS · portable source",
+      ...kinds.map(kind => `  ${kind.padEnd(12)} ${rows.filter(row => row.kind === kind).length}`),
+      "",
+      "Find a task       agent-os guide WhatsApp archive",
+      "Inspect an owner  agent-os guide --kind tool wacrawl --limit 1",
+      "Read policy       agent-os guide --read freshness",
+      "Choose a topic    agent-os guide --topics",
+      "Check this host   agent-os status --catalog --json",
+    ].join("\n");
+  }
   const lines = [`Portable source · ${results.length} of ${total} results · check installed state with agent-os status --catalog --json`];
   if (!query && !values.kind) lines.push(`Kinds: ${kinds.join(", ")}. Try guide --topics or guide --help.`);
   for (const row of results) {
@@ -62,6 +83,8 @@ export async function guide(root, bundle, args) {
     if (row.routing) lines.push(`  Route   ${row.routing}`);
     if (row.kind === "policy") lines.push(`  Read    agent-os guide --read ${row.id}`);
     if (row.id === query.replace(/^[$/]/, "") || total === 1 || limit === 1) {
+      if (row.safety) lines.push(`  Safety  ${row.safety}`);
+      if (row.freshness) lines.push(`  Sync    ${row.freshness}`);
       lines.push(`  Edit    ${row.edit.join(", ")}`, `  ${row.maintenance}`, `  Check   ${row.verification.join(" · ")}`);
     }
   }
