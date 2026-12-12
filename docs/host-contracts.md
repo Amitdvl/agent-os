@@ -29,6 +29,22 @@ For an authorized Sol batch with an agreed return to Astra, use the message and 
 The coordinator verifies each switch. The lead accepts the whole source batch
 before its return to Astra. Keep identifiers and live routing records outside Git.
 
+The human may instead authorize individual returns. In that case the lead
+accepts each chat's coherent source batch and identifies its next task before
+the coordinator changes that chat. Completion elsewhere is not a barrier.
+Retain the current model when further source work is imminent, a live run or
+critical investigation would be disrupted, or switching is unlikely to repay
+the context and rework cost. Waiting alone does not justify a switch.
+
+Use a stable task boundary and preserve source and acceptance criteria.
+Record the reason, next task and verified model/effort in the local routing
+record. Stay with that model through the coherent next batch, reassessing on
+completion or a demonstrated limitation. Repeated failed transfers for the
+same work family favor retaining its effective model. Do not introduce fixed
+cooldowns, extra trial runs, claimed quota savings or automatic cycling.
+These individual-return rules require explicit human authorization and do
+not alter an existing whole-batch assignment by themselves.
+
 New delegation evaluation cases use Astra Medium. The optional `--low`
 comparison runs the same brief at Low. The old `--terra` spelling remains an
 alias for the optional pair. Version 1 receipts retain their original settings
