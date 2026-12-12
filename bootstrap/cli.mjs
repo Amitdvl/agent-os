@@ -209,7 +209,7 @@ async function validateBundle(bundle) {
 
 function parseArgs(argv) {
   const result = { _: [] };
-  const valueFlags = new Set(["--profile", "--packs", "--hosts", "--home", "--state-dir", "--codex-home", "--claude-home", "--config", "--tools", "--vault-dir", "--age-recipient", "--legacy-root", "--kind", "--root", "--helper", "--host-contract", "--revision", "--plan-digest"]);
+  const valueFlags = new Set(["--profile", "--packs", "--hosts", "--home", "--state-dir", "--codex-home", "--claude-home", "--config", "--tools", "--vault-dir", "--age-recipient", "--legacy-root", "--kind", "--root", "--helper", "--host-contract", "--revision", "--plan-digest", "--handoff-unselected", "--verification-url"]);
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (!value.startsWith("--")) {
@@ -658,7 +658,7 @@ async function buildPlan(context, preserveUnselected = true) {
 
   const classified = [];
   for (const operation of operations) classified.push(await classifyOperation(operation, context.previousState, Boolean(context.options["adopt-existing"])));
-  if (context.hostContract && preserveUnselected) {
+  if ((context.hostContract || context.options._[0] === "release") && preserveUnselected) {
     const selectedPaths = new Set(operations.map((operation) => operation.path));
     for (const previous of context.previousState?.managed ?? []) {
       if (selectedPaths.has(previous.path)) continue;
@@ -694,7 +694,7 @@ function planSummary(context, plan) {
     apply: Boolean(context.options.apply),
     operations: plan.map((item) => ({ id: item.id, path: displayPath(context, item.path), status: item.status, reason: item.reason ?? null })),
     conflicts: plan.filter((item) => item.status === "conflict").length,
-    ...(context.hostContract ? { retainedDrift: plan.filter((item) => item.status === "retained-drift").map((item) => ({ id: item.id, path: displayPath(context, item.path), reason: item.reason })) } : {}),
+    ...((context.hostContract || context.options._[0] === "release") ? { retainedDrift: plan.filter((item) => item.status === "retained-drift").map((item) => ({ id: item.id, path: displayPath(context, item.path), reason: item.reason })) } : {}),
     externalTools: selectedTools(context).map((tool) => ({ id: tool.id, binary: tool.binary, auth: tool.auth })),
     platformExcludedTools: platformExcludedTools(context).map((tool) => ({ id: tool.id, platforms: tool.platforms })),
   };
@@ -732,6 +732,7 @@ async function applyPlan(context, plan, timestamp = new Date().toISOString().rep
   }
 
   for (const operation of plan) {
+    if (operation.status === "handoff") continue;
     if (operation.retained) {
       managed.push(managedRecord(context.previousState, operation.path));
       continue;
@@ -799,8 +800,21 @@ function releaseSource(revision) {
 async function release(context) {
   const { options } = context;
   const revision = options.revision;
+  const verificationUrl = options["verification-url"] ?? null;
+  if (verificationUrl !== null && (typeof verificationUrl !== "string"
+    || !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[0-9]+$/.test(verificationUrl))) {
+    throw new Error("--verification-url must be an exact GitHub Actions run URL");
+  }
   releaseSource(revision);
   const plan = await buildPlan(context);
+  const handoffs = splitList(options["handoff-unselected"]) ?? [];
+  if (new Set(handoffs).size !== handoffs.length) throw new Error("duplicate unselected handoff IDs");
+  for (const id of handoffs) {
+    const matches = plan.filter(item => item.id === id && item.retained);
+    if (matches.length !== 1) throw new Error(`handoff must name one unselected ledger record: ${id}`);
+    matches[0].status = "handoff";
+    matches[0].reason = "leave the file untouched and move its prior ownership record to release history";
+  }
   for (const operation of plan) {
     const previous = managedRecord(context.previousState, operation.path);
     if (options["accept-instruction-drift"] && previous?.kind === "managed-block"
@@ -838,9 +852,9 @@ async function release(context) {
     after: item.next == null ? null : hash(item.next),
   }));
   const planDigest = hash(JSON.stringify({
-    revision, targets, selection: hostContractState(context), ledger: context.previousState, config: context.config,
+    revision, verificationUrl, targets, selection: hostContractState(context), ledger: context.previousState, config: context.config,
   }));
-  const summary = { ...planSummary(context, plan), revision, planDigest };
+  const summary = { ...planSummary(context, plan), revision, planDigest, verificationUrl };
   if (!options.apply) {
     console.log(JSON.stringify(summary, null, options.json ? 0 : 2));
     return;
@@ -851,8 +865,9 @@ async function release(context) {
   const id = `${new Date().toISOString().replaceAll(":", "-")}-${randomUUID()}`;
   const receiptPath = join(context.stateDir, "releases", `${id}.json`);
   const receipt = {
-    schema: 1, revision, planDigest, previousRelease: context.previousState?.release ?? null,
+    schema: 1, revision, planDigest, verificationUrl, previousRelease: context.previousState?.release ?? null,
     status: "started", backupId: id, startedAt: new Date().toISOString(), targets,
+    handedOff: plan.filter(item => item.status === "handoff").map(item => managedRecord(context.previousState, item.path)),
   };
   // Keep the input ledger and config with the file backups for recovery.
   for (const [name, value] of [["state", context.previousState], ["config", await readText(join(context.stateDir, "config.json"), null)]]) {

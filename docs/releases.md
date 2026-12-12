@@ -24,7 +24,9 @@ and installation evidence on the host.
    `node bootstrap/cli.mjs release --revision <full-sha> --json`.
    On a Windows owner-contract installation, pass
    `--host-contract manifest/host-contracts/windows-suite.json` to both preview
-   and apply so the selected scope is explicit and reviewed.
+   and apply so the selected scope is explicit and reviewed. Pass
+   `--verification-url <hosted-run-url>` to bind the reviewed CI link to the
+   plan and to the eventual host receipt.
 
 ## Resolve drift
 
@@ -38,7 +40,12 @@ replacement, add `--accept-instruction-drift` to both preview and apply. This is
 limited to explicitly owned, well-formed managed blocks. On the legacy Mac,
 `--consolidate-context-overlay` also removes the marked context block once its
 shared rules are in the candidate. Both choices are bound to the plan digest.
-Preserve and inspect the rest of the instruction file.
+Preserve and inspect the rest of the instruction file. A release also refuses
+drift in retained entries. If a target is outside the selected contract and
+should be managed by its owner, use `--handoff-unselected <id1,id2>`. This only
+accepts exact unselected ledger IDs, preserves the files, and records the
+previous ownership in release history. Do not use a handoff to waive drift
+on targets still selected by the contract.
 
 ## Promote and verify
 
