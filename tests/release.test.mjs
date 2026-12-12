@@ -234,3 +234,36 @@ test("release moves an owned checkout link and refuses an intervening redirect",
   assert.equal(await realpath(discovery), join(candidate, "skills", "open-brief"));
   assert.deepEqual(jsonSuccess(cli(candidate, home, "status")).drift, []);
 });
+
+test("release can explicitly hand off drifted unselected ownership without changing its files", async (context) => {
+  const home = await disposableHome(context, "handoff-");
+  jsonSuccess(cli(candidate, home, "setup", "--safe", "--hosts", "codex,claude-code", "--apply"));
+  const claudePath = join(home, ".claude", "CLAUDE.md");
+  const claudeDrift = (await readFile(claudePath, "utf8")).replace("<!-- agent-os:end -->", "Claude-only policy.\n<!-- agent-os:end -->");
+  await writeFile(claudePath, claudeDrift);
+  const stateBefore = await readFile(ledger(home), "utf8");
+  const claudeRecord = JSON.parse(stateBefore).managed.find(({ id }) => id === "claude-code:instructions");
+  assert.ok(claudeRecord);
+  const scope = ["--hosts", "codex"];
+
+  const blocked = preview(home, ...scope);
+  assert.deepEqual(blocked.retainedDrift.map(({ id }) => id), [claudeRecord.id]);
+  rejected(release(home, ...scope, "--apply", "--plan-digest", blocked.planDigest), /conflict|drift/i);
+  rejected(release(home, ...scope, "--handoff-unselected", "codex:instructions"), /unselected ledger record/i);
+  assert.equal(await readFile(ledger(home), "utf8"), stateBefore);
+  assert.equal(await readFile(claudePath, "utf8"), claudeDrift);
+  assert.deepEqual(await receipts(home), []);
+
+  const flags = [...scope, "--handoff-unselected", claudeRecord.id];
+  const approved = preview(home, ...flags);
+  assert.equal(approved.conflicts, 0);
+  assert.deepEqual(approved.retainedDrift, []);
+  const applied = jsonSuccess(release(home, ...flags, "--apply", "--plan-digest", approved.planDigest));
+  assert.equal(applied.verified, true);
+  assert.equal(await readFile(claudePath, "utf8"), claudeDrift);
+  const installed = JSON.parse(await readFile(ledger(home), "utf8"));
+  assert.equal(installed.managed.some(({ id }) => id === claudeRecord.id), false);
+  const receipt = JSON.parse(await readFile(join(home, ".agent-os", applied.receipt), "utf8"));
+  assert.equal(receipt.status, "verified");
+  assert.deepEqual(receipt.handedOff, [claudeRecord]);
+});
