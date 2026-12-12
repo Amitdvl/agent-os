@@ -80,6 +80,7 @@ export async function guide(root, bundle, args) {
   if (!query && !values.kind) lines.push(`Kinds: ${kinds.join(", ")}. Try guide --topics or guide --help.`);
   for (const row of results) {
     lines.push("", `${row.kind}  ${row.id}${row.invocation ? "  " + row.invocation : ""} — ${row.description}`, `  Source  ${row.source}`);
+    if (row.contract) lines.push(`  Skill   ${row.contract}`);
     if (row.routing) lines.push(`  Route   ${row.routing}`);
     if (row.kind === "policy") lines.push(`  Read    agent-os guide --read ${row.id}`);
     if (row.id === query.replace(/^[$/]/, "") || total === 1 || limit === 1) {

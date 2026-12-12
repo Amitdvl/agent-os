@@ -424,3 +424,28 @@ test("release can explicitly hand off drifted unselected ownership without chang
   assert.equal(receipt.status, "verified");
   assert.deepEqual(receipt.handedOff, [claudeRecord]);
 });
+
+test("guided release switches and restores a full profile without losing private instructions", async (context) => {
+  const home = await disposableHome(context, "guided-");
+  const path = await setup(home);
+  const original = await readFile(path, "utf8");
+  const previous = JSON.parse(await readFile(ledger(home), "utf8")).profile;
+  const topic = join(dirname(path), "agent-os-topics", "maintenance.md");
+  for (const profile of ["guided-portable", previous]) {
+    const flags = ["--profile", profile, "--hosts", "codex"];
+    const plan = preview(home, ...flags);
+    assert.equal(plan.conflicts, 0);
+    const promoted = jsonSuccess(release(home, ...flags, "--apply", "--plan-digest", plan.planDigest));
+    assert.equal(promoted.verified, true);
+    const status = jsonSuccess(cli(candidate, home, "status"));
+    assert.equal(status.profile, profile);
+    assert.deepEqual(status.drift, []);
+    if (profile === "guided-portable") {
+      const guided = await readFile(path, "utf8");
+      assert.ok(guided.startsWith(MANUAL_PREFIX));
+      assert.ok(guided.includes("agent-os-topics/ID.md"));
+      assert.match(await readFile(topic, "utf8"), /# Twin Synchronization/);
+    }
+  }
+  assert.equal(await readFile(path, "utf8"), original);
+});

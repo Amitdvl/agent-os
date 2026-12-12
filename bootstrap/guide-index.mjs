@@ -117,6 +117,7 @@ export async function buildIndex(root, bundle) {
   for (const tool of catalogs.tools) {
     const routing = await sourceFile(`templates/local-tools/${tool.id}/routing.md`);
     const row = await add("tool", tool, "manifest/tools.json", {
+      contract: `agent-os render-tool ${tool.id}`,
       binary: tool.binary, safety: tool.safety, freshness: tool.freshness,
       ...(tool.command?.invocation ? { invocation: tool.command.invocation } : {}),
       ...(routing ? { routing } : {}),
@@ -126,7 +127,7 @@ export async function buildIndex(root, bundle) {
     if (row) row.searchText = plain(`${JSON.stringify(tool)} ${routing ? await read(routing) : ""}`);
     if (tool.command) {
       const command = await add("command", { ...tool, purpose: tool.command.purpose }, "manifest/tools.json", {
-        invocation: tool.command.invocation, targetKind: "tool", packs: tool.packs || packsFor("tool", tool.id),
+        invocation: tool.command.invocation, targetKind: "tool", contract: row.contract, safety: tool.safety, freshness: tool.freshness, packs: tool.packs || packsFor("tool", tool.id),
         ...(routing ? { routing } : {}), edit: row?.edit || [],
       });
       if (command) command.searchText = row.searchText;

@@ -7,6 +7,8 @@ node bootstrap/cli.mjs guide
 node bootstrap/cli.mjs guide WhatsApp archive
 node bootstrap/cli.mjs guide --kind tool wacrawl --limit 1
 node bootstrap/cli.mjs guide --read freshness
+node bootstrap/cli.mjs render-tool wacrawl
+node bootstrap/cli.mjs render-tool wacrawl --routing
 ```
 
 After releasing this version, the installed launcher supports the same commands as `agent-os guide`. Use the checkout command when investigating a different revision. The guide reads portable definitions. Check the actual machine with `agent-os status --catalog --json` and the relevant tool's declared preflight. A matching name grants no authority.
@@ -23,6 +25,8 @@ After releasing this version, the installed launcher supports the same commands 
 | Grouping or defaults | [Packs](../manifest/packs.json) and [profiles](../manifest/profiles.json) | Preview both existing and new installations, including platform exclusions. |
 | Project workflow | [Project routes](../.agent-context.json) | Keep inputs, commands and verification rules together. Inspect with `agent-os context project --route guide`. |
 | Private preferences and bindings | Host-owned wrapper or private config | Preserve private state. Never copy private values into this repo. |
+
+Tool skills are generated. Use `render-tool` to inspect the portable contract before installation. At execution time, resolve the actual installed skill and its sibling routing file through the selected registry.
 
 One capability may have multiple roles. A search combines aliases for the same source. Use `--kind command` or `--kind workflow` to inspect those projections explicitly. Use `--json` for provenance, owning paths, checks and pagination. With no query, JSON lists each role separately. Follow `next` with `--offset` until it is null. Searches use terms from the source and descriptions, so inspect the routing contract before acting on a match.
 
