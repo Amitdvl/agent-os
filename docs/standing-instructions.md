@@ -68,3 +68,6 @@ affected-check reruns before requesting Lidor's final review. It preserves
 explicit local-only, no-push and no-contact limits and adds no robot deployment
 authority. It is an instruction, not a new skill or command. The existing host
 contract declares and audits the complete suffix alongside the managed body.
+
+The robot convention also calls for brief comments on non-obvious decisions
+and a review for stale explanations. Skip comments that repeat the code.

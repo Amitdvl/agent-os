@@ -312,6 +312,9 @@ test("selected Windows robot instruction gates final review on verified PR readi
   const suffix = normalize(await readFile(join(ROOT, selector.instructions.suffixPath), "utf8"));
   for (const requirement of [
     /for implementation work in `frc1577\/2025robotcode`/,
+    /add a short comment beside a decision/,
+    /skip obvious steps/,
+    /check that these comments still match the code/,
     /complete the requested robot behavior end-to-end/,
     /applicable project checks and simulation before declaring readiness/,
     /publish the pull request/,
