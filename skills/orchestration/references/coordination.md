@@ -84,13 +84,12 @@ machine-local, and pause it once its batch is restored or the human stops it.
 Send updates only for meaningful changes. Never claim immediate unattended
 execution while the application or message delivery is unavailable.
 
-Treat every task and goal as a five-hour delivery target from its latest human
-start or reset. Recheck the critical path and accepted outcomes at meaningful
-checkpoints. If the target is at risk, remove the observed bottleneck, change the
-approach or add useful independent work. For an explicit short deadline, use a
-supported clock or heartbeat with a known stop time. A deadline never relaxes
-authority, source provenance, required tests or final acceptance; report gaps
-truthfully at the target.
+When the human sets a delivery target, recheck the critical path and accepted
+outcomes at meaningful checkpoints. If the target is at risk, remove the
+observed bottleneck, change the approach or add useful independent work. For
+an explicit short deadline, use a supported clock or heartbeat with a known
+stop time. Preserve authority, source provenance, required tests and final
+acceptance, and report gaps truthfully at the target.
 
 Choose only models and worker types allowed by the host. Select supported model
 and effort explicitly or verify defaults; never claim an unaccepted setting.

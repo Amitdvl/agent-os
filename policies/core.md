@@ -5,29 +5,22 @@
 Before substantive implementation, choose test ownership; revisit it when scope
 grows. Make this decision **before writing or substantially expanding the suite**.
 
-- **Delegate by default:** if tests can have a separate writer and the change
-  spans independently testable behaviors or material state transitions, rejection
-  without side effects, recovery, isolation, replay, or persistence, read
-  `cover-project` and actually dispatch one bounded worker using that skill.
-  Independent contract assertions and fault checks are the deliverable. The
-  implementation request itself authorizes this assignment; no separate human
-  request for coverage or delegation is needed.
-- **Keep it direct:** routine label/config changes or one ordinary regression
-  test, an assigned coverage-worker role, an explicit single-agent/no-delegation
-  constraint, unavailable agents, or a concrete ownership/cost constraint. Record
-  the choice and specific reason in existing task notes or a short progress
-  update; do not create a planning document for a tiny fix.
-- **Stabilize, then assign:** shared production files or one integrated feature
-  do not prevent test-only ownership. Finish the relevant source batch first
-  when necessary, then dispatch before suite expansion. Having already started
-  tests is not an exception: assign the remaining substantive gap or independent
-  fault verification. Pass the skill path, behavior contract, source state,
-  writable tests/fixtures, constraints, and acceptance checks. Coordinate later
-  source changes and independently rerun the integrated result.
+- **Start with one agent.** Keep routine changes and ordinary regression tests
+  direct. Assign one bounded `cover-project` worker when independent contract
+  assertions, fault testing, or useful parallel progress materially improves the
+  outcome and justifies the handoff and integration. Actually dispatch one bounded
+  worker when you choose independent test ownership.
+- **Require independent review** for consequential security, persisted-data,
+  or release changes. Give the reviewer an explicit scope and acceptance criteria
+  and verify the integrated result. Respect an explicit single-agent/no-delegation
+  constraint or unavailable agents and surface any missing required review.
+- **Stabilize, then assign.** Shared production files can still support test-only
+  ownership after the relevant source batch. Having already started tests is not
+  an exception when independent evidence is still needed. Pass the source state,
+  writable tests and fixtures, behavior contract, and acceptance checks.
 
-An implementation subagent still makes this decision; an assigned testing worker
-executes its bounded role without spawning more workers. One testing worker does
-not require a larger orchestration team. Honor report-only and explicit workflows.
+An assigned testing worker executes the bounded role without spawning more workers.
+Revisit the decision when scope changes. Honor report-only and explicit workflows.
 
 ## General policy
 

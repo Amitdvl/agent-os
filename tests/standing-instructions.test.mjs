@@ -21,14 +21,14 @@ const SCENARIOS = [
     /the user explicitly directs you to stop/,
     /continue any independent authorized work/,
   ]],
-  ["eligible implementation assigns testing before suite expansion", "core", [
+  ["material independent testing is assigned before suite expansion", "core", [
     /before writing or substantially expanding the suite/,
-    /actually dispatch one bounded worker/,
+    /actually dispatch one bounded\s+worker/,
     /independent(?:ly)? (?:contract assertions|contract-derived assertions)/,
     /having already started tests is not an exception/,
   ]],
   ["routine work and explicit constraints do not force a testing team", "core", [
-    /routine label\/config changes or one ordinary regression test/,
+    /routine changes and ordinary regression tests/,
     /explicit single-agent\/no-delegation constraint/,
     /unavailable agents/,
     /assigned testing worker.*without spawning more workers/,

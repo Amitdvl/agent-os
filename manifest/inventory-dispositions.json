@@ -15,6 +15,7 @@
       {"id": "no-temptation-lockin", "reason": "Owner-specific identity and focus boundary; intentionally machine-only and never copied into the portable distribution."}
     ],
     "excludedLiveConfiguration": [
+      {"id": "air-sdk-diagnostic-installation", "reason": "A proprietary SDK Manager and project-local SDK are retained for a specifically human-approved diagnostic experiment. Installation state, license authority and any future account access remain in the encrypted machine inventory; this is not a portable tool integration or authorization for automatic future installation or use."},
       {"id": "codex-owner-permission-default", "reason": "The owner's explicitly selected permission profile, tool approval defaults and trusted project scopes are private user-level application preferences. Do not distribute Full access or automatic tool approval as Agent OS defaults or copy host-specific permission selections and project trust paths."},
       {"id": "owner-policy-bindings", "reason": "The private instruction wrapper retains owner tone, hook and repository/vault/registry paths, native helper locations, narrow user-granted UI setup authorization, and a routine Windows prompt preference. Portable policies mirror behavior and configurable contracts, never these identities, paths or owner-specific grants."},
       {"id": "codex-skill-path-enablements", "reason": "Host skill enablements use namespaced selectors for plugin entries and paths for local entries. Absolute paths and installed plugin identities stay machine-local. Agent OS mirrors the collision policy and audit contract."},
@@ -82,7 +83,7 @@
     {
       "id": "agent-os-core-skills",
       "disposition": "portable-core",
-      "skills": ["systematic-debugging", "react-best-practices", "book", "cli-for-agents", "cover-project", "fallacy-check", "goal-supervisor", "justification-audit", "orchestration", "outcome-loop", "pamphlet", "production-algorithm", "production-repo-baseline", "publication-safety", "sire", "wwwwh"]
+      "skills": ["systematic-debugging", "react-best-practices", "book", "cli-for-agents", "cover-project", "fallacy-check", "goal-supervisor", "problem-first-research", "justification-audit", "orchestration", "outcome-loop", "pamphlet", "production-algorithm", "production-repo-baseline", "publication-safety", "sire", "wwwwh"]
     },
     {
       "id": "creator-art-direction",
