@@ -262,13 +262,12 @@ For a project chat,
 resolve its actual project through `list_projects`; preserve the current
 checkout unless worktree isolation was requested. Projectless workers need
 explicit allowed paths. Subagents use the approved checkout and explicit write
-scope; spawning does not itself isolate files. Choose models per assignment when supported, using only GPT-6.1 Sol
-(`gpt-6.1-sol`) or GPT-6.1 Terra (`gpt-6.1-terra`) within configured restrictions.
+scope; spawning does not itself isolate files. Respect configured model restrictions.
+Use GPT-6.3 Astra (`gpt-6.3-astra`) at Medium by default and Low for routine bounded work. On a confirmed Astra technical limitation, immediately switch only the affected chat to GPT-6.1 Sol (`gpt-6.1-sol`) at High. If the chat cannot switch itself, immediately ask its lead or another authorized chat to switch it. Preserve the goal and verify the effective model and effort. Keep all safety and permission boundaries in force.
 Select supported model/effort settings explicitly or verify defaults; report
 unavailable settings instead of substituting an unapproved model. Route from
 observed accepted outcomes, all-worker and integration usage, elapsed time and
-rework. Medium is a candidate for bounded routine work; stronger supported effort
-is appropriate when demonstrated reasoning difficulty or risk warrants it.
+rework.
 Respect actual availability and human
 preferences. Never use Ultra or an arbitrary
 weaker substitute when risk needs stronger reasoning. Escalate demonstrated

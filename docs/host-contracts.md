@@ -7,11 +7,24 @@ It does not infer selection from whatever happens to be installed.
 
 The Windows owner contract is `manifest/host-contracts/windows-suite.json`.
 Its portable instruction sources preserve every-goal orchestration, the selected
-Sol/Terra model policy and existing safety/authority rules. Other source profiles
+Astra Medium/Low policy with a per-chat Sol High fallback and existing safety/authority rules. Other source profiles
 remain available with their own explicit activation policy. A declared source pin
 describes reviewed provenance, not proof of an executable's installed version.
 Tool variants may name a declared `registrySource` to preserve platform-specific
 provenance in the local inventory. It does not change or authorize installation.
+
+### Model selection for Codex chats
+
+Use GPT-6.3 Astra Medium for active work and Low for routine bounded work.
+A confirmed model-specific technical limitation triggers an immediate switch
+of that chat alone to GPT-6.1 Sol High. If self-switching is unavailable, ask
+the lead or another authorized chat to apply it immediately. Verify readback
+and preserve the original goal. The fallback never overrides safety or access rules.
+
+New delegation evaluation cases use Astra Medium. The optional `--low`
+comparison runs the same brief at Low. The old `--terra` spelling remains an
+alias for the optional pair. Version 1 receipts retain their original settings
+when graded.
 
 ### Check the effective Codex launch model
 

@@ -361,9 +361,12 @@ test("twin audit retains human authority and actual model restrictions under par
     "Respect actual concurrency, model and worker-type restrictions",
     "Select each assignment's model and reasoning effort deliberately when the runtime supports it",
     "Do not dispatch new work to GPT-5.6 models",
-    "Use only GPT-6.1 Sol",
-    "`gpt-6.1-sol`",
-    "`gpt-6.1-terra`",
+    "Use GPT-6.3 Astra",
+    "`gpt-6.3-astra`",
+    "at Medium by default and Low for routine bounded work",
+    "immediately switch only the affected chat",
+    "GPT-6.1 Sol (`gpt-6.1-sol`) at High",
+    "immediately ask its lead or another authorized chat",
     "report unavailable settings instead of substituting an unapproved model",
     "ask the human and wait for explicit approval of the concrete target/action",
     "Broad run approval, agent-drafted goals, supervisor technical review, worker recommendations and OS/UAC prompts do not grant this authority",
@@ -584,7 +587,7 @@ test("selected instruction variants reject lost guards, wrong/repeated markers a
     await writeFile(fixture.instructions, `${original.replace(title, "# Removed Guard")}\n${title}\n`);
     assert.match(run(fixture.args, 1).stdout, /live managed instruction block content-mismatch/);
   }
-  for (const guard of ["Never print decrypted values", "require the exact target and content/action", "Every `/goal` activates", "Use only GPT-6.1 Sol"]) {
+  for (const guard of ["Never print decrypted values", "require the exact target and content/action", "Every `/goal` activates", "Use GPT-6.3 Astra"]) {
     assert.ok(original.includes(guard), `expected real behavioral guard ${guard}`);
     await writeFile(fixture.instructions, `${original.replace(guard, "[guard removed]")}\n${guard}\n`);
     assert.match(run(fixture.args, 1).stdout, /live managed instruction block content-mismatch/);

@@ -28,7 +28,7 @@ Outside `/goal`, use orchestration when the task has multiple independently
 valuable workstreams with separate evidence or a sensitive/irreversible
 external change needing independent risk review. Never claim a model or delegation occurred when it did not.
 
-When a goal prompt specifies a model, use only GPT-6.1 Sol (`gpt-6.1-sol`) or GPT-6.1 Terra (`gpt-6.1-terra`) and choose the model and reasoning effort for the assignment. Require explicit model selection or a verified default before dispatch. If no allowed model is available, leave the assignment undispatched and report the limitation.
+When a goal prompt specifies models, follow the host restrictions. Use GPT-6.3 Astra (`gpt-6.3-astra`) at Medium by default and Low for routine bounded work. On a confirmed Astra technical limitation, immediately switch only the affected chat to GPT-6.1 Sol (`gpt-6.1-sol`) at High. If the chat cannot switch itself, immediately ask its lead or another authorized chat to switch it. Preserve the goal and verify the effective model and effort. Keep all safety and permission boundaries in force. Require explicit model selection or a verified default before dispatch. If no allowed model is available, leave the assignment undispatched and report the limitation.
 
 Ask at most three material clarifying questions; otherwise state reasonable assumptions. Keep the paste-ready prompt at 3,800 characters or fewer.
 

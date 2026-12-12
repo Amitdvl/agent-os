@@ -80,12 +80,11 @@ actual dependency, atomic shared-state change, unavailable capability or concret
 coordination/resource cost requires it. State the reason and the affected scope;
 serialize that dependency, not the entire project. Do not invent work to fill
 agent slots. Respect the available concurrency and human restrictions on models,
-worker types and authority. When model selection is supported, use only GPT-6.1 Sol (`gpt-6.1-sol`) or
-GPT-6.1 Terra (`gpt-6.1-terra`) within the host's configured restrictions. Select
+worker types and authority. Respect the host model restrictions.
+Use GPT-6.3 Astra (`gpt-6.3-astra`) at Medium by default and Low for routine bounded work. On a confirmed Astra technical limitation, immediately switch only the affected chat to GPT-6.1 Sol (`gpt-6.1-sol`) at High. If the chat cannot switch itself, immediately ask its lead or another authorized chat to switch it. Preserve the goal and verify the effective model and effort. Keep all safety and permission boundaries in force. Select
 supported settings explicitly or verify defaults; do not substitute a different
 model. Route by observed accepted outcomes, all-worker and integration usage,
-latency and rework. Compare supported Medium effort for bounded routine work
-with stronger effort when reasoning difficulty or risk warrants it.
+latency and rework. Use Medium for work beyond the Low scope.
 Never specify Ultra or weaken independent final acceptance. Escalate for
 demonstrated reasoning difficulty rather than missing assets, permissions,
 resource limits or tool failure. Prefer fresh worker context with a compact

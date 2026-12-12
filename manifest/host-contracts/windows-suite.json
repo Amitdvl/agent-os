@@ -71,7 +71,7 @@
     "skills": {
       "goal-prompt": {
         "path": "templates/host-contracts/windows/skills/goal-prompt/SKILL.md",
-        "reason": "Preserve the owner full-prefix 3800-character limit, every-goal orchestration and Sol/Terra restrictions."
+        "reason": "Preserve the owner full-prefix 3800-character limit, every-goal orchestration and Astra Medium/Low routing with a per-chat Sol High fallback."
       },
       "tool-routing": {
         "path": "templates/host-contracts/windows/skills/tool-routing/SKILL.md",

@@ -61,7 +61,7 @@ test('prepare creates paired cases with identical facts/checks and refuses overw
   const { target } = workspace(t);
   const prepared = prepare(target);
   assert.equal(prepared.cases.length, 4);
-  assert.ok(prepared.cases.every(c => c.model === 'gpt-6.1-sol'));
+  assert.ok(prepared.cases.every(c => c.model === 'gpt-6.3-astra' && c.reasoningEffort === 'medium'));
   const normalize = brief => brief.split('\n').filter(line => !line.startsWith('## ')).join('\n').replace(/\n+/g, '\n').trim();
   for (const [left, right] of [['case-01', 'case-02'], ['case-03', 'case-04']]) {
     const folder = id => join(target, 'cases', id);
@@ -74,12 +74,30 @@ test('prepare creates paired cases with identical facts/checks and refuses overw
   assert.equal(readFileSync(join(target, 'cases', 'case-01', 'module.mjs'), 'utf8'), before);
 });
 
-test('optional Terra cases are the same preferences task with neutral IDs', t => {
+test('optional Low cases are the same preferences task with neutral IDs', t => {
   const { target } = workspace(t);
-  const prepared = prepare(target, { terra: true });
+  const prepared = prepare(target, { low: true });
   assert.equal(prepared.cases.length, 6);
-  assert.deepEqual(prepared.cases.slice(4).map(c => c.model), ['gpt-6.1-terra', 'gpt-6.1-terra']);
+  assert.ok(prepared.cases.slice(4).every(c => c.model === 'gpt-6.3-astra' && c.reasoningEffort === 'low'));
   assert.equal(readFileSync(join(target, 'cases', 'case-01', 'brief.md'), 'utf8'), readFileSync(join(target, 'cases', 'case-05', 'brief.md'), 'utf8'));
+});
+
+test('old evaluation manifests remain gradable without allowing changed settings', t => {
+  const { target } = workspace(t);
+  prepare(target, { terra: true });
+  const path = join(target, '.delegation-eval.json');
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  assert.equal(saved.version, 2);
+  assert.equal(saved.cases[4].reasoningEffort, 'low');
+  saved.cases[0].reasoningEffort = 'high';
+  writeFileSync(path, JSON.stringify(saved));
+  assert.throws(() => grade(target), /Case manifest was changed/);
+  saved.version = 1;
+  saved.cases = saved.cases.map(({ id, brief, family }, i) => ({
+    id, brief, family, model: i < 4 ? 'gpt-6.1-sol' : 'gpt-6.1-terra',
+  }));
+  writeFileSync(path, JSON.stringify(saved));
+  assert.equal(grade(target, 'case-01').results.length, 1);
 });
 
 test('untouched bugs fail behavioral grading despite passing visible checks and Done prose', t => {

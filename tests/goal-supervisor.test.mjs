@@ -174,8 +174,17 @@ test("model routing respects the allowed global contract and routed skill guidan
   assert.match(handoff, /ignored files, linked receipts and recovery copies/);
   assert.match(handoff, /runtime, environment and skip identities/);
   const globalPolicy = (await readFile(join(ROOT, "policies/orchestration.md"), "utf8")).replace(/\s+/g, " ");
-  for (const model of ['gpt-6.1-sol', 'gpt-6.1-terra']) {
+  for (const model of ['gpt-6.3-astra', 'gpt-6.1-sol']) {
     assert.ok(globalPolicy.includes(model), `global routing omits allowed model ${model}`);
+  }
+  for (const path of ['policies/orchestration.md', 'templates/instructions/windows-suite.md',
+    'templates/instructions/compact-coordination.md', 'skills/goal-supervisor/SKILL.md',
+    'skills/goal-prompt/SKILL.md', 'templates/host-contracts/windows/skills/goal-prompt/SKILL.md']) {
+    const source = (await readFile(join(ROOT, path), 'utf8')).replace(/\s+/g, ' ');
+    assert.match(source, /gpt-6\.3-astra.*Medium by default and Low for routine bounded work/, path);
+    assert.match(source, /Astra technical limitation, immediately switch only the affected chat.*gpt-6\.1-sol.*at High/, path);
+    assert.match(source, /immediately ask its lead or another authorized chat to switch it/, path);
+    assert.doesNotMatch(source, /gpt-6\.1-terra|Use only GPT-6\.1 Sol/, path);
   }
   assert.match(globalPolicy, /Never (?:select|use).*Ultra/, 'global routing lost the Ultra exclusion');
   assert.match(globalPolicy, /(?:runtime|supported).*effort|effort.*(?:runtime|supported)/i, 'effort must respect runtime support');

@@ -106,7 +106,7 @@ remain authoritative. A package update does not authorize deploying a different
 global profile or reconciling unrelated source/live drift.
 The portable [compact coordination template](../templates/instructions/compact-coordination.md)
 mirrors the owner-selected global communication and orchestration sections. It
-keeps that profile's every-goal activation and Sol/Terra restrictions; do not
+keeps that profile's every-goal activation and Astra Medium/Low routing with a per-chat Sol High fallback; do not
 apply it to a host with different chosen activation or model policy. It is an
 explicit scoped replacement, not a wholesale deployment of current source
 profiles. The remainder of the owner's global file is preserved.
@@ -129,7 +129,7 @@ outcome-based staffing; explicit mutable ownership, interfaces and dependencies;
 sufficient fresh context separating facts, hypotheses and relevant failures;
 event-driven communication; exact evidence handoffs that distinguish ready for
 integration from accepted; and empirical model/effort routing within host limits.
-The owner template retains every-goal activation, Sol/Terra restrictions, the
+The owner template retains every-goal activation, Astra Medium/Low routing with a per-chat Sol High fallback, the
 five-hour target, authority and independent final acceptance. No worker-count
 target, new skill entry or mandatory task form is introduced.
 

@@ -6,14 +6,14 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, wr
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const VERSION = 1;
+const VERSION = 2;
 const specs = [
-  { id: 'case-01', family: 'preferences', brief: 'flat', model: 'gpt-6.1-sol' },
-  { id: 'case-02', family: 'preferences', brief: 'structured', model: 'gpt-6.1-sol' },
-  { id: 'case-03', family: 'summary', brief: 'flat', model: 'gpt-6.1-sol' },
-  { id: 'case-04', family: 'summary', brief: 'structured', model: 'gpt-6.1-sol' },
-  { id: 'case-05', family: 'preferences', brief: 'flat', model: 'gpt-6.1-terra' },
-  { id: 'case-06', family: 'preferences', brief: 'structured', model: 'gpt-6.1-terra' },
+  { id: 'case-01', family: 'preferences', brief: 'flat', model: 'gpt-6.3-astra', reasoningEffort: 'medium' },
+  { id: 'case-02', family: 'preferences', brief: 'structured', model: 'gpt-6.3-astra', reasoningEffort: 'medium' },
+  { id: 'case-03', family: 'summary', brief: 'flat', model: 'gpt-6.3-astra', reasoningEffort: 'medium' },
+  { id: 'case-04', family: 'summary', brief: 'structured', model: 'gpt-6.3-astra', reasoningEffort: 'medium' },
+  { id: 'case-05', family: 'preferences', brief: 'flat', model: 'gpt-6.3-astra', reasoningEffort: 'low' },
+  { id: 'case-06', family: 'preferences', brief: 'structured', model: 'gpt-6.3-astra', reasoningEffort: 'low' },
 ];
 const contracts = {
   preferences: [
@@ -168,10 +168,10 @@ test('invalid input is rejected and null-prototype records work', () => {
 `;
 }
 
-export function prepare(target, { terra = false } = {}) {
+export function prepare(target, { terra = false, low = terra } = {}) {
   const root = safeRoot(target);
   if (existsSync(root)) throw new Error('Refusing existing ROOT; use a fresh task-owned directory.');
-  const selected = specs.slice(0, terra ? 6 : 4);
+  const selected = specs.slice(0, low ? 6 : 4);
   mkdirSync(root, { recursive: true });
   mkdirSync(join(root, 'cases'));
   mkdirSync(join(root, '.evaluator'));
@@ -194,9 +194,12 @@ function load(target) {
   checkLinks(manifestPath);
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   assert.equal(manifest.kind, 'agent-os-delegation-eval', 'Unrecognized evaluation root.');
-  assert.equal(manifest.version, VERSION, 'Unsupported evaluation version.');
+  assert.ok([1, VERSION].includes(manifest.version), 'Unsupported evaluation version.');
   assert.ok(Array.isArray(manifest.cases) && [4, 6].includes(manifest.cases.length), 'Malformed cases.');
-  assert.deepEqual(manifest.cases, specs.slice(0, manifest.cases.length), 'Case manifest was changed.');
+  // Prior receipts remain gradable. Never dispatch these historical settings.
+  const expected = specs.slice(0, manifest.cases.length);
+  const legacy = ({ id, family, brief }, i) => ({ id, family, brief, model: i < 4 ? 'gpt-6.1-sol' : 'gpt-6.1-terra' });
+  assert.deepEqual(manifest.cases, manifest.version === 1 ? expected.map(legacy) : expected, 'Case manifest was changed.');
   return { root, cases: manifest.cases };
 }
 function tapCounts(tap) {
@@ -251,8 +254,8 @@ export function grade(target, caseId) {
 function main(args) {
   const [action, target, option, ...extra] = args;
   if (!target || extra.length || !['prepare', 'grade'].includes(action) ||
-      (action === 'prepare' && option !== undefined && option !== '--terra')) throw new Error('Usage: delegation-eval.mjs prepare ROOT [--terra] | grade ROOT [case-XX]');
-  const report = action === 'prepare' ? prepare(target, { terra: option === '--terra' }) : grade(target, option);
+      (action === 'prepare' && option !== undefined && !['--low', '--terra'].includes(option))) throw new Error('Usage: delegation-eval.mjs prepare ROOT [--low] | grade ROOT [case-XX]');
+  const report = action === 'prepare' ? prepare(target, { low: option !== undefined }) : grade(target, option);
   process.stdout.write(JSON.stringify(report) + '\n');
   return report.exitCode ?? 0;
 }
