@@ -7,9 +7,15 @@ import { homedir, platform } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { loadSelection, sourcePath, portablePackageFiles } from "../scripts/twin-audit.mjs";
+import { loadSelection as readSelection, sourcePath as checkedSource, portablePackageFiles } from "../scripts/twin-audit.mjs";
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+import { applyTransaction, recoverRelease, transactionId, withReleaseLock } from "./recovery.mjs";
+
+// The process handles one command. Only release can select a different data
+// checkout. JS imports remain relative to this trusted installer.
+let REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const sourcePath = (path, label) => checkedSource(path, label, REPO_ROOT);
+const loadSelection = (path, catalogs) => readSelection(path, catalogs, REPO_ROOT);
 const MANIFEST_NAMES = [
   "commands",
   "compatibility",
@@ -209,7 +215,7 @@ async function validateBundle(bundle) {
 
 function parseArgs(argv) {
   const result = { _: [] };
-  const valueFlags = new Set(["--profile", "--packs", "--hosts", "--home", "--state-dir", "--codex-home", "--claude-home", "--config", "--tools", "--vault-dir", "--age-recipient", "--legacy-root", "--kind", "--root", "--helper", "--host-contract", "--revision", "--plan-digest", "--handoff-unselected", "--verification-url"]);
+  const valueFlags = new Set(["--receipt", "--source-root", "--transaction-id", "--profile", "--packs", "--hosts", "--home", "--state-dir", "--codex-home", "--claude-home", "--config", "--tools", "--vault-dir", "--age-recipient", "--legacy-root", "--kind", "--root", "--helper", "--host-contract", "--revision", "--plan-digest", "--handoff-unselected", "--verification-url"]);
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (!value.startsWith("--")) {
@@ -332,7 +338,7 @@ function selectedCommands(context) {
 }
 
 async function packageFiles(root, prefix = "") {
-  return portablePackageFiles(root, prefix);
+  return portablePackageFiles(root, prefix, REPO_ROOT);
 }
 
 function launcherPath(context) {
@@ -716,7 +722,7 @@ function backupTarget(stateDir, target, timestamp) {
   return join(stateDir, "backups", timestamp, safe);
 }
 
-async function applyPlan(context, plan, timestamp = new Date().toISOString().replaceAll(":", "-")) {
+async function applyPlan(context, plan, timestamp = new Date().toISOString().replaceAll(":", "-"), prepareOnly = false) {
   const conflicts = plan.filter((item) => item.status === "conflict");
   if (conflicts.length) throw new Error(`refusing apply with ${conflicts.length} conflict(s)`);
   if (context.hostContract && await hostContractFingerprint(context) !== context.hostContractDigest) throw new Error("host contract sources changed during planning; no targets written");
@@ -725,7 +731,7 @@ async function applyPlan(context, plan, timestamp = new Date().toISOString().rep
   // Stage every required backup before changing any managed destination. This
   // keeps a failed setup from leaving an untracked partial installation.
   for (const operation of plan) {
-    if (operation.current != null) {
+    if (!prepareOnly && operation.current != null) {
       const backup = backupTarget(context.stateDir, operation.path, timestamp);
       await atomicWrite(backup, operation.current);
     }
@@ -745,12 +751,14 @@ async function applyPlan(context, plan, timestamp = new Date().toISOString().rep
       else managed.push({ id: operation.id, kind: operation.kind, path: operation.path, hash: hash(operation.content) });
       continue;
     }
-    if (operation.kind === "symlink") {
-      await mkdir(dirname(operation.path), { recursive: true });
-      if (operation.currentTarget !== null) await replaceSymlink(operation.path, operation.linkTarget);
-      else await symlink(operation.linkTarget, operation.path);
-    } else {
-      await atomicWrite(operation.path, operation.next);
+    if (!prepareOnly) {
+      if (operation.kind === "symlink") {
+        await mkdir(dirname(operation.path), { recursive: true });
+        if (operation.currentTarget !== null) await replaceSymlink(operation.path, operation.linkTarget);
+        else await symlink(operation.linkTarget, operation.path);
+      } else {
+        await atomicWrite(operation.path, operation.next);
+      }
     }
     if (operation.kind === "managed-block") managed.push({ id: operation.id, kind: operation.kind, path: operation.path, blockHash: hash(operation.block) });
     else if (operation.kind === "symlink") managed.push({ id: operation.id, kind: operation.kind, path: operation.path, linkTarget: operation.linkTarget });
@@ -770,6 +778,7 @@ async function applyPlan(context, plan, timestamp = new Date().toISOString().rep
     updatedAt: new Date().toISOString(),
     managed,
   };
+  if (prepareOnly) return state;
   const config = {
     ...(context.hostContract ? context.config : {}),
     profile: context.profile.id,
@@ -789,7 +798,7 @@ async function applyPlan(context, plan, timestamp = new Date().toISOString().rep
 // human is reading a preview, and ignored package files can affect the render.
 function releaseSource(revision) {
   if (typeof revision !== "string" || !/^[0-9a-f]{40}$/.test(revision)) throw new Error("release requires --revision with a full Git commit SHA");
-  const git = (...args) => spawnSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8", timeout: 15000 });
+  const git = (...args) => spawnSync("git", ["-C", REPO_ROOT, "-c", "core.fsmonitor=false", ...args], { encoding: "utf8", timeout: 15000 });
   const head = git("rev-parse", "HEAD");
   const branch = git("symbolic-ref", "-q", "HEAD");
   const status = git("status", "--porcelain", "--untracked-files=all", "--ignored=matching");
@@ -807,6 +816,11 @@ async function release(context) {
   }
   releaseSource(revision);
   const plan = await buildPlan(context);
+  if (options.supervised) {
+    for (const item of plan) {
+      if (item.kind === "symlink" && item.status === "create" && item.currentTarget != null) item.status = "update";
+    }
+  }
   const handoffs = splitList(options["handoff-unselected"]) ?? [];
   if (new Set(handoffs).size !== handoffs.length) throw new Error("duplicate unselected handoff IDs");
   for (const id of handoffs) {
@@ -851,6 +865,14 @@ async function release(context) {
     before: item.current == null ? null : hash(item.current),
     after: item.next == null ? null : hash(item.next),
   }));
+  if (options.supervised) {
+    for (const [index, item] of plan.entries()) {
+      if (item.status === "update" && item.kind !== "symlink") {
+        item.mode = (await lstat(item.path)).mode & 0o777;
+        targets[index].mode = item.mode;
+      }
+    }
+  }
   const planDigest = hash(JSON.stringify({
     revision, verificationUrl, targets, selection: hostContractState(context), ledger: context.previousState, config: context.config,
   }));
@@ -862,13 +884,26 @@ async function release(context) {
   if (options["plan-digest"] !== planDigest) throw new Error("release requires the exact current --plan-digest from a reviewed preview");
   if (summary.conflicts || summary.retainedDrift?.length) throw new Error("release blocked by live target conflicts; resolve each reported drift and preview again");
   releaseSource(revision);
-  const id = `${new Date().toISOString().replaceAll(":", "-")}-${randomUUID()}`;
+  const id = options.supervised ? options["transaction-id"] : `${new Date().toISOString().replaceAll(":", "-")}-${randomUUID()}`;
   const receiptPath = join(context.stateDir, "releases", `${id}.json`);
   const receipt = {
     schema: 1, revision, planDigest, verificationUrl, previousRelease: context.previousState?.release ?? null,
     status: "started", backupId: id, startedAt: new Date().toISOString(), targets,
     handedOff: plan.filter(item => item.status === "handoff").map(item => managedRecord(context.previousState, item.path)),
   };
+  const verify = async state => {
+    const readbackContext = { ...context, previousState: state };
+    const readback = await buildPlan(readbackContext);
+    const mismatches = readback.filter(({ status }) => status !== "unchanged");
+    if (mismatches.length) throw new Error(`release readback mismatches: ${mismatches.map(({ id }) => id).join(", ")}`);
+    releaseSource(revision);
+  };
+  if (options.supervised) {
+    const state = await applyPlan(context, plan, id, true);
+    await applyTransaction({ ...context, symlinkAncestor }, plan, state, receipt, () => verify(state));
+    console.log(JSON.stringify({ ...summary, verified: true, receipt: "releases/" + id + ".json" }, null, options.json ? 0 : 2));
+    return;
+  }
   // Keep the input ledger and config with the file backups for recovery.
   for (const [name, value] of [["state", context.previousState], ["config", await readText(join(context.stateDir, "config.json"), null)]]) {
     if (value !== null) await atomicWrite(join(context.stateDir, "backups", id, `release-${name}.json`),
@@ -877,11 +912,7 @@ async function release(context) {
   await atomicWrite(receiptPath, JSON.stringify(receipt, null, 2));
   try {
     const state = await applyPlan(context, plan, id);
-    const readbackContext = { ...context, previousState: state };
-    const readback = await buildPlan(readbackContext);
-    const mismatches = readback.filter(({ status }) => status !== "unchanged");
-    if (mismatches.length) throw new Error(`release readback mismatches: ${mismatches.map(({ id }) => id).join(", ")}`);
-    releaseSource(revision);
+    await verify(state);
     receipt.status = "verified";
     receipt.promotedAt = new Date().toISOString();
     state.release = { revision, planDigest, promotedAt: receipt.promotedAt, receipt: `${id}.json` };
@@ -1980,12 +2011,39 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
   if (["help", "--help", "-h"].includes(command)) {
     console.log("Usage: agent-os <setup|install|vault|status|doctor|update|reconcile-instructions|reconcile-ownership|safe-uninstall|live-cutover|live-rollback|render-tool|validate> [--profile ID] [--host-contract REPO_RELATIVE_JSON] [--packs a,b] [--tools a,b] [--hosts codex,claude-code] [--home PATH] [--legacy-root PATH] [--safe] [--adopt-existing] [--apply] [--json]");
     console.log("Release: agent-os release --revision FULL_SHA [--apply --plan-digest SHA256] [--json]");
+    console.log("Supervised: agent-os release --source-root PATH --revision FULL_SHA --supervised [--apply --transaction-id UUID --plan-digest SHA256] [--json]");
+    console.log("Recovery: agent-os recover-release --receipt UUID.json [--apply] [--json]");
     console.log("Context tools: agent-os context help");
     console.log("Optional setup/update target: --claude-context-rule installs the shared CLI route in the independent Claude user rules directory.");
     console.log("Vault adapters: agent-os vault bind --kind agent-secrets --root /absolute/path [--helper scripts/agent-secrets] [--apply]; agent-os vault unbind [--apply]");
     return;
   }
 
+  if (command === "recover-release") {
+    const userHome = resolve(options.home ?? homedir());
+    const stateDir = ensureUnder(userHome, options["state-dir"] ?? join(userHome, ".agent-os"), "state directory");
+    const ctx = { userHome, stateDir, statePath: join(stateDir, "state.json"), symlinkAncestor };
+    const recover = () => recoverRelease(ctx, options.receipt, options.apply);
+    const result = options.apply ? await withReleaseLock(ctx, options.receipt, true, recover) : await recover();
+    console.log(JSON.stringify(result, null, options.json ? 0 : 2));
+    if (result.status === "conflict") process.exitCode = 1;
+    return;
+  }
+  if (options["source-root"] !== undefined) {
+    if (command !== "release" || !isAbsolute(options["source-root"]) || options.apply && !options.supervised) {
+      throw new Error("--source-root requires a release preview or supervised apply and an absolute checkout");
+    }
+    REPO_ROOT = resolve(options["source-root"]);
+    releaseSource(options.revision);
+  }
+  if (options.supervised) {
+    if (command !== "release" || options["adopt-existing"] || options["handoff-unselected"] ||
+        options["accept-instruction-drift"] || options["consolidate-context-overlay"] || options.config) {
+      throw new Error("supervised release cannot override ownership, config or drift");
+    }
+    options["transaction-id"] ??= randomUUID();
+    transactionId(options["transaction-id"] + ".json");
+  }
   const bundle = await loadBundle();
   const validation = await validateBundle(bundle);
   if (command === "validate") {
@@ -2021,6 +2079,10 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
   // never guess that an existing lock is stale and steal its authority.
   if (options.apply && context.previousState?.release && ["live-cutover", "live-rollback"].includes(command)) {
     throw new Error("the legacy cutover is superseded; use a pinned release promotion or recovery");
+  }
+  if (options.supervised && options.apply && !locked) {
+    if (!context.previousState) throw new Error("supervised release requires an existing ledger");
+    return withReleaseLock({ ...context, symlinkAncestor }, options["transaction-id"] + ".json", false, () => main(options, true));
   }
   if (options.apply && !locked) {
     if (["reconcile-ownership", "reconcile-instructions"].includes(command) && !context.previousState) throw new Error("refusing reconciliation without an ownership ledger");

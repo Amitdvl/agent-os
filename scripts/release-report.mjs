@@ -126,11 +126,24 @@ async function inspectReceipts(home, provenance) {
   try {
     if (!await unredirectedParent(join(root, "probe"))) return { status: "unsafe" };
     const names = (await readdir(root)).filter(name => receiptPattern.test(name)).sort();
-    const latest = names.at(-1);
+
     const read = async name => {
       const path = join(root, name);
       return await regularFile(path) ? JSON.parse(await readFile(path, "utf8")) : null;
     };
+    // Supervised releases use UUIDs so their names survive a controller crash.
+    // Keep rolled-back receipts for evidence without displacing the restored ledger.
+    let latest, timestamp = -Infinity;
+    for (const name of names) {
+      const record = await read(name);
+      if (record?.status === "rolled-back" && record?.journalHash) continue;
+      const time = Date.parse(record?.startedAt ?? record?.promotedAt);
+      if (!Number.isFinite(time) && name !== receiptName) return { status: "recovery-required", latest: name };
+      if (!latest || time >= timestamp) {
+        latest = name;
+        timestamp = time;
+      }
+    }
     if (latest && latest !== receiptName) {
       const last = await read(latest);
       if (last?.status !== "verified") return { status: "recovery-required", latest };

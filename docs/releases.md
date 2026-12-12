@@ -79,9 +79,42 @@ use the recorded backups and link literals for a reviewed restore. The original
 legacy cutover record remains available for history after release takes over.
 Use release recovery for subsequent changes.
 
-Run the release report on a schedule on each host. On a new head, verify CI and
-stage the candidate. On drift, record the exact issue, its owner, and the next
-action. Keep deployments explicit until both hosts have demonstrated promotion
-and recovery. Never move a checkout while an active launcher or discovery link
-executes code from it. A conflict-free Git operation alone cannot authorize a
-live change.
+## Optional per-user automatic updates
+
+Manual installations retain the preview and approval workflow. Enrollment authorizes
+the pinned supervisor once. Each machine checks the same public main independently.
+No private state is published. There is no fleet-wide health signal. An offline
+host stays on its last verified release until it reconnects.
+
+Use Node 22.13+ or 24 with node, git and gh available to the scheduler.
+After the first reviewed release, from the active clean detached checkout run
+`node scripts/promotion/poll.mjs enroll` (on macOS append the exact local twin
+audit arguments). Review the local approved target set. Then run the appropriate
+scripts/promotion/install-windows.ps1 or install-mac.sh once. These register the
+current user's Agent OS Update task or local.agent-os.update LaunchAgent. The
+scheduled entry point stays pinned when the live CLI moves. Keep the supervisor
+checkout and previous releases. Check with `node scripts/promotion/poll.mjs check`.
+Run `node scripts/promotion/poll.mjs poll` for an immediate check.
+
+The owner account is trusted to publish routine Markdown edits, including instructions.
+Require a descendant on main, the pinned repository and workflow, an owner-triggered
+push and both exact passing jobs. Only existing approved Markdown files can change.
+Changes to runtime code, the updater, tests, workflows, ownership, permissions or
+unrecognized paths require separate review. These holds also cover subsequent heads
+containing the same unapproved diff. Follow the manual release process to advance
+the baseline. Re-enroll after manual changes to the release baseline.
+
+At login and every 30 minutes, the native task checks for a pending transaction,
+then considers the latest main. It never starts an LLM. The daily report-only
+guard handles unresolved exceptions. Local state is under ~/.agent-os/promotion.
+Create STOP there to pause new promotions. Recovery takes precedence over STOP.
+Remove only that marker to resume. Use last.json and the release receipts to
+diagnose holds. A failed install or verification restores only known transaction
+values. An unknown file, owner or lock requires inspection. After rollback that
+revision stays quarantined. A corrected main can proceed. Failed readback does
+not authorize overwriting other edits. Keep backups local. See the recovery
+procedure above for manual intervention.
+
+To retire enrollment, disable the exact user task or boot out that LaunchAgent,
+verify no active writer and no pending transaction, and preserve its local
+configuration, receipts and backups before any replacement.

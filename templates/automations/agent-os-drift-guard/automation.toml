@@ -2,7 +2,7 @@ version = 1
 id = "{{automation_id}}"
 kind = "heartbeat"
 name = "Agent OS Drift Guard"
-prompt = """Run the Agent OS release report from the configured clean source checkout. Compare the active launcher and receipt with the current GitHub main head. Report a new revision once, including the exact commit and hosted macOS and Windows check status. Report new or changed drift with the affected managed IDs, owner, and recovery action. Keep full receipts and private paths on the host.
+prompt = """Run the Agent OS release report from the configured clean source checkout. Compare the active launcher and receipt with the current GitHub main head. For enrolled hosts inspect ~/.agent-os/promotion/last.json and state.json. Stay quiet for healthy polls, pending CI, and transient network failures. Report a persistent hold, stale poll, quarantine or unresolved recovery once with the next action. For manual installations report a new revision once, including the exact commit and hosted macOS and Windows check status. Report new or changed drift with the affected managed IDs, owner, and recovery action. Keep full receipts and private paths on the host.
 
 This is a report-only check. Leave live release sources, launchers, skills, instructions, policy, and publishing state alone. Request explicit promotion through the release runbook. On interrupted or failed promotion, preserve its receipt and identify the backup before any recovery. Stay quiet when the evidence is clean or an already reported issue is unchanged.
 """

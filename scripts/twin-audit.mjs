@@ -39,14 +39,15 @@ function strictKeys(value, allowed, label) {
   if (unknown.length) throw new Error(`${label} has unknown fields: ${unknown.join(", ")}`);
 }
 
-export async function sourcePath(path, label) {
+export async function sourcePath(path, label, root = ROOT) {
   if (typeof path !== "string" || !path || /^(?:[A-Za-z]:|[\\/~])/.test(path)) throw new Error(`${label} must be a repository-relative path`);
-  const absolute = resolve(ROOT, path);
-  if (!isWithin(absolute, ROOT) || !isWithin(await realpath(absolute), await realpath(ROOT))) throw new Error(`${label} escapes the source checkout`);
+  const absolute = resolve(root, path);
+  if (!isWithin(absolute, root) || !isWithin(await realpath(absolute), await realpath(root))) throw new Error(`${label} escapes the source checkout`);
   return absolute;
 }
 
-export async function loadSelection(path, catalogs) {
+export async function loadSelection(path, catalogs, root = ROOT) {
+  const selectedPath = (file, label) => sourcePath(file, label, root);
   if (!path) return null;
   const selection = JSON.parse(await readFile(path, "utf8"));
   strictKeys(selection, ["version", "id", "platform", "tools", "commands", "skills", "hostSkills", "hostTools", "instructions", "variants", "rules"], "selection");
@@ -80,10 +81,10 @@ export async function loadSelection(path, catalogs) {
   }
   strictKeys(selection.instructions, ["profile", "path", "suffixPath", "requiredSkills"], "instructions");
   if (!Array.isArray(selection.instructions.requiredSkills) || new Set(selection.instructions.requiredSkills).size !== selection.instructions.requiredSkills.length || selection.instructions.requiredSkills.some((id) => !selection.skills.includes(id))) throw new Error("instructions.requiredSkills must declare unique selected skill dependencies");
-  const profiles = JSON.parse(await readFile(join(ROOT, "manifest", "profiles.json"), "utf8"));
+  const profiles = JSON.parse(await readFile(join(root, "manifest", "profiles.json"), "utf8"));
   if (!profiles.profiles.some((item) => item.id === selection.instructions.profile)) throw new Error("selection instructions use an unknown profile");
-  selection.instructions.source = await sourcePath(selection.instructions.path, "instructions.path");
-  if (selection.instructions.suffixPath) selection.instructions.suffixSource = await sourcePath(selection.instructions.suffixPath, "instructions.suffixPath");
+  selection.instructions.source = await selectedPath(selection.instructions.path, "instructions.path");
+  if (selection.instructions.suffixPath) selection.instructions.suffixSource = await selectedPath(selection.instructions.suffixPath, "instructions.suffixPath");
   selection.variants ??= {};
   strictKeys(selection.variants, ["commands", "skills", "tools"], "variants");
   for (const kind of ["commands", "skills", "tools"]) {
@@ -94,19 +95,19 @@ export async function loadSelection(path, catalogs) {
       if (typeof variant.reason !== "string" || !variant.reason.trim()) throw new Error(`variant ${id} requires a reason`);
       if (kind === "tools") {
         if (variant.registrySource !== undefined) {
-          const sources = JSON.parse(await readFile(join(ROOT, "manifest", "sources.json"), "utf8")).sources;
+          const sources = JSON.parse(await readFile(join(root, "manifest", "sources.json"), "utf8")).sources;
           if (!sources.some((source) => source.id === variant.registrySource)) throw new Error(`variant ${id} registrySource must name a declared source`);
         }
-        variant.skillSource = await sourcePath(variant.skillPath, `variant ${id} skillPath`);
-        variant.routingSource = await sourcePath(variant.routingPath, `variant ${id} routingPath`);
-      } else variant.source = await sourcePath(variant.path, `variant ${id}`);
+        variant.skillSource = await selectedPath(variant.skillPath, `variant ${id} skillPath`);
+        variant.routingSource = await selectedPath(variant.routingPath, `variant ${id} routingPath`);
+      } else variant.source = await selectedPath(variant.path, `variant ${id}`);
     }
   }
   return selection;
 }
 
-export async function portablePackageFiles(root, prefix = "") {
-  if (!prefix && !isWithin(await realpath(root), await realpath(ROOT))) throw new Error("package source escapes the checkout");
+export async function portablePackageFiles(root, prefix = "", checkout = ROOT) {
+  if (!prefix && !isWithin(await realpath(root), await realpath(checkout))) throw new Error("package source escapes the checkout");
   const files = [];
   for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
     if ((entry.name.startsWith(".") && entry.name !== ".impeccable") || entry.name === "__pycache__") continue;
@@ -114,7 +115,7 @@ export async function portablePackageFiles(root, prefix = "") {
     if (prefix.split(sep).at(-1) === ".impeccable" && (entry.name !== "design.json" || !entry.isFile())) continue;
     const path = join(prefix, entry.name);
     // Directory symlinks and linked files are not traversed or distributed.
-    if (entry.isDirectory()) files.push(...await portablePackageFiles(root, path));
+    if (entry.isDirectory()) files.push(...await portablePackageFiles(root, path, checkout));
     else if (entry.isFile() && !entry.name.endsWith(".pyc")) files.push(path);
   }
   return files.sort();
