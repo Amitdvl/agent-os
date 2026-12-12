@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { access, chmod, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, rmdir, stat, symlink, writeFile } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { homedir, platform } from "node:os";
@@ -209,7 +209,7 @@ async function validateBundle(bundle) {
 
 function parseArgs(argv) {
   const result = { _: [] };
-  const valueFlags = new Set(["--profile", "--packs", "--hosts", "--home", "--state-dir", "--codex-home", "--claude-home", "--config", "--tools", "--vault-dir", "--age-recipient", "--legacy-root", "--kind", "--root", "--helper", "--host-contract"]);
+  const valueFlags = new Set(["--profile", "--packs", "--hosts", "--home", "--state-dir", "--codex-home", "--claude-home", "--config", "--tools", "--vault-dir", "--age-recipient", "--legacy-root", "--kind", "--root", "--helper", "--host-contract", "--revision", "--plan-digest"]);
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (!value.startsWith("--")) {
@@ -425,7 +425,7 @@ async function symlinkAncestor(path) {
 
 // A checkout-linked skill is managed at its discovery link, never by adopting
 // files through that link (which would let update/uninstall mutate the source).
-async function canonicalSourceLink(path, sourceRoot, id) {
+async function canonicalSourceLink(path, sourceRoot, id, context) {
   let info;
   try { info = await lstat(path); } catch (error) {
     if (error.code === "ENOENT") return null;
@@ -437,7 +437,20 @@ async function canonicalSourceLink(path, sourceRoot, id) {
     if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) return null;
     throw error;
   }
-  if (target !== await realpath(sourceRoot)) return null;
+  if (target !== await realpath(sourceRoot)) {
+    // A release can relocate a recorded source link only to the same path in
+    // the candidate. Ordinary updates keep their existing adoption semantics.
+    if (context?.options._[0] !== "release") return null;
+    const previous = managedRecord(context.previousState, path);
+    const launcher = launcherPath(context);
+    const priorLauncher = managedRecord(context.previousState, launcher);
+    if (previous?.kind !== "symlink" || previous.id !== id || !priorLauncher?.linkTarget
+      || previous.linkTarget !== await readlink(path)) return null;
+    const priorRoot = dirname(dirname(resolve(dirname(launcher), priorLauncher.linkTarget)));
+    const expected = join(priorRoot, relative(REPO_ROOT, sourceRoot));
+    if (target !== await realpath(expected).catch(() => null)) return null;
+    return { kind: "symlink", path, linkTarget: sourceRoot, id };
+  }
   return { kind: "symlink", path, linkTarget: await readlink(path), canonicalSource: target, id };
 }
 
@@ -606,7 +619,7 @@ async function buildPlan(context, preserveUnselected = true) {
     for (const skill of selectedSkills(context)) {
       const source = join(REPO_ROOT, skill.path);
       const sourceRoot = dirname(source);
-      const sourceLink = context.hostContract?.variants.skills?.[skill.id] ? null : await canonicalSourceLink(join(hostHome, host.skillDirectory, skill.id), sourceRoot, `${host.id}:skill-link:${skill.id}`);
+      const sourceLink = context.hostContract?.variants.skills?.[skill.id] ? null : await canonicalSourceLink(join(hostHome, host.skillDirectory, skill.id), sourceRoot, `${host.id}:skill-link:${skill.id}`, context);
       if (sourceLink) {
         operations.push(sourceLink);
         continue;
@@ -625,7 +638,7 @@ async function buildPlan(context, preserveUnselected = true) {
       const content = await readText(commandSource);
       const path = host.commandMode === "markdown" ? join(hostHome, host.commandDirectory, `${command.id}.md`) : join(hostHome, host.skillDirectory, command.id, "SKILL.md");
       if (host.commandMode !== "markdown") {
-        const sourceLink = context.hostContract?.variants.commands?.[command.id] ? null : await canonicalSourceLink(dirname(path), dirname(commandSource), `${host.id}:command-link:${command.id}`);
+        const sourceLink = context.hostContract?.variants.commands?.[command.id] ? null : await canonicalSourceLink(dirname(path), dirname(commandSource), `${host.id}:command-link:${command.id}`, context);
         if (sourceLink) {
           const existingLink = operations.find((operation) => operation.path === sourceLink.path);
           if (existingLink && existingLink.canonicalSource !== sourceLink.canonicalSource) throw new Error(`conflicting command/skill destination: ${command.id}`);
@@ -703,11 +716,10 @@ function backupTarget(stateDir, target, timestamp) {
   return join(stateDir, "backups", timestamp, safe);
 }
 
-async function applyPlan(context, plan) {
+async function applyPlan(context, plan, timestamp = new Date().toISOString().replaceAll(":", "-")) {
   const conflicts = plan.filter((item) => item.status === "conflict");
   if (conflicts.length) throw new Error(`refusing apply with ${conflicts.length} conflict(s)`);
   if (context.hostContract && await hostContractFingerprint(context) !== context.hostContractDigest) throw new Error("host contract sources changed during planning; no targets written");
-  const timestamp = new Date().toISOString().replaceAll(":", "-");
   const managed = [];
 
   // Stage every required backup before changing any managed destination. This
@@ -734,8 +746,8 @@ async function applyPlan(context, plan) {
     }
     if (operation.kind === "symlink") {
       await mkdir(dirname(operation.path), { recursive: true });
-      if (operation.status === "replace-adopted-link") await rm(operation.path, { force: true });
-      await symlink(operation.linkTarget, operation.path);
+      if (operation.currentTarget !== null) await replaceSymlink(operation.path, operation.linkTarget);
+      else await symlink(operation.linkTarget, operation.path);
     } else {
       await atomicWrite(operation.path, operation.next);
     }
@@ -770,6 +782,84 @@ async function applyPlan(context, plan) {
   if (!context.hostContract) await atomicWrite(join(context.stateDir, "config.json"), `${JSON.stringify(config, null, 2)}\n`);
   await atomicWrite(context.statePath, `${JSON.stringify(state, null, 2)}\n`);
   return state;
+}
+
+// Pin the code as well as its manifest. A branch checkout can change while a
+// human is reading a preview, and ignored package files can affect the render.
+function releaseSource(revision) {
+  if (typeof revision !== "string" || !/^[0-9a-f]{40}$/.test(revision)) throw new Error("release requires --revision with a full Git commit SHA");
+  const git = (...args) => spawnSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8", timeout: 15000 });
+  const head = git("rev-parse", "HEAD");
+  const branch = git("symbolic-ref", "-q", "HEAD");
+  const status = git("status", "--porcelain", "--untracked-files=all", "--ignored=matching");
+  if (head.status !== 0 || head.stdout.trim() !== revision || branch.status !== 1
+    || status.status !== 0 || status.stdout) throw new Error("release source must be a clean detached checkout at the requested revision");
+}
+
+async function release(context) {
+  const { options } = context;
+  const revision = options.revision;
+  releaseSource(revision);
+  const plan = await buildPlan(context);
+  for (const operation of plan) {
+    const previous = managedRecord(context.previousState, operation.path);
+    if (options["accept-instruction-drift"] && previous?.kind === "managed-block"
+      && operation.reason === "managed block drifted") {
+      operation.status = "reviewed-instruction-replacement";
+      operation.reason = "replace the reviewed managed block and preserve its surroundings";
+      operation.next = mergeBlock(operation.current, operation.block);
+    }
+  }
+  // Switch the executable last. The other targets are checked again after
+  // writes, before the verified revision is written to the ledger.
+  plan.sort((left, right) => Number(left.id === "agent-os:launcher") - Number(right.id === "agent-os:launcher"));
+  const targets = plan.map((item) => ({
+    id: item.id, path: item.path, status: item.status, reason: item.reason ?? null,
+    previousLink: item.currentTarget ?? null, nextLink: item.linkTarget ?? null,
+    before: item.current == null ? null : hash(item.current),
+    after: item.next == null ? null : hash(item.next),
+  }));
+  const planDigest = hash(JSON.stringify({
+    revision, targets, selection: hostContractState(context), ledger: context.previousState, config: context.config,
+  }));
+  const summary = { ...planSummary(context, plan), revision, planDigest };
+  if (!options.apply) {
+    console.log(JSON.stringify(summary, null, options.json ? 0 : 2));
+    return;
+  }
+  if (options["plan-digest"] !== planDigest) throw new Error("release requires the exact current --plan-digest from a reviewed preview");
+  if (summary.conflicts || summary.retainedDrift?.length) throw new Error("release blocked by live target conflicts; resolve each reported drift and preview again");
+  releaseSource(revision);
+  const id = `${new Date().toISOString().replaceAll(":", "-")}-${randomUUID()}`;
+  const receiptPath = join(context.stateDir, "releases", `${id}.json`);
+  const receipt = {
+    schema: 1, revision, planDigest, previousRelease: context.previousState?.release ?? null,
+    status: "started", backupId: id, startedAt: new Date().toISOString(), targets,
+  };
+  // Keep the input ledger and config with the file backups for recovery.
+  for (const [name, value] of [["state", context.previousState], ["config", await readText(join(context.stateDir, "config.json"), null)]]) {
+    if (value !== null) await atomicWrite(join(context.stateDir, "backups", id, `release-${name}.json`),
+      typeof value === "string" ? value : JSON.stringify(value, null, 2));
+  }
+  await atomicWrite(receiptPath, JSON.stringify(receipt, null, 2));
+  try {
+    const state = await applyPlan(context, plan, id);
+    const readbackContext = { ...context, previousState: state };
+    const readback = await buildPlan(readbackContext);
+    const mismatches = readback.filter(({ status }) => status !== "unchanged");
+    if (mismatches.length) throw new Error(`release readback mismatches: ${mismatches.map(({ id }) => id).join(", ")}`);
+    releaseSource(revision);
+    receipt.status = "verified";
+    receipt.promotedAt = new Date().toISOString();
+    state.release = { revision, planDigest, promotedAt: receipt.promotedAt, receipt: `${id}.json` };
+    await atomicWrite(context.statePath, JSON.stringify(state, null, 2));
+    await atomicWrite(receiptPath, JSON.stringify(receipt, null, 2));
+  } catch (error) {
+    receipt.status = "failed";
+    await atomicWrite(receiptPath, JSON.stringify(receipt, null, 2));
+    throw new Error(`release failed; inspect recovery receipt releases/${id}.json: ${error.message}`);
+  }
+  console.log(JSON.stringify({ ...summary, verified: true, receipt: `releases/${id}.json` }, null, options.json ? 0 : 2));
 }
 
 // This deliberately evaluates only the instruction block and state record. It
@@ -1852,6 +1942,7 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
   const command = options._[0] ?? "help";
   if (["help", "--help", "-h"].includes(command)) {
     console.log("Usage: agent-os <setup|install|vault|status|doctor|update|reconcile-instructions|reconcile-ownership|safe-uninstall|live-cutover|live-rollback|render-tool|validate> [--profile ID] [--host-contract REPO_RELATIVE_JSON] [--packs a,b] [--tools a,b] [--hosts codex,claude-code] [--home PATH] [--legacy-root PATH] [--safe] [--adopt-existing] [--apply] [--json]");
+    console.log("Release: agent-os release --revision FULL_SHA [--apply --plan-digest SHA256] [--json]");
     console.log("Context tools: agent-os context help");
     console.log("Optional setup/update target: --claude-context-rule installs the shared CLI route in the independent Claude user rules directory.");
     console.log("Vault adapters: agent-os vault bind --kind agent-secrets --root /absolute/path [--helper scripts/agent-secrets] [--apply]; agent-os vault unbind [--apply]");
@@ -1886,7 +1977,7 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
   }
   if (validation.errors.length) throw new Error(`invalid manifests: ${validation.errors.join("; ")}`);
 
-  const preferState = ["status", "doctor", "update", "reconcile-instructions", "reconcile-ownership", "safe-uninstall", "uninstall", "live-cutover", "live-rollback"].includes(command);
+  const preferState = ["status", "doctor", "update", "release", "reconcile-instructions", "reconcile-ownership", "safe-uninstall", "uninstall", "live-cutover", "live-rollback"].includes(command);
   const context = await resolveContext(bundle, options, preferState);
   // All supported writers share one lock, acquired before reloading their
   // ledger/config snapshot. A crashed writer's lock needs explicit inspection;
@@ -1953,6 +2044,10 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
     throw new Error("Usage: agent-os vault <bind|unbind|init|validate> [--tools a,b] [--kind agent-secrets] [--root PATH] [--helper PATH] [--age-recipient age1…] [--generate-age-key] [--apply]");
   }
 
+  if (command === "release") {
+    await release(context);
+    return;
+  }
   if (command === "setup" || command === "update") {
     const plan = await buildPlan(context);
     const summary = planSummary(context, plan);
