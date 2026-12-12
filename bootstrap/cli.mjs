@@ -809,6 +809,24 @@ async function release(context) {
       operation.reason = "replace the reviewed managed block and preserve its surroundings";
       operation.next = mergeBlock(operation.current, operation.block);
     }
+    if (options["consolidate-context-overlay"] && operation.id === "codex:instructions"
+      && operation.kind === "managed-block" && operation.next !== undefined) {
+      const start = "<!-- agent-os-context:start -->";
+      const end = "<!-- agent-os-context:end -->";
+      const from = operation.next.indexOf(start);
+      const to = operation.next.indexOf(end);
+      if ((from < 0) !== (to < 0) || (from >= 0 && (to < from
+        || operation.next.indexOf(start, from + start.length) >= 0
+        || operation.next.indexOf(end, to + end.length) >= 0))) {
+        throw new Error("legacy context overlay has ambiguous markers; review its exact location");
+      }
+      if (from >= 0) {
+        if (extractBlock(operation.next).end > from) throw new Error("legacy context overlay overlaps the managed instructions");
+        operation.next = operation.next.slice(0, from) + operation.next.slice(to + end.length);
+        operation.status = "reviewed-context-consolidation";
+        operation.reason = "preserve surrounding instructions and replace the separate context overlay with the shared policy";
+      }
+    }
   }
   // Switch the executable last. The other targets are checked again after
   // writes, before the verified revision is written to the ledger.
@@ -2049,6 +2067,7 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
     return;
   }
   if (command === "setup" || command === "update") {
+    if (options.apply && context.previousState?.release) throw new Error("this host is release-managed; promote a pinned checkout with agent-os release");
     const plan = await buildPlan(context);
     const summary = planSummary(context, plan);
     if (options.apply) await applyPlan(context, plan);

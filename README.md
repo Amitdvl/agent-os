@@ -52,6 +52,8 @@ If you prefer commands, use [the quickstart](docs/quickstart.md). The
 [fresh-Mac walkthrough](docs/fresh-mac-walkthrough.md) explains every step;
 [architecture](docs/architecture.md) and [inventory](docs/inventory.md) record
 the underlying design and audit evidence.
+Use the [release runbook](docs/releases.md) to publish, promote, audit, and recover
+Mac and Windows installations.
 
 ## Maintainers: keep the twin current
 
