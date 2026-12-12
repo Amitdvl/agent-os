@@ -176,6 +176,8 @@ test("model routing respects the allowed global contract and routed skill guidan
   for (const signal of ['ROUTE_REQUEST', 'ROUTE_SOURCE_OPEN', 'ROUTE_SOURCE_DONE', 'ROUTE_ALL_SOURCE_DONE']) {
     assert.ok(handoff.includes(signal), `routing lacks ${signal}`);
   }
+  assert.match(handoff, /Without an explicit return target, do not automatically switch/);
+  assert.match(handoff, /with an agreed return to Astra Medium/);
   assert.match(handoff, /Only after every source job in that roster is accepted/);
   assert.match(handoff, /returns the batch to GPT-6\.3 Astra Medium and verifies every thread/);
   assert.match(handoff, /pause it once its batch is restored or the human stops it/);
@@ -189,6 +191,8 @@ test("model routing respects the allowed global contract and routed skill guidan
     const source = (await readFile(join(ROOT, path), 'utf8')).replace(/\s+/g, ' ');
     assert.match(source, /gpt-6\.3-astra.*Medium .*Low for routine work/, path);
     assert.match(source, /gpt-6\.1-sol.*at High/, path);
+    assert.match(source, /For game asset sourcing, consider Sol High.*comparable authorized tasks/, path);
+    assert.match(source, /Preserve assigned batches until their agreed completion and return conditions are met/, path);
     assert.match(source, /Neither model is preferred.*Switch only the affected chat in either direction/, path);
     assert.doesNotMatch(source, /Medium by default|confirmed Astra technical limitation/, path);
     assert.match(source, /immediately ask its lead or another authorized chat to switch it/, path);

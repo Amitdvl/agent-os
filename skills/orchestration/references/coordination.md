@@ -61,7 +61,13 @@ authorized model and effort through the supported thread tool, and verifies
 readback. Preserve the goal, checkout, work and permissions. Treat genuine
 missing files, unknown rules and tool failures as explicit dependencies.
 
-For a human-authorized source batch on GPT-6.1 Sol High, send
+For game asset sourcing, weigh prior verified results on comparable authorized
+tasks. The project category alone never selects a model. Respect access and
+rights limits across switches. Follow the assigned return conditions. Without
+an explicit return target, do not automatically switch after completion.
+
+For a human-authorized source batch on GPT-6.1 Sol High with an agreed
+return to Astra Medium, send
 ROUTE_SOURCE_OPEN with the thread identifier, batch identifier and source
 jobs. Keep the batch on Sol High while its source jobs remain unresolved.
 Send ROUTE_SOURCE_DONE to the coordinator and integration lead after the

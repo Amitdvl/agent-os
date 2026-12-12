@@ -262,7 +262,7 @@ resolve its actual project through `list_projects`; preserve the current
 checkout unless worktree isolation was requested. Projectless workers need
 explicit allowed paths. Subagents use the approved checkout and explicit write
 scope; spawning does not itself isolate files. Respect configured model restrictions.
-Choose GPT-6.3 Astra (`gpt-6.3-astra`) at Medium (Low for routine work), or GPT-6.1 Sol (`gpt-6.1-sol`) at High. Neither model is preferred. Honor explicit user and batch assignments. Otherwise choose by task fit and observed results. Switch only the affected chat in either direction when warranted. If the chat cannot switch itself, immediately ask its lead or another authorized chat to switch it. Preserve the goal and verify the effective model and effort. Keep all safety and permission boundaries in force.
+Choose GPT-6.3 Astra (`gpt-6.3-astra`) at Medium (Low for routine work), or GPT-6.1 Sol (`gpt-6.1-sol`) at High. Neither model is preferred. Honor explicit user and batch assignments. Otherwise choose by task fit and observed results. For game asset sourcing, consider Sol High when it has worked well on comparable authorized tasks. Preserve assigned batches until their agreed completion and return conditions are met. Switch only the affected chat in either direction when warranted. If the chat cannot switch itself, immediately ask its lead or another authorized chat to switch it. Preserve the goal and verify the effective model and effort. Keep all safety and permission boundaries in force.
 Select supported model/effort settings explicitly or verify defaults; report
 unavailable settings instead of substituting an unapproved model. Route from
 observed accepted outcomes, all-worker and integration usage, elapsed time and

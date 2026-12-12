@@ -20,7 +20,11 @@ results. Neither model is preferred. Honor explicit user and batch assignments.
 Switch in either direction when warranted and verify the effective settings.
 Keep safety and access rules in force.
 
-For a human-authorized batch, use the message and return procedure in
+Game asset sourcing is a reason to consider prior Sol High results. It does
+not assign a whole project to Sol. A batch stays on its assigned model until
+its agreed conditions are met. There is no automatic return target.
+
+For an authorized Sol batch with an agreed return to Astra, use the message and return procedure in
 [coordination](../skills/orchestration/references/coordination.md#model-routing-and-return).
 The coordinator verifies each switch. The lead accepts the whole source batch
 before its return to Astra. Keep identifiers and live routing records outside Git.
