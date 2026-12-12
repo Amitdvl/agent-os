@@ -254,6 +254,8 @@ async function resolveContext(bundle, options, preferState = false) {
   const userHome = resolve(options.home ?? homedir());
   const stateDir = ensureUnder(userHome, options["state-dir"] ?? join(userHome, ".agent-os"), "state directory");
   const statePath = join(stateDir, "state.json");
+  const ledgerPath = await managedPathInfo(statePath, "file");
+  if (ledgerPath.status === "drift") throw new Error("managed-state ledger must be a regular file without symlink ancestors");
   const previousState = await readJson(statePath).catch((error) => {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -306,7 +308,9 @@ async function resolveContext(bundle, options, preferState = false) {
   const context = { bundle, options, userHome, stateDir, statePath, previousState, profile, packs, hosts, codexHome, claudeHome, localToolsRoot, vaultDir, configPath, config, hostContract, hostContractPath };
   if (hostContract) {
     context.hostContractDigest = await hostContractFingerprint(context);
-    if (persistedContract && !options["host-contract"] && (persistedContract.path !== hostContractPath || persistedContract.digest !== context.hostContractDigest)) throw new Error("host contract source or selection drifted; review and explicitly select --host-contract before updating");
+    context.hostContractDrift = Boolean(persistedContract && (persistedContract.path !== hostContractPath || persistedContract.digest !== context.hostContractDigest
+      || persistedHosts && JSON.stringify(persistedHosts) !== JSON.stringify(hosts.map(host => host.id))));
+    if (context.hostContractDrift && !options["host-contract"]) throw new Error("host contract source or selection drifted; review and explicitly select --host-contract before updating");
   }
   return context;
 }
@@ -350,6 +354,24 @@ function launcherPath(context) {
 
 function canonicalLauncherTarget() {
   return join(REPO_ROOT, "bin", platform() === "win32" ? "agent-os.cmd" : "agent-os");
+}
+
+// Resolve the existing portion of a future link's parent, including macOS's
+// standard /var alias, before computing a relative path out of that directory.
+async function launcherLinkTarget(path) {
+  if (await symlinkAncestor(path)) return relative(dirname(path), canonicalLauncherTarget());
+  let parent = dirname(path);
+  const missing = [];
+  while (true) {
+    try { return relative(join(await realpath(parent), ...missing), canonicalLauncherTarget()); }
+    catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      const next = dirname(parent);
+      if (next === parent) throw error;
+      missing.unshift(relative(next, parent));
+      parent = next;
+    }
+  }
 }
 
 function renderWindowsLauncher() {
@@ -421,34 +443,55 @@ function managedRecord(previousState, path) {
 }
 
 async function symlinkAncestor(path) {
-  let current = dirname(path);
-  while (true) {
+  const ancestors = [];
+  for (let current = dirname(resolve(path)); ; current = dirname(current)) {
+    ancestors.push(current);
+    if (dirname(current) === current) break;
+  }
+  // Check parents before descendants so inspection never traverses a rejected
+  // parent link on its way to a supposedly managed child.
+  for (const current of ancestors.reverse()) {
     try {
-      if ((await lstat(current)).isSymbolicLink()) {
+      const info = await lstat(current);
+      if (info.isSymbolicLink()) {
         // macOS exposes standard temporary/config roots through these exact
         // system aliases. They are not a redirected package or state folder.
         const systemAlias = platform() === "darwin" && ["/var", "/tmp", "/etc"].includes(current)
           && await realpath(current) === `/private${current}`;
         if (!systemAlias) return current;
-      }
+      } else if (!info.isDirectory()) return current;
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    const parent = dirname(current);
-    if (parent === current) return null;
-    current = parent;
+  }
+  return null;
+}
+
+async function managedPathInfo(path, kind) {
+  try {
+    if (await symlinkAncestor(path)) return { status: "drift", reason: "refusing target through symlink ancestor" };
+    const info = await lstat(path);
+    if (kind === "symlink" ? !info.isSymbolicLink() : !info.isFile()) {
+      return { status: "drift", reason: kind === "symlink" ? "expected a symlink" : "expected a regular file, not a symlink or directory" };
+    }
+    return { status: "ok", info };
+  } catch (error) {
+    if (error.code === "ENOENT") return { status: "missing" };
+    if (["ENOTDIR", "ELOOP"].includes(error.code)) return { status: "drift", reason: "managed path has an invalid ancestor" };
+    throw error;
   }
 }
 
 // A checkout-linked skill is managed at its discovery link, never by adopting
 // files through that link (which would let update/uninstall mutate the source).
 async function canonicalSourceLink(path, sourceRoot, id, context) {
+  if (await symlinkAncestor(path)) return null;
   let info;
   try { info = await lstat(path); } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
-  if (!info.isSymbolicLink() || await symlinkAncestor(path)) return null;
+  if (!info.isSymbolicLink()) return null;
   let target;
   try { target = await realpath(path); } catch (error) {
     if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) return null;
@@ -472,13 +515,8 @@ async function canonicalSourceLink(path, sourceRoot, id, context) {
 }
 
 async function classifyOperation(operation, previousState, adoptExisting = false) {
-  const ancestor = await symlinkAncestor(operation.path);
-  if (ancestor) return { ...operation, status: "conflict", reason: "refusing target through symlink ancestor" };
-  if (operation.kind !== "symlink") {
-    try {
-      if (!(await lstat(operation.path)).isFile()) return { ...operation, status: "conflict", reason: "expected a regular file, not a symlink or directory" };
-    } catch (error) { if (error.code !== "ENOENT") throw error; }
-  }
+  const integrity = await managedPathInfo(operation.path, operation.kind);
+  if (integrity.status === "drift") return { ...operation, status: "conflict", reason: integrity.reason };
   if (operation.kind === "symlink") {
     let currentTarget = null;
     let currentKind = null;
@@ -501,6 +539,13 @@ async function classifyOperation(operation, previousState, adoptExisting = false
       return { ...operation, status: currentTarget === operation.linkTarget ? "adopt" : "replace-adopted-link", currentTarget };
     }
     if (currentKind === "symlink" && previous?.linkTarget !== currentTarget) return { ...operation, status: "conflict", reason: "managed symlink drifted", currentTarget };
+    if (currentKind === "symlink") {
+      try { await realpath(operation.path); }
+      catch (error) {
+        if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) return { ...operation, status: "conflict", reason: "managed symlink target is missing or invalid", currentTarget };
+        throw error;
+      }
+    }
     return { ...operation, status: currentTarget === operation.linkTarget ? "unchanged" : "create", currentTarget };
   }
   const current = await readText(operation.path, null);
@@ -619,7 +664,7 @@ async function buildPlan(context, preserveUnselected = true) {
   operations.push({ kind: "file", path: join(context.localToolsRoot, "registry.json"), content: renderRegistry(tools, context), id: "local-tools:registry" });
   const launcher = launcherPath(context);
   if (platform() === "win32") operations.push({ kind: "file", path: launcher, content: renderWindowsLauncher(), id: "agent-os:launcher" });
-  else operations.push({ kind: "symlink", path: launcher, linkTarget: relative(dirname(launcher), canonicalLauncherTarget()), adoptableTarget: canonicalLauncherTarget(), id: "agent-os:launcher" });
+  else operations.push({ kind: "symlink", path: launcher, linkTarget: await launcherLinkTarget(launcher), adoptableTarget: canonicalLauncherTarget(), id: "agent-os:launcher" });
   for (const tool of tools) {
     const variant = context.hostContract?.variants.tools?.[tool.id];
     operations.push({ kind: "file", path: join(context.localToolsRoot, "tools", tool.id, "SKILL.md"), content: variant ? await readText(variant.skillSource) : renderToolSkill(tool, sourceMap.get(tool.source)), id: `local-tools:tool:${tool.id}` });
@@ -1003,8 +1048,18 @@ async function instructionReconciliationPlan(context) {
     const hostHome = host.id === "codex" ? context.codexHome : context.claudeHome;
     const path = join(hostHome, host.instructionFile);
     const previous = managedRecord(context.previousState, path);
+    const integrity = await managedPathInfo(path, "managed-block");
+    if (integrity.status !== "ok") {
+      operations.push({ id: `${host.id}:instructions`, kind: "managed-block", path, status: "conflict", reason: integrity.reason ?? "managed instruction block is missing" });
+      continue;
+    }
     const current = await readText(path, null);
-    const existing = current === null ? null : extractBlock(current);
+    let existing;
+    try { existing = current === null ? null : extractBlock(current); }
+    catch (error) {
+      operations.push({ id: `${host.id}:instructions`, kind: "managed-block", path, status: "conflict", reason: error.message });
+      continue;
+    }
     if (!previous || previous.kind !== "managed-block") {
       operations.push({ id: `${host.id}:instructions`, kind: "managed-block", path, status: "conflict", reason: "instruction block is not ledger-owned" });
     } else if (!existing) {
@@ -1023,6 +1078,9 @@ async function applyInstructionReconciliation(context, plan) {
   const conflicts = plan.filter((item) => item.status === "conflict");
   if (conflicts.length) throw new Error(`refusing instruction reconciliation with ${conflicts.length} conflict(s)`);
   if (!plan.some((item) => item.status === "adopt")) return context.previousState;
+
+  const checked = await instructionReconciliationPlan(context);
+  if (JSON.stringify(checked) !== JSON.stringify(plan)) throw new Error("instruction reconciliation targets changed; preview again");
 
   const blockHashes = new Map(plan.map((item) => [item.path, hash(item.block)]));
   const state = {
@@ -1081,7 +1139,15 @@ async function ownershipReconciliationPlan(context) {
     if (item.kind === "symlink") {
       if (!info?.isSymbolicLink()) reason = "expected discovery symlink is missing or replaced";
       else if (await readlink(item.path) !== item.linkTarget) reason = "discovery symlink differs from the declared target";
-      else record = { id: item.id, kind: item.kind, path: item.path, linkTarget: item.linkTarget };
+      else {
+        try {
+          await realpath(item.path);
+          record = { id: item.id, kind: item.kind, path: item.path, linkTarget: item.linkTarget };
+        } catch (error) {
+          if (!["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) throw error;
+          reason = "discovery symlink target is missing or invalid";
+        }
+      }
     } else if (!info?.isFile() || info.isSymbolicLink()) {
       reason = "expected regular file is missing or replaced";
     } else if (item.kind === "managed-block") {
@@ -1310,47 +1376,62 @@ function toolReadiness(tool, available, vault, authMethods, permissionRequiremen
 async function stateHealth(context) {
   const managed = [];
   const drift = [];
+  if (context.hostContractDrift) drift.push({ path: context.hostContractPath, status: "drift", scope: "host-contract", reason: "host contract source or selection drifted" });
+  for (const item of context.previousState?.managed ?? []) {
+    let status = "drift";
+    const validPath = typeof item.path === "string" && isAbsolute(item.path) && resolve(item.path) === item.path
+      && (item.path === context.userHome || item.path.startsWith(context.userHome + sep));
+    if (validPath && ["file", "managed-block", "symlink"].includes(item.kind)) {
+      status = (await managedPathInfo(item.path, item.kind)).status;
+      if (status === "ok") {
+        try {
+          if (item.kind === "symlink") {
+            if (await readlink(item.path) !== item.linkTarget) status = "drift";
+            else await realpath(item.path);
+          } else {
+            const current = await readText(item.path);
+            if (item.kind === "managed-block") {
+              const block = extractBlock(current);
+              if (!block || hash(block.text) !== item.blockHash) status = "drift";
+            } else if (hash(current) !== item.hash) status = "drift";
+          }
+        } catch (error) {
+          if (error.code === "ENOENT") status = item.kind === "symlink" ? "broken-target" : "missing";
+          else if (["ENOTDIR", "ELOOP", "EISDIR"].includes(error.code) || !error.code) status = "drift";
+          else throw error;
+        }
+      }
+    }
+    const entry = { path: typeof item.path === "string" ? displayPath(context, item.path) : "invalid managed target", status };
+    managed.push(entry);
+    if (status !== "ok") drift.push(entry);
+  }
   for (const host of context.hosts) {
     const hostHome = host.id === "codex" ? context.codexHome : context.claudeHome;
     const root = join(hostHome, host.skillDirectory);
     let entries = [];
-    try { entries = await readdir(root, { withFileTypes: true }); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    try {
+      if (await symlinkAncestor(join(root, "probe"))) continue;
+      entries = await readdir(root, { withFileTypes: true });
+    } catch (error) { if (!["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) throw error; }
     for (const entry of entries.filter((item) => item.isSymbolicLink())) {
       const path = join(root, entry.name);
+      const owned = managedRecord(context.previousState, path);
+      // The ledger check above must win before discovery reads a replaced link.
+      if (owned && (owned.kind !== "symlink" || managed.find(item => item.path === displayPath(context, path))?.status !== "ok")) continue;
+      if (!owned && (context.previousState?.managed ?? []).some(item => typeof item.path === "string" && item.path.startsWith(path + sep))) continue;
       let status = "ok";
       try {
         await realpath(path);
-        if (await readText(join(path, "SKILL.md"), null) === null) status = "missing-entrypoint";
+        if (!(await stat(join(path, "SKILL.md"))).isFile()) status = "missing-entrypoint";
       } catch (error) {
-        if (["ENOENT", "ENOTDIR"].includes(error.code)) status = "broken-target";
+        if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) status = "broken-target";
         else throw error;
       }
       if (status !== "ok") drift.push({ path: displayPath(context, path), status, scope: "host-skill" });
     }
   }
-  if (!context.previousState) return { installed: false, managed, drift };
-  for (const item of context.previousState.managed ?? []) {
-    let status = "ok";
-    if (item.kind === "symlink") {
-      try {
-        const info = await lstat(item.path);
-        status = !info.isSymbolicLink() ? "drift" : (await readlink(item.path)) === item.linkTarget ? "ok" : "drift";
-      } catch (error) {
-        if (error.code === "ENOENT") status = "missing";
-        else throw error;
-      }
-    } else {
-      const current = await readText(item.path, null);
-      if (current === null) status = "missing";
-      else if (item.kind === "managed-block") {
-      const block = extractBlock(current);
-      if (!block || hash(block.text) !== item.blockHash) status = "drift";
-      } else if (hash(current) !== item.hash) status = "drift";
-    }
-    managed.push({ path: displayPath(context, item.path), status });
-    if (status !== "ok") drift.push({ path: displayPath(context, item.path), status });
-  }
-  return { installed: true, managed, drift };
+  return { installed: Boolean(context.previousState), managed, drift };
 }
 
 function cutoverStatePath(context) {

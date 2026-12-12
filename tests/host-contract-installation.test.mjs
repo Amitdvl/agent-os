@@ -228,6 +228,11 @@ test('host-contract source and selector drift refuse default update before any p
   const source = join(f.repo, f.selection.variants.skills['goal-prompt'].path);
   const originalSource = await readFile(source);
   await writeFile(source, `${originalSource}\nUnreviewed source drift.\n`);
+  const explicit = [...f.args, '--host-contract', SELECTOR];
+  const status = run(f.repo, ['status', ...explicit]);
+  assert.ok(status.drift.some(item => item.scope === 'host-contract' && item.status === 'drift'));
+  const doctor = JSON.parse(run(f.repo, ['doctor', ...explicit], 1).stdout);
+  assert.equal(doctor.coreChecks.find(item => item.id === 'managed-state').ok, false);
   assert.match(run(f.repo, ['update', ...f.args, '--apply'], 1).stderr, /host contract source or selection drifted/);
   assert.deepEqual(await readFile(f.state), before);
   assert.deepEqual(await readFile(target), unchanged);

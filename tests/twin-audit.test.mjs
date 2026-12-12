@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, win32 } from "node:path";
 import test from "node:test";
@@ -166,6 +166,21 @@ test("twin audit requires the installed guided profile's matching topic files", 
   assert.equal(missing.status, "topic-missing");
   assert.equal(missing.topic, "supervision");
   await writeFile(topic, original);
+
+  // All bytes remain identical, including when an ancestor of both files moves.
+  for (const [path, type, status] of [
+    [topic, "file", "topic-mismatch"],
+    [dirname(topic), "dir", "topic-mismatch"],
+    [fixture.instructions, "file", "root-mismatch"],
+    [dirname(fixture.instructions), "dir", "root-mismatch"],
+  ]) {
+    const moved = join(root, "substitute");
+    await rename(path, moved);
+    await symlink(moved, path, type);
+    assert.equal(audit(1).instructionBlock.status, status, path);
+    await rm(path);
+    await rename(moved, path);
+  }
   assert.equal(audit(0).ok, true);
 });
 

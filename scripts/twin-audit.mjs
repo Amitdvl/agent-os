@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
-import { lstat, realpath, readdir, readFile, readlink } from "node:fs/promises";
+import { access, lstat, realpath, readdir, readFile, readlink, stat } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { homedir } from "node:os";
+import { homedir, platform } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,6 +38,33 @@ function strictKeys(value, allowed, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
   const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
   if (unknown.length) throw new Error(`${label} has unknown fields: ${unknown.join(", ")}`);
+}
+
+// Validate the complete path before opening a managed file. Only the exact
+// platform aliases and an explicitly verified discovery link may be traversed.
+async function regularPathStatus(path, discovery = null) {
+  const parents = [];
+  for (let parent = dirname(resolve(path)); ; parent = dirname(parent)) {
+    parents.push(parent);
+    if (dirname(parent) === parent) break;
+  }
+  try {
+    for (const parent of parents.reverse()) {
+      const info = await lstat(parent);
+      if (info.isSymbolicLink()) {
+        const systemAlias = platform() === "darwin" && ["/var", "/tmp", "/etc"].includes(parent)
+          && await realpath(parent) === `/private${parent}`;
+        const declaredLink = discovery && parent === discovery.path
+          && (!discovery.target || await realpath(parent) === await realpath(discovery.target));
+        if (!systemAlias && !declaredLink) return "root-mismatch";
+      } else if (!info.isDirectory()) return "root-mismatch";
+    }
+    return (await lstat(path)).isFile() ? "match" : "root-mismatch";
+  } catch (error) {
+    if (error.code === "ENOENT") return "missing";
+    if (["ENOTDIR", "ELOOP"].includes(error.code)) return "root-mismatch";
+    throw error;
+  }
 }
 
 export async function sourcePath(path, label, root = ROOT) {
@@ -182,10 +210,11 @@ function registryRecords(text, registryPath) {
 async function readableStatus(path) {
   if (!path) return "not-declared";
   try {
-    await readFile(path, "utf8");
+    if (!(await stat(path)).isFile()) return "not-file";
+    await access(path, fsConstants.R_OK);
     return "readable";
   } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes(error.code)) return "missing";
+    if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) return "missing";
     throw error;
   }
 }
@@ -258,8 +287,9 @@ async function auditInstructionBlock(instructions, selection, liveInstructions, 
     for (const [id, { text }] of topics) {
       const path = join(directory, id + ".md");
       try {
-        if (!(await lstat(directory)).isDirectory() || !(await lstat(path)).isFile()
-            || await readFile(path, "utf8") !== text + "\n") {
+        const integrity = await regularPathStatus(path);
+        if (integrity === "missing") return { status: "topic-missing", profile: profileId, topic: id };
+        if (integrity !== "match" || await readFile(path, "utf8") !== text + "\n") {
           return { status: "topic-mismatch", profile: profileId, topic: id };
         }
       } catch (error) {
@@ -276,10 +306,13 @@ async function auditInstructionBlock(instructions, selection, liveInstructions, 
 }
 
 async function commandIds(root) {
+  if (await regularPathStatus(join(root, ".agent-os-probe")) === "root-mismatch") return [];
   const entries = await readdir(root, { withFileTypes: true });
   const ids = await Promise.all(entries.filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map(async (entry) => {
     try {
-      await readFile(join(root, entry.name, "SKILL.md"), "utf8");
+      const path = join(root, entry.name, "SKILL.md");
+      if (!(await stat(path)).isFile()) return null;
+      await access(path, fsConstants.R_OK);
       return entry.name;
     } catch (error) {
       if (error.code === "ENOENT") return null;
@@ -290,6 +323,7 @@ async function commandIds(root) {
 }
 
 async function auditSkillRootLinks(root) {
+  if (await regularPathStatus(join(root, ".agent-os-probe")) === "root-mismatch") return [{ root, livePath: root, status: "root-mismatch", rawTarget: null, resolvedTarget: null }];
   let entries;
   try {
     entries = await readdir(root, { withFileTypes: true });
@@ -333,6 +367,7 @@ async function disabledSkillPaths(configPath) {
 }
 
 async function skillRecords(root, disabled) {
+  if (await regularPathStatus(join(root, ".agent-os-probe")) === "root-mismatch") return [];
   let entries;
   try { entries = await readdir(root, { withFileTypes: true }); } catch (error) { if (error.code === "ENOENT") return []; throw error; }
   const candidates = [];
@@ -353,7 +388,7 @@ async function skillRecords(root, disabled) {
     root,
     path,
     resolvedPath: await realpath(path),
-    name: skillName(await readFile(path, "utf8")),
+    name: await regularPathStatus(path, { path: dirname(path) }) === "match" ? skillName(await readFile(path, "utf8")) : null,
     enabled: !disabled.has(resolve(path)),
   })));
 }
@@ -401,6 +436,9 @@ export function isWithin(target, root, pathApi = { relative, sep, isAbsolute }) 
 }
 
 async function auditCommands(liveRoot, commands, forbidRoot, strictSources = false) {
+  if (await regularPathStatus(join(liveRoot, ".agent-os-probe")) === "root-mismatch") {
+    return { resolvedRoot: null, hostSkillIds: [], sources: commands.map(command => ({ id: command.id, livePath: join(liveRoot, command.id, "SKILL.md"), status: "root-mismatch", forbidden: false })) };
+  }
   const [resolvedRoot, resolvedForbiddenRoot] = await Promise.all([
     realpath(liveRoot),
     forbidRoot ? realpath(forbidRoot) : null,
@@ -412,6 +450,8 @@ async function auditCommands(liveRoot, commands, forbidRoot, strictSources = fal
     const expected = await readFile(expectedPath, "utf8");
     try {
       const resolvedPath = await realpath(path);
+      const integrity = await regularPathStatus(path, { path: dirname(path), target: strictSources ? dirname(expectedPath) : null });
+      if (integrity !== "match") return { id: command.id, expectedPath: relative(ROOT, expectedPath), livePath: path, resolvedPath, status: integrity, forbidden: Boolean(resolvedForbiddenRoot && isWithin(resolvedPath, resolvedForbiddenRoot)) };
       const content = await readFile(resolvedPath, "utf8");
       return {
         id: command.id,
@@ -438,9 +478,11 @@ async function auditCommands(liveRoot, commands, forbidRoot, strictSources = fal
   return { resolvedRoot, hostSkillIds, sources };
 }
 
-async function auditSkill(livePath, portablePath) {
+async function auditSkill(livePath, portablePath, strictSources = false) {
   if (!livePath) return { status: "missing", expectedPath: relative(ROOT, portablePath) };
   try {
+    const integrity = await regularPathStatus(livePath, { path: dirname(livePath), target: strictSources ? dirname(portablePath) : null });
+    if (integrity !== "match") return { livePath, expectedPath: relative(ROOT, portablePath), status: integrity };
     const [resolvedPath, liveContent, portableContent] = await Promise.all([
       realpath(livePath),
       readFile(livePath, "utf8"),
@@ -469,8 +511,12 @@ async function auditRenderedTools(liveRoot, tools, registryContracts, variants =
   return Promise.all(tools.map(async (tool) => {
     const livePath = join(liveRoot, tool.id, "SKILL.md");
     try {
-      const live = await readFile(livePath, "utf8");
       const routingPath = join(liveRoot, tool.id, "routing.md");
+      for (const path of [livePath, routingPath]) {
+        const integrity = await regularPathStatus(path);
+        if (integrity !== "match") return { id: tool.id, livePath, routingPath, status: integrity };
+      }
+      const live = await readFile(livePath, "utf8");
       const routing = await readFile(routingPath, "utf8");
       const variant = variants[tool.id];
       const source = variant?.routingSource ?? join(ROOT, "templates", "local-tools", tool.id, "routing.md");
@@ -507,6 +553,10 @@ async function auditPortableSkills(liveRoot, skills, includeCoreContracts = fals
     const files = await Promise.all(fileNames.map(async (file) => {
       try {
         const expectedFile = file === "SKILL.md" && skill.variantPath ? join(ROOT, skill.variantPath) : join(expectedDir, file);
+        const integrity = await regularPathStatus(join(liveRoot, skill.id, file), {
+          path: join(liveRoot, skill.id), target: includeCoreContracts ? expectedDir : null,
+        });
+        if (integrity !== "match") return { file, status: integrity };
         if (includeCoreContracts) {
           const source = await sourcePath(relative(ROOT, expectedFile), `selected ${skill.id}/${file}`);
           const liveFile = await realpath(join(liveRoot, skill.id, file));
@@ -531,6 +581,8 @@ async function auditPortableSkills(liveRoot, skills, includeCoreContracts = fals
 async function auditExactFile(livePath, expectedPath) {
   if (!livePath) return null;
   try {
+    const integrity = await regularPathStatus(livePath);
+    if (integrity !== "match") return { livePath, expectedPath: relative(ROOT, expectedPath), status: integrity };
     const [live, expected] = await Promise.all([readFile(livePath, "utf8"), readFile(expectedPath, "utf8")]);
     return { livePath, expectedPath: relative(ROOT, expectedPath), status: live === expected ? "match" : "content-mismatch" };
   } catch (error) {
@@ -553,13 +605,8 @@ async function auditContextRule(liveHome) {
   }
   if (!path) return null;
   try {
-    // Windows can spell the same directory with a short or long filename.
-    // Check the selected entries themselves for links or non-files.
-    for (let parent = dirname(resolve(path)); ; parent = dirname(parent)) {
-      if (!(await lstat(parent)).isDirectory()) return { livePath: path, status: "root-mismatch" };
-      if (dirname(parent) === parent) break;
-    }
-    if (!(await lstat(path)).isFile()) return { livePath: path, status: "root-mismatch" };
+    const integrity = await regularPathStatus(path);
+    if (integrity !== "match") return { livePath: path, status: integrity };
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
     return { livePath: path, status: "missing" };
@@ -594,13 +641,15 @@ async function main() {
   const liveCtx7Test = optionalPathOption("--live-ctx7-test");
   if (selection && (!liveToolRoot || !liveSkillRoot)) throw new Error("selection requires --live-tool-root and --live-skill-root for exact contract verification");
   const variantPath = (kind, id, fallback) => selection?.variants[kind]?.[id]?.source ?? join(ROOT, fallback);
+  const instructionIntegrity = await regularPathStatus(liveInstructions);
+  const registryIntegrity = await regularPathStatus(liveRegistry);
   const [registryText, instructions, inventory, portableCorePolicy, goalPromptAudit, orchestrationAudit] = await Promise.all([
-    readFile(liveRegistry, "utf8"),
-    readFile(liveInstructions, "utf8"),
+    registryIntegrity === "match" ? readFile(liveRegistry, "utf8") : "",
+    instructionIntegrity === "match" ? readFile(liveInstructions, "utf8") : "",
     readFile(join(ROOT, "manifest", "inventory-dispositions.json"), "utf8"),
     readFile(join(ROOT, "policies", "core.md"), "utf8"),
-    !selection || selection.skills.includes("goal-prompt") ? auditSkill(liveGoalPrompt, variantPath("skills", "goal-prompt", "skills/goal-prompt/SKILL.md")) : { status: "not-selected" },
-    !selection || selection.skills.includes("orchestration") ? auditSkill(liveOrchestration, variantPath("skills", "orchestration", "skills/orchestration/SKILL.md")) : { status: "not-selected" },
+    !selection || selection.skills.includes("goal-prompt") ? auditSkill(liveGoalPrompt, variantPath("skills", "goal-prompt", "skills/goal-prompt/SKILL.md"), Boolean(selection)) : { status: "not-selected" },
+    !selection || selection.skills.includes("orchestration") ? auditSkill(liveOrchestration, variantPath("skills", "orchestration", "skills/orchestration/SKILL.md"), Boolean(selection)) : { status: "not-selected" },
   ]);
   const liveTools = registryToolIds(registryText);
   const registryContracts = await auditRegistryContracts(registryRecords(registryText, liveRegistry), Boolean(selection));
@@ -628,7 +677,8 @@ async function main() {
   if (liveRules && !rulesAudit) {
     const expected = `${[...new Set(allTools.map((tool) => tool.binary))].sort().map((binary) => `prefix_rule(pattern=["${binary}"], decision="allow")`).join("\n")}\n`;
     try {
-      rulesAudit = { livePath: liveRules, status: (await readFile(liveRules, "utf8")) === expected ? "match" : "content-mismatch" };
+      const integrity = await regularPathStatus(liveRules);
+      rulesAudit = { livePath: liveRules, status: integrity !== "match" ? integrity : (await readFile(liveRules, "utf8")) === expected ? "match" : "content-mismatch" };
     } catch (error) {
       if (error.code === "ENOENT") rulesAudit = { livePath: liveRules, status: "missing" };
       else throw error;
@@ -649,7 +699,8 @@ async function main() {
   const uncoveredHostSkills = discoveredHostSkills.filter((id) => !knownHostSkills.has(id));
   // Include deferred rules only after verifying every installed topic byte for byte.
   const verifiedTopics = [];
-  const instructionBlock = await auditInstructionBlock(instructions, selection, liveInstructions, verifiedTopics);
+  const instructionBlock = instructionIntegrity === "match" ? await auditInstructionBlock(instructions, selection, liveInstructions, verifiedTopics)
+    : { status: instructionIntegrity, profile: null };
   const completeInstructions = [instructions, ...verifiedTopics].join("\n");
   const instructionSkillPaths = await Promise.all(referencedSkillPaths(completeInstructions, liveInstructions).map(async (path) => ({ path, status: await readableStatus(path) })));
   const instructionPresent = /^#+\s+(?:Agent OS )?Twin Synchronization\s*$/mi.test(completeInstructions);
@@ -705,6 +756,7 @@ async function main() {
   const missingLiveCompletionPhrases = selection ? [] : requiredCompletionPhrases.filter((phrase) => !normalizedInstructions.includes(phrase));
   const missingPortableCompletionPhrases = requiredCompletionPhrases.filter((phrase) => !normalizedPortableCore.includes(phrase));
   const failures = [];
+  if (registryIntegrity !== "match") failures.push(`live registry ${registryIntegrity}`);
   const contextRule = await auditContextRule(liveHome);
   if (contextRule && contextRule.status !== "match") failures.push(`independent Claude context rule: ${contextRule.status}`);
   if (missingTools.length) failures.push(`live tools missing from Agent OS: ${missingTools.join(", ")}`);
@@ -712,6 +764,7 @@ async function main() {
   for (const source of commandAudit.sources) {
     if (source.status === "missing") failures.push(`portable command missing from host skill root: ${source.id}`);
     if (source.status === "content-mismatch") failures.push(`portable command content mismatch: ${source.id}`);
+    if (source.status === "root-mismatch") failures.push(`portable command root-mismatch: ${source.id}`);
     if (source.forbidden) failures.push(`portable command resolves under forbidden root: ${source.id} -> ${source.resolvedPath}`);
   }
   for (const source of toolAudit) if (source.status !== "match") failures.push(`portable tool contract ${source.status}: ${source.id}`);
