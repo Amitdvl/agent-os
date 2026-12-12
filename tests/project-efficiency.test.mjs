@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -139,8 +139,9 @@ test('explicit preflight uses fixed argv and selected npm, and preserves child f
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.deepEqual(report.preflight.output.args, ['--preflight', '--profile', 'portable']);
-  assert.equal(report.preflight.output.npm, npm);
-  assert.equal(report.preflight.output.cwd, root);
+  // macOS resolves the temporary directory through /private/var.
+  assert.equal(report.preflight.output.npm, await realpath(npm));
+  assert.equal(report.preflight.output.cwd, await realpath(root));
   await writeFile(runner, 'console.log("complete stdout"); console.error("complete stderr"); process.exitCode=7;\n');
   const failed = cli(root, ['--preflight', '--npm', npm]);
   assert.equal(failed.status, 7);
