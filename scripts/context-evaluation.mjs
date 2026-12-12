@@ -29,6 +29,8 @@ export function providerUsage(record) {
   if (record.provider === 'codex') {
     for (const k of ['input_tokens', 'cached_input_tokens', 'output_tokens']) nonnegative(u[k], k);
     if (u.cached_input_tokens > u.input_tokens) throw new Error('cached input exceeds input');
+    if (u.total_tokens !== undefined && u.total_tokens !== sum(u.input_tokens, u.output_tokens))
+      throw new Error('usage mismatch');
     normalized = { uncachedInput: u.input_tokens - u.cached_input_tokens, cachedInput: u.cached_input_tokens, output: u.output_tokens, reasoning: u.reasoning_output_tokens ?? null };
   } else {
     for (const k of ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens']) nonnegative(u[k], k);
@@ -46,7 +48,7 @@ async function readCodexExecUsage(path) {
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   const lifecycle = ['thread.started', 'turn.started', 'turn.completed'];
   let stage = 0;
-  let usage;
+  let usage, thread;
   try {
     for await (const line of lines) {
       const text = line.trim();
@@ -55,6 +57,7 @@ async function readCodexExecUsage(path) {
       try { event = JSON.parse(text); }
       catch { throw new Error('invalid JSONL in Codex exec receipt'); }
       if (stage < lifecycle.length && event?.type === lifecycle[stage]) {
+        if (stage === 0) thread = event.thread_id;
         stage++;
         if (event.type === 'turn.completed') {
           usage = providerUsage({ provider: 'codex', id: 'receipt', usage: event.usage });
@@ -72,7 +75,27 @@ async function readCodexExecUsage(path) {
     stream.destroy();
   }
   if (!usage) throw new Error('Codex exec receipt has no completed turn');
-  return usage;
+  return {usage, thread};
+}
+
+// Some Codex exec clients report cumulative usage when resuming a thread.
+// Use only for verified adjacent cumulative snapshots of the same thread.
+export async function execDelta(current, prior) {
+  const {usage,thread} = await readCodexExecUsage(current);
+  if (!prior) return usage;
+  const before = await readCodexExecUsage(prior);
+  if (typeof thread !== 'string' || !thread || thread !== before.thread) throw new Error('receipt thread mismatch');
+  const delta = {};
+  for (const key of tokenFields) {
+    if (usage[key] === null || before.usage[key] === null) delta[key] = null;
+    else {
+      delta[key] = usage[key] - before.usage[key];
+      nonnegative(delta[key], key);
+    }
+  }
+  if (!(delta.uncachedInput || delta.cachedInput) || delta.reasoning > delta.output)
+    throw new Error('invalid cumulative delta');
+  return delta;
 }
 
 // All inputs are measurements and identifiers, never source text, prompts or tool output.
@@ -184,8 +207,8 @@ export function fixtures() {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length === 2 && args[0] === '--codex-exec-receipt') {
-    process.stdout.write(`${JSON.stringify(await readCodexExecUsage(args[1]))}\n`);
+  if ((args.length === 2 || (args.length === 4 && args[2] === '--after-receipt')) && args[0] === '--codex-exec-receipt') {
+    process.stdout.write(`${JSON.stringify(await execDelta(args[1],args[3]))}\n`);
     return;
   }
   let input;

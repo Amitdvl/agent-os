@@ -43,6 +43,7 @@ export async function context(args) {
       'agent-os context checkpoint show|save --store DIR --id ID [--after N] [--input FILE]',
       'agent-os context serve --root DIR (read-only stdio MCP)',
       'agent-os context trials | evaluate --input FILE',
+      'agent-os context profile --sessions DIR [--archive DIR] --from UTC --until UTC [--detail] [--ledger FILE]',
     ].join('\n'));
     return 0;
   }
@@ -53,6 +54,9 @@ export async function context(args) {
     const result = await query(root, cmd, options);
     if (cmd === 'project' && location.path) result.projectRoot = root;
     console.log(JSON.stringify(result));
+  } else if (cmd === 'profile') {
+    const { profileCommand } = await import('../../scripts/codex-profile.mjs');
+    console.log(JSON.stringify(await profileCommand(rest)));
   } else if (cmd === 'serve') {
     const opts = flags(rest);
     if (Object.keys(opts).some(k => k !== 'root')) throw new Error('serve accepts only --root');

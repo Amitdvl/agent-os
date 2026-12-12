@@ -55,6 +55,12 @@ the underlying design and audit evidence.
 Use the [release runbook](docs/releases.md) to publish, promote, audit, and recover
 Mac and Windows installations.
 
+## Measure Codex work
+
+Use the [finite efficiency checks](docs/codex-efficiency.md) to inspect a project,
+profile local responses, compare thread strategies and evaluate matched outcomes.
+Discover the commands with `node bootstrap/cli.mjs context project --route efficiency`.
+
 ## Maintainers: keep the twin current
 
 Agent OS is the privacy-preserving twin of its owner's reusable local workflow.

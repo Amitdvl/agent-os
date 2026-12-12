@@ -1,6 +1,12 @@
 {
   "version": 1,
   "routes": {
+    "efficiency": {
+      "instructions": ["docs/codex-efficiency.md"],
+      "commands": ["node bootstrap/cli.mjs context help", "node scripts/project-efficiency.mjs --help", "node scripts/thread-economics.mjs PLAN.json", "node scripts/outcome-comparison.mjs --input FILE"],
+      "inputs": ["scripts/codex-profile.mjs", "scripts/codex-pricing.mjs", "scripts/context-evaluation.mjs", "scripts/project-efficiency.mjs", "scripts/thread-economics.mjs", "scripts/outcome-comparison.mjs"],
+      "rules": ["Use finite windows only. Keep all measurements private. Standard equivalents cannot establish account usage."]
+    },
     "context": {
       "instructions": ["docs/context-efficiency.md", "skills/agent-os/references/context.md"],
       "commands": ["node bootstrap/cli.mjs context help", "node bootstrap/cli.mjs context trials"],

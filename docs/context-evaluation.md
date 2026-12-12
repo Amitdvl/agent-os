@@ -22,11 +22,16 @@ For an experiment using `codex exec --json`, save stdout for one invocation
 in a private task-local JSONL file. Capture stderr and the process exit status
 separately. After a successful exit, run
 `node scripts/context-evaluation.mjs --codex-exec-receipt FILE`. The command
-prints only the normalized `usage` object for the observed turn. Preserve
+prints the normalized counters in the receipt. A resumed invocation can report
+cumulative thread totals. Do not sum it with earlier receipts. When per-response
+records establish adjacent cumulative totals, add `--after-receipt PRIOR` to
+subtract the earlier snapshot of that same thread. Check the delta against
+the responses. Neither adjacency nor cumulative semantics can be inferred
+from the two files alone. With unknown semantics, withhold attribution. Preserve
 unknown reasoning as `null`. Supply model, effort, acceptance evidence, and
 any retries or other actors independently when building the comparison input.
 The reader rejects failed, incomplete, and concatenated event streams. The
-usage result describes a completed turn. Assess the outcome independently and
+receipt records turn completion. Assess the outcome independently and
 keep failed attempts in the experiment's accounting.
 
 ## Promoting a global default for savings
