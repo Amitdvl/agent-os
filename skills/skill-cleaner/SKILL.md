@@ -12,7 +12,10 @@ requests a specific reviewed cleanup.
 
 ## Workflow
 
-Run the full analyzer from the Agent OS checkout:
+Run the analyzer from the active Agent OS checkout. Compare observed clipping
+with the separate source-based estimate. The local `[skills]` setting
+`max_context_tokens` takes precedence over default modeling, up to 10,000.
+Explicit experiment flags override the estimate only.
 
 ```sh
 node --experimental-strip-types skills/skill-cleaner/scripts/skill-cleaner.ts --months 3

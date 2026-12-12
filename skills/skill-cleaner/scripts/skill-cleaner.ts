@@ -9,6 +9,7 @@ type Skill = {
   name: string;
   baseName: string;
   description: string;
+  sourceDescription?: string;
   path: string;
   realPath: string;
   dir: string;
@@ -357,6 +358,7 @@ function parseLiveSkills(live: LivePrompt): Skill[] {
       name,
       baseName,
       description,
+      sourceDescription: parsed.description,
       path: file,
       realPath,
       dir: path.dirname(file),
@@ -1050,6 +1052,27 @@ function codexBudgetedSkillCost(skills: Skill[], budgetTokens: number): {
   };
 }
 
+// Read only the supported scalar from the normal skills table. Explicit
+// experiment flags take precedence over the installed catalog limit.
+export function catalogLimit(text: string): number | null {
+  let table = "";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.split("#", 1)[0]!.trim();
+    if (line.startsWith("[")) table = line;
+    const match = table === "[skills]" ? /^max_context_tokens\s*=\s*([0-9_]+)$/.exec(line)
+      : table === "" ? /^skills\.max_context_tokens\s*=\s*([0-9_]+)$/.exec(line) : null;
+    if (match) {
+      const value = Number(match[1]!.replaceAll("_", ""));
+      return Number.isSafeInteger(value) && value > 0 ? Math.min(10000, value) : null;
+    }
+  }
+  return null;
+}
+
+export function observedClipping(source: string, rendered: string): boolean {
+  return source.length > rendered.length && source.startsWith(rendered.replace(/(?:…|\.\.\.)$/, ""));
+}
+
 function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
   const context = codexModelContext(model);
   const tokenRatio = numberArg(String(charsPerToken), 4);
@@ -1058,9 +1081,12 @@ function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
   const effectiveContextTokens = context.effectivePercent
     ? Math.floor(context.tokens * (context.effectivePercent / 100))
     : null;
-  const budgetTokens = Math.floor(context.tokens * (percent / 100));
+  const config = path.join(home, ".codex/config.toml");
+  const limit = !args.has("--budget-percent") && !contextTokensOverride && exists(config)
+    ? catalogLimit(fs.readFileSync(config, "utf8")) : null;
+  const budgetTokens = limit ?? Math.floor(context.tokens * (percent / 100));
   const effectiveBudgetTokens = effectiveContextTokens
-    ? Math.floor(effectiveContextTokens * (percent / 100))
+    ? limit ?? Math.floor(effectiveContextTokens * (percent / 100))
     : null;
   const codexCost = codexBudgetedSkillCost(
     skills,
@@ -1075,7 +1101,7 @@ function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
     contextSource: context.source,
     effectivePercent: context.effectivePercent,
     effectiveContextTokens,
-    budgetPercent: percent,
+    budgetPercent: limit ? 100 * limit / context.tokens : percent,
     budgetTokens,
     effectiveBudgetTokens,
     renderedLineChars,
@@ -1206,26 +1232,27 @@ function render(
   lines.push("");
 
   lines.push("## Skill Budget", "");
+  if (live) lines.push(`observed_clipped_descriptions: ${selected.filter(s => observedClipping(s.sourceDescription ?? "", s.description)).length}`);
   lines.push(`model: ${budget.model}`);
   lines.push(`context_tokens: ${formatNumber(budget.contextTokens)}`);
   lines.push(`context_source: ${budget.contextSource}`);
-  lines.push(`${budget.budgetPercent}%_budget_tokens: ${formatNumber(budget.budgetTokens)}`);
+  lines.push(`catalog_budget_tokens: ${formatNumber(budget.budgetTokens)}`);
   lines.push(`codex_cost_rule: ceil(utf8_bytes / ${budget.charsPerToken})`);
   lines.push(`unbudgeted_full_tokens: ${formatNumber(budget.unbudgetedFullTokens)}`);
   lines.push(`minimum_no_description_tokens: ${formatNumber(budget.minimumTokens)}`);
   lines.push(`budgeted_tokens_used: ${formatNumber(budget.budgetedTokens)}`);
-  lines.push(`used_of_2%_budget: ${formatOnePct(budget.budgetedBudgetUsedRatio)}`);
-  lines.push(`unbudgeted_used_of_2%_budget: ${formatOnePct(budget.unbudgetedBudgetUsedRatio)}`);
+  lines.push(`used_of_catalog_budget: ${formatOnePct(budget.budgetedBudgetUsedRatio)}`);
+  lines.push(`unbudgeted_used_of_catalog_budget: ${formatOnePct(budget.unbudgetedBudgetUsedRatio)}`);
   lines.push(`used_of_context: ${formatOnePct(budget.budgetedContextUsedRatio)}`);
-  lines.push(`remaining_2%_budget_tokens: ${formatNumber(budget.remainingBudgetTokens)}`);
+  lines.push(`remaining_catalog_budget_tokens: ${formatNumber(budget.remainingBudgetTokens)}`);
   lines.push(`included_skills_after_budget: ${budget.includedSkills}`);
   lines.push(`omitted_skills_after_budget: ${budget.omittedSkills}`);
   lines.push(`truncated_description_chars: ${formatNumber(budget.truncatedDescriptionChars)}`);
   if (budget.effectiveContextTokens && budget.effectiveBudgetTokens && budget.remainingEffectiveBudgetTokens != null) {
     lines.push(`effective_context_tokens: ${formatNumber(budget.effectiveContextTokens)} (${budget.effectivePercent}%)`);
-    lines.push(`effective_2%_budget_tokens: ${formatNumber(budget.effectiveBudgetTokens)}`);
-    lines.push(`used_of_effective_2%_budget: ${formatOnePct(budget.effectiveBudgetUsedRatio ?? 0)}`);
-    lines.push(`remaining_effective_2%_budget_tokens: ${formatNumber(budget.remainingEffectiveBudgetTokens)}`);
+    lines.push(`effective_catalog_budget_tokens: ${formatNumber(budget.effectiveBudgetTokens)}`);
+    lines.push(`used_of_effective_catalog_budget: ${formatOnePct(budget.effectiveBudgetUsedRatio ?? 0)}`);
+    lines.push(`remaining_effective_catalog_budget_tokens: ${formatNumber(budget.remainingEffectiveBudgetTokens)}`);
   }
   lines.push("");
 
@@ -1284,10 +1311,12 @@ function render(
 }
 
 function main(): void {
+  // Codex refreshes its system packages when it builds the prompt. Inspect
+  // the synchronized file set instead of comparing two different snapshots.
+  const live = livePrompt();
   const roots = discoverRoots();
   const skills = discoverSkills();
   const integrityIssues = skillEntryIssues(roots.filter((root) => !root.includes(`${path.sep}plugins${path.sep}cache`)));
-  const live = livePrompt();
   const liveSkills = live ? parseLiveSkills(live) : [];
   const selectedSkills = liveSkills.length > 0
     ? liveSkills
@@ -1295,7 +1324,9 @@ function main(): void {
   const logFiles = recentLogFiles();
   const usage = scanUsage([...skills, ...liveSkills], logFiles);
   const consideredSkills = includeAll ? skills : selectedSkills;
-  const budget = skillBudget(consideredSkills, liveMetadataOverhead(live));
+  const observed = liveSkills.filter(s => observedClipping(s.sourceDescription ?? "", s.description));
+  const budget = skillBudget(consideredSkills.map(s => s.sourceDescription
+    ? { ...s, description: s.sourceDescription, descChars: [...s.sourceDescription].length } : s), liveMetadataOverhead(live));
   const liveDuplicateNames = [...groupBy(liveSkills, (skill) => skill.name.normalize("NFKC").toLocaleLowerCase("en-US")).entries()]
     .filter(([, list]) => list.length > 1)
     .map(([name, list]) => ({ name, paths: list.map((skill) => skill.path).sort() }));
@@ -1317,6 +1348,7 @@ function main(): void {
       check: true,
       ok: Boolean(live && integrityIssues.length === 0 && liveDuplicateNames.length === 0 && omittedLiveSkills.length === 0 && budget.omittedSkills === 0),
       inventorySource: live ? "codex debug prompt-input" : "filesystem fallback",
+      observedClippedDescriptions: live ? observed.length : null,
       counts: { discovered: skills.length, live: selectedSkills.length },
       budget: {
         budgetTokens: budget.budgetTokens,
@@ -1330,6 +1362,7 @@ function main(): void {
       omittedLiveSkills,
     } : {
       skills: publicSkills(skills),
+      observedClippedDescriptions: live ? observed.length : null,
       selectedSkills: publicSkills(selectedSkills),
       inventorySource: live ? "codex debug prompt-input" : "filesystem fallback",
       usage: Object.fromEntries(usage),

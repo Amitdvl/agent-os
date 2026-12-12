@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
+  catalogLimit, observedClipping,
   compactDescription,
   parseFrontmatter,
   parseLiveSkillsPrompt,
@@ -175,4 +176,15 @@ test("namespaced disable selectors isolate a plugin from canonical and other plu
   }
   const restored = run('[[skills.config]]\nname = "build-web-apps:react-best-practices"\nenabled = true\n');
   assert.equal(restored.skills.find((skill: { path: string }) => skill.path === duplicate)?.enabled, true);
+});
+
+test("catalog budget uses the configured cap and distinguishes actual clipping", () => {
+  assert.equal(catalogLimit("[skills]\nmax_context_tokens = 9_000 # local"), 9000);
+  assert.equal(catalogLimit("skills.max_context_tokens=12000"), 10000);
+  assert.equal(catalogLimit("[[skills.config]]\nmax_context_tokens=1"), null);
+  assert.equal(catalogLimit("[skills]\nmax_context_tokens=0"), null);
+  assert.ok(observedClipping("Read the tool contract", "Read the…"));
+  assert.ok(observedClipping("Read the tool contract", ""));
+  assert.ok(!observedClipping("Read the tool contract", "Different"));
+  assert.ok(!observedClipping("Same", "Same"));
 });

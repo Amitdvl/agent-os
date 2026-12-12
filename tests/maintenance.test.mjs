@@ -22,6 +22,9 @@ test('one completed duty cannot clear the others or mark invalid attempts comple
   assert.equal(run('complete','tools','bad').status,1);
   assert.deepEqual(JSON.parse(run().stdout).due,['drift','tools','skills']);
   assert.equal(run('complete','drift','a'.repeat(40)).status,0);
+  assert.equal(run('complete','drift','b'.repeat(40)).status,0);
+  const lines = readFileSync(join(home,'.agent-os','maintenance','drift.jsonl'),'utf8').trim().split('\n');
+  assert.deepEqual(lines.map(line=>JSON.parse(line).revision),['a'.repeat(40),'b'.repeat(40)]);
   assert.deepEqual(JSON.parse(run().stdout).due,['tools','skills']);
 });
 
