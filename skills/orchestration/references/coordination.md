@@ -53,6 +53,13 @@ first and follow their links to full failures and independent evidence.
 
 ## Model routing and return
 
+The standing human assignment for all Mikmak work is GPT-6.1 Sol
+(`gpt-6.1-sol`) at High, including leads, workers, reviewers, coordination and
+automations. Verify effective settings. Keep this model through handoffs and
+later batches; no automatic Astra return or switching heartbeat applies.
+Only a later explicit human instruction changes the Mikmak assignment.
+The conditional routing procedures below apply to other work when authorized.
+
 When the human authorizes a model coordinator, workers immediately send
 ROUTE_REQUEST to that coordinator on a model limitation. Include the thread
 identifier, batch identifier, failed operation, evidence, bounded jobs and
