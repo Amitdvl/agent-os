@@ -26,14 +26,14 @@ Choose the topic that matches the current task. The linked policy files own the 
 
 | Topic | When to read it | Owning sources |
 | --- | --- | --- |
-| implementation | Before coding, planning a new repository, assigning tests, reporting checks or delivering a change. Require independent review for consequential security, persisted-data or release changes. Apply trunk-finish and respect scope limits. | [core](../policies/core.md) |
-| maintenance | Before changing reusable workflows, skills, commands, policies or local tools. Include the HUD, twin audit and publication requirements. | [core](../policies/core.md), [twin-sync](../policies/twin-sync.md) |
-| coordination | Before delegation, model selection, parallel work, deadlines or long runs. Check the eight-chat ceiling before opening chats. Use orchestration for independent tracks or consequential review. | [orchestration](../policies/orchestration.md) |
+| implementation | Before coding, planning a new repository, assigning tests, reporting checks or delivering a change. | [core](../policies/core.md) |
+| maintenance | Before changing reusable workflows, skills, commands, policies or local tools. | [core](../policies/core.md), [twin-sync](../policies/twin-sync.md) |
+| coordination | Before delegation, model selection, parallel work, deadlines or long runs. | [orchestration](../policies/orchestration.md) |
 | projects | When starting, resuming or expanding substantial Codex work, organize and verify project membership. | [orchestration](../policies/orchestration.md) |
-| supervision | Before proposing or operating goal-supervisor. Require separate human approval for shared installs, machine changes and major scope expansion. | [orchestration](../policies/orchestration.md) |
+| supervision | Before proposing or operating goal-supervisor. | [orchestration](../policies/orchestration.md) |
 | automation | When scheduling work or a later wake-up would help, including thread heartbeats and their cleanup. | [strict-portable](../policies/strict-portable.md) |
-| resources | Before app builds, artifact cleanup or memory recovery. Preserve unrelated work and ask before closing user apps or changing system settings. | [core](../policies/core.md) |
-| evidence | Before evaluating or promoting a global efficiency default. Continuous collection requires explicit opt-in. | [core](../policies/core.md) |
+| resources | Before app builds, artifact cleanup or memory recovery. | [core](../policies/core.md) |
+| evidence | Before evaluating or promoting a global efficiency default. | [core](../policies/core.md) |
 | ui | Before declaring UI access blocked or when screenshots are unreliable. | [core](../policies/core.md) |
 | research | Before selecting tools, comparing products or making capability claims. | [core](../policies/core.md) |
 

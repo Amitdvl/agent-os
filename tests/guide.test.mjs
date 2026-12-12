@@ -135,11 +135,26 @@ test("guide rejects invalid bounds, unsupported actions and arbitrary file reads
 test("topic configuration rejects deferring safeguards and overlapping or stale rules", async () => {
   for (const [selectors, error] of [
     [{ focus: ["*"] }, /cannot defer policy/i],
-    [{ core: ["*"] }, /overlapping/i],
+    [{ core: ["*"] }, /wildcard/i],
+    [{ core: ["## Implementation test ownership"] }, /overlapping/i],
     [{ core: ["- absent clause"] }, /expected one match/i],
   ]) {
     const policies = JSON.parse(read("manifest/policies.json"));
     policies.topics.push({ id: "extra", when: "Test only", selectors });
+    await assert.rejects(policyViews(root, { policies, profiles: { profiles: manifest("profiles") } }), error);
+  }
+});
+
+test("startup duties, triggers and selected policy text require joint review", async () => {
+  for (const [mutate, error] of [
+    [row => { row.always = []; }, /startup duties/],
+    [row => { row.always[0] += " Changed."; }, /Review implementation/],
+    [row => { row.when += " Changed."; }, /Review implementation/],
+    [row => { row.selectors.core.pop(); }, /Review implementation/],
+    [row => { row.selectors.core = "bad"; }, /Invalid guide selectors/],
+  ]) {
+    const policies = JSON.parse(read("manifest/policies.json"));
+    mutate(policies.topics.find(row => row.id === "implementation"));
     await assert.rejects(policyViews(root, { policies, profiles: { profiles: manifest("profiles") } }), error);
   }
 });

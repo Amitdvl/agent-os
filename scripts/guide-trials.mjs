@@ -55,6 +55,31 @@ function scenarios(full) {
   }));
 }
 
+// Both views must carry these cues before any route is chosen. Use independent
+// expectations, not the same manifest that produced the candidate brief.
+const cues = {
+  implementation: [/choose test ownership/i, /require independent review/i, /persisted-data/i,
+    /trunk-finish/, /no-push/, /never (?:bypass protections or )?force-push/i],
+  maintenance: [/Awareness HUD/, /refresh and verify|refresh the page and verify/i, /configured (?:owner )?twin audit/i,
+    /grants no deployment authority|does not authorize deployment/i],
+  coordination: [/eight (?:active )?Codex App chats/i, /gpt-6.1-sol/, /gpt-6.3-astra/, /Mikmak/, /never (?:select|use) Ultra/i],
+  projects: [/verify (?:actual project )?membership/i, /supported (?:installed capabilities|controls)/i],
+  supervision: [/fresh independent final auditor/i, /explicit (?:human approval|approval of the concrete target)/i,
+    /before dispatch and execution/i],
+  automation: [/Codex App automations/, /thread heartbeat/, /stop condition/, /verify (?:the stopped state|when done)/],
+  resources: [/\.noindex/, /trashness/, /(?:approval|authorization).{0,100}closing user apps|close a user application.{0,140}authorization/i],
+  evidence: [/repeated (?:representative )?matched/, /account.{0,35}evidence/, /explicit opt-in/],
+  ui: [/Browser Use or Computer Use/, /peekaboo/],
+  research: [/credible alternatives/, /current installed interface/, /authoritative documentation/],
+};
+const cueCriteria = Object.values(cues).flat().map(String);
+
+function startupGaps(startup) {
+  const plain = startup.replace(/[*`]/g, "").replace(/\s+/g, " ");
+  return Object.entries(cues).flatMap(([topic, required]) =>
+    required.filter(pattern => !pattern.test(plain)).map(pattern => `${topic} cue ${pattern}`));
+}
+
 function guide(topic) {
   const args = topic ? ['--topic', topic] : ['--brief'];
   const run = spawnSync(process.execPath, ['bootstrap/cli.mjs', 'guide', ...args], {
@@ -81,7 +106,7 @@ export function runGuideTrials(fetch = guide) {
   for (let pass = 1; pass <= repetitions; pass++) {
     for (const { name, routes, always, required } of tasks) {
       const id = `${name}-${pass}`;
-      const criteria = digest(JSON.stringify({ name, always, required }));
+      const criteria = digest(JSON.stringify({ name, always, required, cueCriteria }));
       const order = cases.length % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate'];
       const row = { id, state, criteria, kind: 'research', order, routes };
       for (const arm of order) {
@@ -92,7 +117,7 @@ export function runGuideTrials(fetch = guide) {
         const startup = parts[0].replaceAll('\r\n', '\n');
         const delivered = parts.join('\n').replaceAll('\r\n', '\n');
         const missing = (rules, text) => Object.keys(rules).filter(key => !text.includes(rules[key]));
-        const lost = [...missing(always, startup), ...missing(required, delivered)];
+        const lost = [...startupGaps(startup), ...missing(always, startup), ...missing(required, delivered)];
         if (lost.length) failures.push(`${id} ${arm} missing: ${lost.join(', ')}`);
         if (source() !== full || (arm === 'baseline' && startup !== full))
           throw new Error(`${id} ${arm}: policy changed during measurement`);

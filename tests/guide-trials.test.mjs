@@ -56,6 +56,12 @@ test('even a single lost safeguard rejects the run despite meeting both byte tar
   assert.deepEqual(fault.summary.failures, ['routine-1 candidate missing: Secrets']);
   assert.equal(evaluate(fault).totals.candidate.accepted, 20);
 
+  // Even the coding case, which retrieves full publication instructions,
+  // must fail if the startup cue goes missing.
+  const hidden = runGuideTrials(topic => topic ? fetch(topic) : fetch(topic).replace('no-push', 'omitted'));
+  assert.equal(hidden.summary.accepted.candidate, 0);
+  assert.ok(hidden.summary.failures.includes('coding-1 candidate missing: implementation cue /no-push/'));
+
   const padded = runGuideTrials(topic => fetch(topic) + (topic ? '🌍'.repeat(10000) : ''));
   assert.equal(padded.summary.accepted.candidate, 21);
   assert.equal(padded.summary.passed, false);

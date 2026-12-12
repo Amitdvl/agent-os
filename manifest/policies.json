@@ -13,7 +13,14 @@
   "topics": [
     {
       "id": "implementation",
-      "when": "Before coding, planning a new repository, assigning tests, reporting checks or delivering a change. Require independent review for consequential security, persisted-data or release changes. Apply trunk-finish and respect scope limits.",
+      "reviewed": "c5a008e7a95297978ece28268cc886477bf533e684c12d242f55c41536ebc8db",
+      "when": "Before coding, planning a new repository, assigning tests, reporting checks or delivering a change.",
+      "always": [
+        "Choose test ownership before substantive implementation or suite expansion and revisit when scope grows. Actually assign one bounded cover-project worker for material independent coverage unless constrained. Require independent review for consequential security, persisted-data or release changes. Report unavailable review.",
+        "Deliver and verify the full agreed outcome. For new repositories and prompts, use a durable clean directory, isolated dependencies and generated files, private GitHub by default and upstream tracking during setup. Commit small verified changes to owned files only.",
+        "Apply `trunk-finish` after verification. Merge and push the default branch and confirm local and GitHub revisions match. Respect explicit draft, PR-only, local-only and no-push limits. No publishing for read-only work. Follow required PR, review and CI steps. Never bypass protections or force-push. Report blockers as unfinished.",
+        "Reuse suitable verification workflows. Assign a bounded worker for warranted new ones when available. Report source state, commands, exit status, skips, evidence and relevant runtime and inputs. Recheck freshness before reuse."
+      ],
       "selectors": {
         "core": [
           "## Implementation test ownership",
@@ -35,7 +42,13 @@
     },
     {
       "id": "maintenance",
-      "when": "Before changing reusable workflows, skills, commands, policies or local tools. Include the HUD, twin audit and publication requirements.",
+      "reviewed": "e651a180a435c3c01e5975bdd25a718146e814e31c97b180d186c9c2e28d2071",
+      "when": "Before changing reusable workflows, skills, commands, policies or local tools.",
+      "always": [
+        "Read tool-routing before CLI onboarding. Keep registry, canonical contracts, discovery links, catalog, vault requirements and binary allow rules in sync. Every reusable skill or slash command change requires an Awareness HUD Commands entry with name, purpose, invocation, source and status. Refresh and verify visibility or report incomplete.",
+        "Mirror portable behavior in Agent OS in the same task. Exclude private data, record machine-only exclusions and preserve live settings. Run validation, full tests, git diff --check and the configured owner twin audit. Commit and push the intended default branch. Publication grants no deployment authority.",
+        "Include Reusable workflow updates only for actual workflow changes. Report publication and, for skills or commands, Awareness HUD verification or its blocker."
+      ],
       "selectors": {
         "core": [
           "- **Mandatory command-registry step:** Whenever instructed",
@@ -43,13 +56,22 @@
           "- Before adding, installing, or standardizing"
         ],
         "twin-sync": [
-          "*"
+          "# Twin Synchronization",
+          "Treat the Agent OS source checkout",
+          "Before completion, run Agent OS validation",
+          "Mirror only portable contracts."
         ]
       }
     },
     {
       "id": "coordination",
-      "when": "Before delegation, model selection, parallel work, deadlines or long runs. Check the eight-chat ceiling before opening chats. Use orchestration for independent tracks or consequential review.",
+      "reviewed": "713825c2b75ac02a16a7e485232a82b348f93724fb2e214e26772087fbe2cb59",
+      "when": "Before delegation, model selection, parallel work, deadlines or long runs.",
+      "always": [
+        "Start routine work alone. Use orchestration for useful independent tracks or consequential review. Isolate writers. Lead owns integration, independent verification and acceptance. Preserve scope and human stops. Give direct handoffs with evidence when another owner must act. Use a supported clock for explicit short deadlines.",
+        "Check active counts before opening chats. Never exceed eight active Codex App chats across the app. Unknown count means reuse or wait. Internal agents without app chats do not count. Require authority and lifecycle benefit for separate chats. Report actual capacity.",
+        "All Mikmak work stays on GPT-6.1 Sol (gpt-6.1-sol) High unless explicitly changed by the human. Otherwise honor assignments and choose by task fit between GPT-6.3 Astra (gpt-6.3-astra) Medium (Low for routine) and Sol High. Keep batch return conditions. Verify effective settings. Report unavailable choices without substitution. Never use Ultra or dispatch GPT-5.6."
+      ],
       "selectors": {
         "orchestration": [
           "- Apply the core **Implementation test",
@@ -75,7 +97,11 @@
     },
     {
       "id": "projects",
+      "reviewed": "0addf8d287c7918c1bce4556d31998bac60641e4da850caf837871e629f7b4bb",
       "when": "When starting, resuming or expanding substantial Codex work, organize and verify project membership.",
+      "always": [
+        "Find or create a matching project without duplicates. Move only related chats, preserve their identity, history, host and checkout, and verify membership. Use supported controls only. Report any organization blocker and continue independent work."
+      ],
       "selectors": {
         "orchestration": [
           "- Substantial Codex projects, including multi-session",
@@ -86,7 +112,12 @@
     },
     {
       "id": "supervision",
-      "when": "Before proposing or operating goal-supervisor. Require separate human approval for shared installs, machine changes and major scope expansion.",
+      "reviewed": "d854f1e7984fe79642f2567028a98ede8d6b5ede2cc81ae12597b50414264e00",
+      "when": "Before proposing or operating goal-supervisor.",
+      "always": [
+        "Require explicit human opt-in covering delegation and separate chats. Ordinary approval, silence and preselection never count. Preserve pauses and stops. Use a persistent supervisor goal, #SV title and fresh independent final auditor. No unrequested budgets.",
+        "Under supervision, require explicit human approval for the concrete target and action before shared or global installs, updates or removals, machine configuration changes including remote hosts, or major scope expansions. Check before dispatch and execution. Pass actual approval evidence to workers. Broad approval, OS prompts and retrospective review cannot substitute."
+      ],
       "selectors": {
         "orchestration": [
           "- An approved `goal-supervisor` run keeps",
@@ -96,7 +127,11 @@
     },
     {
       "id": "automation",
+      "reviewed": "7fb8db3d180a860a3139408cd5e050fcc1c88b463bbd6dac7d0790f09526d824",
       "when": "When scheduling work or a later wake-up would help, including thread heartbeats and their cleanup.",
+      "always": [
+        "Default to Codex App automations for local and Codex requests. Create or reuse a thread heartbeat when materially useful. Check duplicates, set a stop condition, stop and verify when done. Preserve pauses and authority. If blocked, give the reason and a paste-ready alternative."
+      ],
       "selectors": {
         "strict-portable": [
           "- For local-machine or Codex workflow",
@@ -106,7 +141,11 @@
     },
     {
       "id": "resources",
-      "when": "Before app builds, artifact cleanup or memory recovery. Preserve unrelated work and ask before closing user apps or changing system settings.",
+      "reviewed": "0a3f393773000a9b6f545231fc901e576db6b33d5625d4820553ddba1cafe574",
+      "when": "Before app builds, artifact cleanup or memory recovery.",
+      "always": [
+        "Keep non-deployed Mac apps in ignored project-local .noindex output. Inventory before finishing. Protect active apps, unrelated work and requested evidence. For obsolete artifacts use /trashness with a fresh exact manifest and its authorization rules. Reclaim finished task resources first. Get approval before closing user apps or changing system settings."
+      ],
       "selectors": {
         "core": [
           "- When memory blocks work, reclaim",
@@ -118,7 +157,11 @@
     },
     {
       "id": "evidence",
-      "when": "Before evaluating or promoting a global efficiency default. Continuous collection requires explicit opt-in.",
+      "reviewed": "e041a60e045ba50bcbb1707f4d3b92660f376c87912316d04fca08bc50d5725a",
+      "when": "Before evaluating or promoting a global efficiency default.",
+      "always": [
+        "Set a metric and threshold in advance. Require repeated matched trials with independently verified acceptance, counting all actors, failures and retries. Require account evidence for quota claims and explicit opt-in for continuous collection."
+      ],
       "selectors": {
         "core": [
           "- Before promoting a global default"
@@ -127,7 +170,11 @@
     },
     {
       "id": "ui",
+      "reviewed": "8fcb6753c0e79191bfebfbb3717c3a8431063f3b4ae2785960ceec932e0a24fc",
       "when": "Before declaring UI access blocked or when screenshots are unreliable.",
+      "always": [
+        "Try supported Browser Use or Computer Use after ordinary access fails. Switch to Computer Use if attachment stalls. Use peekaboo for suspect screenshots. Start read-only, preserve authority and record the path tested."
+      ],
       "selectors": {
         "core": [
           "- Before declaring UI access blocked,"
@@ -136,7 +183,11 @@
     },
     {
       "id": "research",
+      "reviewed": "22de2d2a71ecff3a036755f268b37503624cdd54f8a8ee537d8e13760dc5dc25",
       "when": "Before selecting tools, comparing products or making capability claims.",
+      "always": [
+        "Clarify unclear outcomes and compare credible alternatives proportionately. Verify the current installed interface and authoritative documentation, including for named comparisons. Separate product limits from policy, access and configuration."
+      ],
       "selectors": {
         "core": [
           "- Before recommending or committing to",
