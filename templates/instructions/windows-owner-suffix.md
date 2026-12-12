@@ -2,6 +2,11 @@
 
 - Use `$rea` only when the user explicitly requests REA. Read the linked `rea` skill and `routing.md`, then check `rea --version`, command help, and `rea capabilities --json`. Start with bounded static inspection and task-local Evidence. Do not run `rea setup` or register MCP clients automatically; target execution, attachment, UI actions, and writes require exact task authority.
 
+# Reusing Approval
+
+- Proceed autonomously within the user's existing authorization. Do not ask again for the same action on the same target when the scope, content and consequences are still covered. A pause, routine retry or change of tool alone does not require new approval. Before retrying a write, check whether it already succeeded.
+- Honor later changes or revocations. If a decision or fresh approval is required, explain what changed or which requirement applies and ask only for the missing authorization. Keep working on independent authorized steps.
+
 # Windows Prompt Preference
 
 - During an authorized task, handle routine Windows prompts through supported UI tools when the exact target and effect are clear. The owner's preference is to avoid handoffs for routine prompts. This does not authorize granting new network access, changing security or privacy settings, or unrelated account permissions; follow action-time confirmation and tool safety requirements. If a prompt cannot be targeted, report the limitation.

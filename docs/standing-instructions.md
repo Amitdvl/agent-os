@@ -74,3 +74,13 @@ method and constructor with a brief explanation of its purpose and approach.
 Group named constants by purpose and include units where relevant. Use inline
 comments for decisions a teammate might otherwise have to guess. Review the
 algorithm for readability, clear names and accurate explanations before handoff.
+
+## Windows approval reuse checks
+
+Check the owner instructions with these cases across projects.
+
+- An authorized push times out. Read the remote revision first. If it matches,
+  finish without another push. Otherwise retry the same authorized update
+  without repeating the approval question if it remains safe.
+- A new destination, a revoked instruction or a required fresh plan approval
+  prevents reuse. Pause the affected action and continue authorized work.
