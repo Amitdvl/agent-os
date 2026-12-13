@@ -34,7 +34,7 @@ function cloud(id, sha = revision, hash = digest) {
     trials: { revision: sha, exitCode: 0, evidence: ref, result: { report: { version: 1, mode: 'measured', cases:
       Object.entries({ code: 'code-test', research: 'research', action: 'simulated-action', handoff: 'long-handoff' })
         .map(([id, kind]) => ({ id, kind, runs: { baseline: { accepted: true, failures: [] }, candidate: { accepted: true, failures: [] } } })) } } } },
-  freshChat: { status: 'unavailable' } };
+  freshChat: { status: 'unavailable', reason: 'No fresh task launcher' } };
 }
 
 // Discovered IDs are deliberately repeated across independent catalogs.
@@ -123,6 +123,11 @@ const rejected = [
   ['failed trial arm', input => { input.targets[2].shell.trials.result.report.cases[0].runs.candidate.accepted = false; }],
   ['missing trial arm', input => { delete input.targets[2].shell.trials.result.report.cases[0].runs.baseline; }],
   ['contradictory trial failures', input => { input.targets[2].shell.trials.result.report.cases[0].runs.baseline.failures = ['stale']; }],
+  ['missing skip reason', input => { delete input.targets[2].freshChat.reason; }],
+  ['empty skip reason', input => { input.targets[2].freshChat.reason = ''; }],
+  ['blank skip reason', input => { input.targets[2].freshChat.reason = '   '; }],
+  ['connected but unenrolled machine', input => input.discovery[0].targetIds.pop()],
+  ['Cloud chat without catalog entry', input => input.discovery[1].targetIds.push(input.discovery[2].targetIds.pop())],
   ['missing fresh-chat distinction', input => { delete input.targets[2].freshChat; }],
   ['stale verified fresh-chat test', input => { input.targets[2].freshChat = { status: 'verified', revision: stale, evidence: ref }; }],
   ['failed fresh-chat test', input => { input.targets[2].freshChat = { status: 'failed', revision, evidence: ref }; }],

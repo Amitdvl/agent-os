@@ -77,7 +77,7 @@ function cloudVerified(target, revision, digest) {
     shell.checkout?.revision === revision && shell.checkout.clean === true &&
     shell.cli?.fromCheckout === true && reference(shell.cli.evidence) &&
     shell.help?.revision === revision && shell.help.exitCode === 0 && reference(shell.help.evidence) &&
-    trialsVerified(shell.trials, revision) && (chat?.status === 'unavailable' ||
+    trialsVerified(shell.trials, revision) && ((chat?.status === 'unavailable' && reference(chat.reason)) ||
       (chat?.status === 'verified' && chat.revision === revision && reference(chat.evidence)));
 }
 
@@ -105,6 +105,10 @@ export function checkRollout(revision, evidence, digest) {
   if (evidence.discovery.some(entry => !sources.includes(entry?.source))) {
     add('discovery-source', 'Use the three declared discovery sources and reconcile their complete target sets.');
   }
+  // A connected chat cannot substitute for enrollment or a saved Cloud configuration.
+  const inventory = source => new Set(evidence.discovery.find(row => row?.source === source && Array.isArray(row.targetIds))?.targetIds);
+  const machines = inventory('enrolled-machines');
+  const cloud = inventory('cloud-catalog');
   const ids = new Set();
   const targets = [];
   const freshChat = { verified: 0, unavailable: 0 };
@@ -113,7 +117,8 @@ export function checkRollout(revision, evidence, digest) {
     const kind = kinds.includes(target?.kind) ? target.kind : 'unknown';
     const validId = reference(target?.id) && !ids.has(target.id);
     if (validId) ids.add(target.id);
-    const verified = validId && discovered.has(target.id) && target.status === 'verified' && noBlocks(target) &&
+    const inventoried = kind === 'cloud' ? cloud.has(target?.id) : machines.has(target?.id);
+    const verified = validId && inventoried && discovered.has(target.id) && target.status === 'verified' && noBlocks(target) &&
       (kind === 'cloud' ? cloudVerified(target, revision, digest) : kinds.includes(kind) && machineVerified(target, revision));
     targets.push({ target: label, kind, verified });
     if (!verified) add(`${label}-incomplete`, `Reconcile ${label} (${kind}) and collect exact-revision evidence; preserve holds and failures.`);
