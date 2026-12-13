@@ -43,7 +43,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 | Policy | Purpose |
 | --- | --- |
 | [core](../policies/core.md) | Task ownership, verification, workspace navigation, delivery, tool selection and completion. |
-| [external-actions](../policies/external-actions.md) | Authority, exact targets, confirmation, recoverable actions and readback. |
+| [external-actions](../policies/external-actions.md) | Standing Codex chat coordination, exact authority, recoverable actions and readback. |
 | [focus](../policies/focus.md) | Protected sites, allowed access and required responses to bypass requests. |
 | [freshness](../policies/freshness.md) | Sync and verify communication archives before answering or reporting writes. |
 | [orchestration](../policies/orchestration.md) | Projects, parallel work, model selection, deadlines, handoffs and supervisor consent. |

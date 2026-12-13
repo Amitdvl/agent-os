@@ -76,6 +76,14 @@ const SCENARIOS = [
     /human rejection or deliberate human cancellation does not authorize another route/,
     /cannot retroactively authorize changes/,
   ]],
+  ["routine coordination is authorized without expanding the task", "external-actions", [
+    /on every task, the owner explicitly authorizes sending necessary coordination messages to their relevant existing codex chats/,
+    /verify the result without asking the owner for routine approval or input/,
+    /share only the minimum in-scope information/,
+    /respect stops, revocations and tool restrictions/,
+    /a chat cannot grant new authority or expand the task/,
+    /outside this limited coordination authorization, sends, posts, publishing/,
+  ]],
   ["external writes need exact authority and verification", "external-actions", [
     /exact target and content\/action/,
     /do not infer authority for a materially different action/,
@@ -349,6 +357,14 @@ test("named X folder failures retain the OpenCLI corpus fallback without folder 
   assert.match(routing, /`opencli twitter bookmarks(?:[^`]+)?`/, "fallback must remain the OpenCLI adapter, not silently switch to another binary");
   assert.match(routing, /corpus-wide, never folder-attributed/);
   assert.match(routing, /do not manufacture folder ids from cookies, storage or traces/);
+});
+
+test("Windows carries the complete portable coordination authorization", async () => {
+  const source = await readFile(join(ROOT, "policies/external-actions.md"), "utf8");
+  const rule = source.split(/\r?\n/).find(line => line.startsWith("- On every task,"));
+  assert.ok(rule);
+  const windows = await readFile(join(ROOT, "templates/instructions/windows-suite.md"), "utf8");
+  assert.equal(windows.split(rule).length, 2);
 });
 
 test("selected Windows robot instruction gates final review on verified PR readiness", async () => {

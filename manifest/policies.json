@@ -2,7 +2,7 @@
   "version": 1,
   "policies": [
     {"id": "core", "path": "policies/core.md", "description": "Task ownership, verification, workspace navigation, delivery, tool selection and completion."},
-    {"id": "external-actions", "path": "policies/external-actions.md", "description": "Authority, exact targets, confirmation, recoverable actions and readback."},
+    {"id": "external-actions", "path": "policies/external-actions.md", "description": "Standing Codex chat coordination, exact authority, recoverable actions and readback."},
     {"id": "secrets", "path": "policies/secrets.md", "description": "Vault requirements, authentication, inventory, safe injection and privacy."},
     {"id": "freshness", "path": "policies/freshness.md", "description": "Sync and verify communication archives before answering or reporting writes."},
     {"id": "focus", "path": "policies/focus.md", "description": "Protected sites, allowed access and required responses to bypass requests."},
