@@ -173,3 +173,13 @@ test('Mac helper grouping identifies direct Node children without grouping unrel
   assert.equal(snapshot.groups.find(g => g.image === 'node').count, 1);
   assert.doesNotMatch(JSON.stringify(snapshot), /parent|pid|usr/);
 });
+
+test('Mac helper IDs classify matching Node and npm names only and remain private', () => {
+  const snapshot = mac({ ps: ' 101 1 1024 node\n 102 101 2048 node\n 103 1 4096 npm\n 104 1 2048 git\n 105 1 2048 node\n',
+    related: new Set(['101', '102', '103', '104', '106']) });
+  assert.deepEqual(snapshot.groups.find(g => g.image === 'XcodeBuildMCP (Node)'),
+    { image: 'XcodeBuildMCP (Node)', bytes: 7 * MiB, count: 3 });
+  assert.equal(snapshot.groups.find(g => g.image === 'node').count, 1);
+  assert.equal(snapshot.groups.find(g => g.image === 'git').count, 1);
+  assert.doesNotMatch(JSON.stringify(snapshot), /parent|pid|related/);
+});

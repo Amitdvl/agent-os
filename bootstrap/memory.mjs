@@ -34,7 +34,7 @@ export function parseWindows({ availableBytes, commitLimitBytes, committedBytes,
     metric: 'private', groups: summarize(processes) };
 }
 
-export function parseMac({ pressure, vm, swap, total, ps }) {
+export function parseMac({ pressure, vm, swap, total, ps, related = new Set() }) {
   // The sysctl returns dispatch flags, not the kernel's internal enum.
   const level = new Map([['1', 'normal'], ['2', 'warning'], ['4', 'critical']]).get(pressure.trim());
   const pageBytes = Number(vm.match(/page size of (\d+) bytes/u)?.[1]);
@@ -52,7 +52,9 @@ export function parseMac({ pressure, vm, swap, total, ps }) {
     const fields = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/u);
     if (!fields) continue;
     const [, pid, parent, rss, path] = fields;
-    const name = win32.basename(path.trim());
+    // ucomm is the kernel name. comm can contain a process-set npm title.
+    const name = related.has(pid) && /^(node|npm)$/iu.test(path.trim())
+      ? 'XcodeBuildMCP (Node)' : win32.basename(path.trim());
     if (/^xcodebuildmcp$/iu.test(name)) servers.add(pid);
     processes.push({ bytes: Number(rss) * 1024, name, parent });
   }
@@ -127,6 +129,18 @@ ConvertTo-Json -InputObject @($rows) -Depth 5 -Compress`;
   return samples.map(parseWindows);
 }
 
+// Keep the match inside pgrep. Only numeric IDs reach the collector.
+// Matching is diagnostic only, never proof of ownership or activity.
+function macHelpers() {
+  try {
+    const ids = read('/usr/bin/pgrep', ['-if', 'xcodebuildmcp']);
+    return new Set(ids.trim().split(/\s+/u).filter(id => /^\d+$/u.test(id)));
+  } catch (error) {
+    if (error.status === 1) return new Set(); // no matches
+    throw error;
+  }
+}
+
 async function collect(count, interval) {
   if (process.platform === 'win32') return windowsSamples(count, interval);
   if (process.platform !== 'darwin') return [];
@@ -137,7 +151,7 @@ async function collect(count, interval) {
     if (i) await delay(interval);
     samples.push(parseMac({ total, pressure: sysctl('kern.memorystatus_vm_pressure_level'),
       vm: read('/usr/bin/vm_stat', []), swap: sysctl('vm.swapusage'),
-      ps: read('/bin/ps', ['-axo', 'pid=,ppid=,rss=,comm=']) }));
+      related: macHelpers(), ps: read('/bin/ps', ['-axo', 'pid=,ppid=,rss=,ucomm=']) }));
   }
   return samples;
 }

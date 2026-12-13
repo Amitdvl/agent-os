@@ -40,8 +40,11 @@ basenames can reveal which applications are in use.
 1. Look for repeated servers, browser trees, build workers and Git processes.
    The last sample lists the largest groups plus selected tools. On Windows
    the XcodeBuildMCP label includes Node processes matching the tool name,
-   including launchers. On Mac it includes named executables and separately
-   labels their direct Node children. These are clues. Confirm executable,
+   including launchers. On Mac the collector uses kernel names because
+   process titles can include arguments. It labels Node and npm matches
+   from a private PID lookup, named helpers and their direct Node children.
+   Kernel names can be truncated and a helper may start or exit mid-sample.
+   These are clues. Confirm executable,
    parent chain, start time, task ownership, children and current activity
    locally. Protect private arguments, unsaved work and other sessions.
 2. Reuse an owned server where the protocol allows it. For a returning helper,
@@ -59,5 +62,5 @@ basenames can reveal which applications are in use.
    exit status, cleanup and retry outcomes. A snapshot can miss short bursts.
 
 See [Windows performance counters](https://learn.microsoft.com/windows/win32/api/psapi/ns-psapi-performance_information),
-[Mac memory pressure](https://support.apple.com/guide/activity-monitor/view-memory-usage-actmntr1004/mac)
+[Mac memory pressure](https://support.apple.com/en-nz/guide/activity-monitor/actmntr1004/10.14/mac/15.0)
 and [Git worktree management](https://git-scm.com/docs/git-worktree).
