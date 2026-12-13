@@ -128,6 +128,30 @@ is introduced. Keep frozen project verification checkouts on their recorded
 tool version and never silently mutate an executing controller. Project
 updates need their affected tests before acceptance.
 
+## Release frozen source ownership
+
+Runtime version 1.1.0 adds an explicit owner-only release for unchanged frozen
+source that still awaits verification. Carry a distinct same-owner reminder at
+the full frozen revision, then use the corrected metadata controller:
+
+~~~sh
+python -B PATH/worker.py release-claim SOURCE-ID --by OWNER --other REMINDER-ID --note "Keep verification outstanding while releasing unchanged source ownership"
+~~~
+
+The source enters nonterminal verification and the reminder enters
+verification-reminder. Original source, ownership, required checks, proofs and
+history remain visible. The reminder records the exact source relationship and
+missing gates. It receives no source claim, runtime permission or check credit.
+Release requires the recorded clean checkout, frozen ancestry and unchanged
+claimed files or directory contents. Explicit reopen must atomically reacquire
+all original paths before editing. A conflict leaves the records unchanged.
+
+Use the corrected metadata controller for both records. Older controllers refuse
+these editing and reminder-adoption transitions and may conservatively report an
+ownership conflict. Preserve existing running controllers and their original
+evidence identities. This optional lifecycle action does not relax independent
+terminal acceptance or implement a persistent chat/goal supervisor.
+
 ## Improve the template from an adopter
 
 Before completing a task that changes adopted workflow files, the responsible

@@ -5,7 +5,7 @@
       "id": "autonomous-delivery",
       "name": "Autonomous Delivery",
       "description": "Independent outcome ownership, scoped verification, direct peer review and continuous integration with attributable shared records.",
-      "latest": "1.0.1",
+      "latest": "1.1.0",
       "tags": [
         "engineering",
         "multi-agent",
@@ -153,6 +153,77 @@
           ],
           "releaseNotes": "Normalize equivalent checkout paths before handoff and execution root verification",
           "migration": "No configuration, permissions, runtime limits or data schema changes"
+        },
+        {
+          "version": "1.1.0",
+          "root": "templates/workflows/autonomous-delivery/1.1.0",
+          "components": [
+            {
+              "id": "core",
+              "requires": []
+            },
+            {
+              "id": "runtime",
+              "requires": [
+                "core"
+              ],
+              "python": "3.13"
+            },
+            {
+              "id": "examples",
+              "requires": [
+                "runtime"
+              ]
+            }
+          ],
+          "defaultComponents": [
+            "core"
+          ],
+          "defaults": {
+            "projectName": "this project"
+          },
+          "parameters": {
+            "projectName": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "platforms": [
+            "win32",
+            "darwin",
+            "linux"
+          ],
+          "node": 20,
+          "deprecated": false,
+          "files": [
+            {
+              "source": "workflow.md",
+              "target": ".agents/workflows/autonomous-delivery/workflow.md",
+              "component": "core"
+            },
+            {
+              "source": "worker.py",
+              "target": ".agents/workflows/autonomous-delivery/worker.py",
+              "component": "runtime"
+            },
+            {
+              "source": "worker_slots.py",
+              "target": ".agents/workflows/autonomous-delivery/worker_slots.py",
+              "component": "runtime"
+            },
+            {
+              "source": "runtime.json",
+              "target": ".agents/workflows/autonomous-delivery/runtime.json",
+              "component": "runtime"
+            },
+            {
+              "source": "route.json",
+              "target": ".agents/workflows/autonomous-delivery/route.json",
+              "component": "examples"
+            }
+          ],
+          "releaseNotes": "Add explicit owner-only frozen-claim release with unfinished verification reminders and conflict-safe reacquisition.",
+          "migration": "Use the corrected metadata controller for both new nonterminal states. Preserve pinned running controllers and historical receipts. No automatic claim release, runtime permission or gate credit is added."
         }
       ]
     }
