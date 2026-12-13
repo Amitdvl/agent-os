@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "profiles": {
+    "syntax": {
+      "enabled": false,
+      "runtimeHash": "",
+      "physicalGiB": 1,
+      "commitGiB": 1,
+      "slots": 1,
+      "timeoutSeconds": 30,
+      "qualification": {
+        "by": "",
+        "reference": "",
+        "scope": ""
+      }
+    },
+    "guard": {
+      "enabled": false,
+      "runtimeHash": "",
+      "physicalGiB": 1,
+      "commitGiB": 1,
+      "slots": 1,
+      "timeoutSeconds": 300,
+      "qualification": {
+        "by": "",
+        "reference": "",
+        "scope": ""
+      }
+    }
+  },
+  "handoffPolicy": {
+    "designationActors": [],
+    "receivers": []
+  }
+}

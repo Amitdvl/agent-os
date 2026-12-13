@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile, rename, rm, lstat, readdir, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { semanticContract, semanticContractHash, semanticTextHash } from "./lifecycle.mjs";
 
 const CATALOG = "manifest/workflow-templates.json";
 const classes = new Set(["general", "adapter", "project", "uncertain"]);
@@ -21,8 +22,9 @@ function parse(args) {
     if (flags.has(name)) options[name] = true;
     else { assert(args[i + 1] && !args[i + 1].startsWith("--"), "Missing --" + name); options[name] = args[++i]; }
   }
-  const common = ["project", "template", "id", "assessment", "classification", "reason", "input", "by", "regression", "compatibility", "decision", "note", "apply", "plan-digest", "other"];
+  const common = ["project", "template", "id", "assessment", "classification", "reason", "input", "incident", "by", "regression", "compatibility", "decision", "note", "apply", "plan-digest", "other"];
   assert(Object.keys(options).every(k => k === "action" || common.includes(k)), "Unknown improvement option");
+  assert(!options.incident || options.action === "assess", "Incident intake belongs to assess");
   return options;
 }
 
@@ -146,7 +148,34 @@ async function changes(project, id) {
 function publicAssessment(record) {
   return { id: record.id, template: record.snapshot.template, version: record.snapshot.templateVersion,
     classification: record.classification, reason: record.reason, changed: record.snapshot.files,
-    snapshotHash: digest(record.snapshot), status: record.status, next: record.next };
+    snapshotHash: digest(record.snapshot), status: record.status, next: record.next,
+    ...(record.snapshot.incident ? { incident: record.snapshot.incident, owner: record.snapshot.incident.owner } : {}) };
+}
+
+// Intake is an explicit sanitized lesson, never a conversation or project-file copy.
+async function snapshotFor(project, id, incidentPath) {
+  const snapshot = await changes(project, id);
+  if (!incidentPath) return snapshot;
+  const actual = await realpath(incidentPath), info = await lstat(actual);
+  assert(info.isFile() && info.size > 0 && info.size <= 32768, "Incident must be bounded JSON");
+  const raw = await readFile(actual), incident = JSON.parse(raw);
+  const keys = ["schemaVersion", "id", "reason", "applicability", "sourceRefs", "owner", "next"];
+  assert(incident.schemaVersion === 1 && Object.keys(incident).every(k => keys.includes(k)) && idPattern.test(incident.id ?? ""),
+    "Invalid sanitized incident identity or fields");
+  for (const key of ["reason", "applicability", "owner", "next"]) {
+    assert(typeof incident[key] === "string" && incident[key].trim() && incident[key].length <= 4096, "Incident needs bounded " + key);
+    sanitized(incident[key]);
+  }
+  assert(Array.isArray(incident.sourceRefs) && incident.sourceRefs.length > 0 && incident.sourceRefs.length <= 32,
+    "Incident needs explicit bounded source references");
+  const seen = new Set();
+  for (const ref of incident.sourceRefs) {
+    assert(ref && Object.keys(ref).every(k => ["path", "hash"].includes(k)) && /^[0-9a-f]{64}$/.test(ref.hash ?? ""), "Invalid incident source identity");
+    portablePath(ref.path); sanitized(ref.path);
+    assert(!seen.has(ref.path.toLowerCase()), "Duplicate incident source reference"); seen.add(ref.path.toLowerCase());
+    assert(sha(await readFile(await safeFile(project, ref.path))) === ref.hash, "Incident source changed");
+  }
+  return { ...snapshot, incident: { ...incident, inputHash: sha(raw) } };
 }
 
 async function loadAssessment(base, id) {
@@ -190,7 +219,7 @@ async function checkEvidence(proof) {
 
 async function candidateFresh(root, project, candidate) {
   assert(candidate.schemaVersion === 1 && candidate.project === project, "Candidate belongs to another project");
-  const actual = await changes(project, candidate.template);
+  const actual = await snapshotFor(project, candidate.template, candidate.incidentPath);
   assert(digest(actual) === candidate.assessmentHash, "Project workflow changed after assessment");
   const current = await catalog(root, candidate.template, candidate.baseVersion);
   assert(sha(current.raw) === candidate.catalogHash, "Catalog changed after proposal");
@@ -215,7 +244,7 @@ async function finishPromotion(base, candidate) {
 async function resumePromotion(root, project, base, candidate, opt) {
   assert(opt.apply && opt["plan-digest"] === candidate.planDigest, "Resume requires the original reviewed plan digest");
   assert(candidate.project === project && candidate.payloadHash === digest(candidate.payload) &&
-    digest(await changes(project, candidate.template)) === candidate.assessmentHash, "Interrupted candidate inputs changed");
+    digest(await snapshotFor(project, candidate.template, candidate.incidentPath)) === candidate.assessmentHash, "Interrupted candidate inputs changed");
   await checkEvidence(candidate.review.regression); await checkEvidence(candidate.review.compatibility);
   const predecessor = await catalog(root, candidate.template, candidate.baseVersion);
   assert(digest(predecessor.files) === candidate.packageHash, "Predecessor template changed");
@@ -235,6 +264,21 @@ function forwardVersion(base, next) {
   assert(versionPattern.test(next), "Use a stable three-part template version");
   const a = base.split(".").map(Number), b = next.split(".").map(Number);
   assert(b.some((n, i) => n !== a[i] && b.slice(0, i).every((v, j) => v === a[j]) && n > a[i]), "New version must increase");
+}
+
+function proposalSemantics(current, payload) {
+  const definition = { ...current.release, ...(payload.semanticContract ? { semanticContract: payload.semanticContract } : {}),
+    files: [...current.release.files, ...payload.files.filter(file => !current.release.files.some(old => old.source === file.source))] };
+  const before = semanticContract(current.release), after = semanticContract(definition);
+  if (before || after) {
+    assert(["compatible", "major"].includes(payload.semanticImpact), "Declare semanticImpact compatible or major for a semantic contract");
+    const major = payload.version.split(".")[0] !== current.release.version.split(".")[0];
+    const changed = semanticContractHash(current.release) !== semanticContractHash(definition);
+    assert(!changed || major && payload.semanticImpact === "major", "Changed semantic contract requires a new major version");
+    assert(payload.semanticImpact !== "major" || major, "Major semantic impact requires a new major version");
+    assert(payload.semanticImpact !== "compatible" || !changed && !major, "Compatible semantics must retain contract and major version");
+  } else assert(!payload.semanticImpact && !payload.semanticContract, "Semantic impact needs a declared contract");
+  return definition;
 }
 
 /** Assess local changes and promote only explicitly supplied, reviewed portable content. */
@@ -264,13 +308,26 @@ export async function improvements(root, args) {
     }
     if (opt.action === "assess") {
       assert(classes.has(opt.classification), "Classify as general, adapter, project or uncertain");
-      assert(opt.reason?.trim() && opt.by?.trim(), "Assessment needs --by and --reason");
-      const snapshot = await changes(project, id);
-      assert(snapshot.files.length, "No adopted workflow changes to assess");
+      assert(opt.by?.trim(), "Assessment needs --by");
+      const incidentPath = opt.incident ? await realpath(opt.incident) : undefined;
+      const snapshot = await snapshotFor(project, id, incidentPath);
+      assert(snapshot.files.length || snapshot.incident, "No adopted workflow changes to assess");
+      const reason = opt.reason ?? snapshot.incident?.reason;
+      assert(reason?.trim(), "Assessment needs --reason or incident reason"); sanitized(reason); sanitized(opt.by);
+      assert(!snapshot.incident || snapshot.incident.owner === opt.by, "Incident owner must match assessment author");
+      if (snapshot.incident) for (const name of await readdir(base)) {
+        if (!name.endsWith('.assessment.json')) continue;
+        const previous = await json(join(base, name));
+        if (previous.project === project && previous.snapshot.template === id && previous.snapshot.incident?.id === snapshot.incident.id) {
+          assert(digest(previous.snapshot) === digest(snapshot) && previous.classification === opt.classification && previous.reason === reason && previous.author === opt.by,
+            "Incident identity already assessed with different inputs; use a new incident identity");
+          return publicAssessment(previous);
+        }
+      }
       const record = { schemaVersion: 1, id: randomUUID(), project, author: opt.by,
-        classification: opt.classification, reason: opt.reason, snapshot, status: opt.classification === "project" ? "project-only" : "pending",
-        next: opt.classification === "uncertain" ? "Name evidence needed to decide general applicability" :
-          opt.classification === "project" ? "Keep the project customization" : "Prepare an explicitly sanitized proposal",
+        classification: opt.classification, reason, snapshot, ...(incidentPath ? { incidentPath } : {}), status: opt.classification === "project" ? "project-only" : "pending",
+        next: snapshot.incident?.next ?? (opt.classification === "uncertain" ? "Name evidence needed to decide general applicability" :
+          opt.classification === "project" ? "Keep the project customization" : "Prepare an explicitly sanitized proposal"),
         created: new Date().toISOString() };
       await writeNew(join(base, record.id + ".assessment.json"), record);
       return publicAssessment(record);
@@ -279,13 +336,13 @@ export async function improvements(root, args) {
       const assessment = await loadAssessment(base, opt.assessment);
       assert(assessment.project === project && ["general", "adapter"].includes(assessment.classification), "Assessment is not a reusable improvement");
       assert(assessment.snapshot.template === id, "Assessment template mismatch");
-      assert(digest(await changes(project, id)) === digest(assessment.snapshot), "Project changed after assessment");
+      assert(digest(await snapshotFor(project, id, assessment.incidentPath)) === digest(assessment.snapshot), "Project changed after assessment");
       const payload = await json(opt.input);
       assert(payload.schemaVersion === 1 && payload.version && payload.author === assessment.author && payload.classification === assessment.classification,
         "Proposal author/classification must match assessment");
       assert(payload.sanitized === true && payload.releaseNotes?.trim() && payload.migration?.trim() && payload.reason?.trim(),
         "Proposal needs sanitized declaration, reason, release notes and migration");
-      sanitized(payload.releaseNotes); sanitized(payload.migration);
+      sanitized(payload.releaseNotes); sanitized(payload.migration); sanitized(payload.reason); sanitized(payload.author);
       assert(Array.isArray(payload.files) && payload.files.length > 0 && payload.files.length <= 100, "Select bounded portable replacements");
       const current = await catalog(root, id, assessment.snapshot.templateVersion);
       assert(current.template.latest === current.release.version,
@@ -310,9 +367,10 @@ export async function improvements(root, args) {
           targets.add(target);
         } else assert(!file.target || file.target === existing.target, "Do not silently move an existing target");
       }
+      proposalSemantics(current, payload);
       const candidate = { schemaVersion: 1, id: randomUUID(), project, template: id, assessment: assessment.id,
         author: payload.author, baseVersion: current.release.version, catalogHash: sha(current.raw),
-        packageHash: digest(current.files), assessmentHash: digest(assessment.snapshot), payload, payloadHash: digest(payload),
+        packageHash: digest(current.files), assessmentHash: digest(assessment.snapshot), ...(assessment.incidentPath ? { incidentPath: assessment.incidentPath } : {}), payload, payloadHash: digest(payload),
         status: "proposed", created: new Date().toISOString() };
       await writeNew(join(base, candidate.id + ".candidate.json"), candidate);
       assessment.candidate = candidate.id;
@@ -326,6 +384,7 @@ export async function improvements(root, args) {
       assert(candidate.status === "proposed" || candidate.status === "returned", "Candidate is not pending review");
       await candidateFresh(root, project, candidate);
       assert(opt.by?.trim() && opt.by !== candidate.author && opt.note?.trim(), "Independent reviewer and reason required");
+      sanitized(opt.by); sanitized(opt.note);
       assert(["approve", "return", "reject"].includes(opt.decision), "Choose approve, return or reject");
       candidate.review = { by: opt.by, note: opt.note, decision: opt.decision, payloadHash: candidate.payloadHash,
         regression: opt.decision === "approve" ? await evidence(opt.regression, candidate, "regression") : null,
@@ -352,6 +411,7 @@ export async function improvements(root, args) {
       if (candidate.status === "promoting") return resumePromotion(root, project, base, candidate, opt);
       assert(candidate.status === "reviewed" && candidate.review?.decision === "approve", "Independent approved review required");
       const current = await candidateFresh(root, project, candidate);
+      proposalSemantics(current, candidate.payload);
       assert(candidate.review.payloadHash === candidate.payloadHash && candidate.review.by !== candidate.author, "Stale or dependent review");
       await checkEvidence(candidate.review.regression); await checkEvidence(candidate.review.compatibility);
       const newRoot = basename(current.release.root) === current.release.version ?
@@ -363,12 +423,24 @@ export async function improvements(root, args) {
       metadata.version = candidate.payload.version; metadata.root = newRoot;
       metadata.releaseNotes = candidate.payload.releaseNotes;
       metadata.migration = candidate.payload.migration;
+      if (candidate.payload.semanticContract) metadata.semanticContract = candidate.payload.semanticContract;
+      delete metadata.semanticReview;
       for (const item of candidate.payload.files) {
         if (!metadata.files.some(f => f.source === item.source)) metadata.files.push({ source: item.source, target: item.target, component: item.component });
       }
       const contents = { ...current.files, ...Object.fromEntries(candidate.payload.files.map(f => [f.source, f.content])) };
+      if (candidate.payload.semanticImpact === "compatible") {
+        const sources = semanticContract(metadata).sources;
+        metadata.semanticReview = { schemaVersion: 1, decision: "compatible", fromVersion: current.release.version,
+          sourceEncoding: "utf8-lf-v1", contractHash: semanticContractHash(metadata),
+          beforeSources: Object.fromEntries(sources.map(path => [path, semanticTextHash(current.files[path])])),
+          afterSources: Object.fromEntries(sources.map(path => [path, semanticTextHash(contents[path])])),
+          by: candidate.review.by, note: candidate.review.note, payloadHash: candidate.payloadHash,
+          regressionHash: candidate.review.regression.hash, compatibilityHash: candidate.review.compatibility.hash };
+      }
       const plan = { template: id, candidate: candidate.id, version: metadata.version, root: newRoot,
         catalogHash: candidate.catalogHash, packageHash: candidate.packageHash, payloadHash: candidate.payloadHash,
+        ...(metadata.semanticContract ? { semanticContract: metadata.semanticContract, semanticReview: metadata.semanticReview ?? null } : {}),
         files: metadata.files.map(f => ({ ...f, hash: sha(contents[f.source]) })),
         review: candidate.review };
       const planDigest = digest(plan);

@@ -6,6 +6,15 @@ first engineering template. It supports a single owner or a larger team.
 Workers own implementation, scoped checks, corrections and direct peer review.
 The integrator owns architecture, combined verification and final acceptance.
 
+Autonomous Delivery 2.0 composes the complete portable operating model: outcome
+charter, configurable teams, continuing goal relationships, request accountability,
+continuous integration, independent acceptance and privacy-safe improvement. Read
+[the complete scope and migration](autonomous-delivery.md),
+[operations and host observations](autonomous-delivery-operations.md) and
+[maintenance and semantic updates](autonomous-delivery-maintenance.md).
+It is decentralized: shared records coordinate owners and peers, while routine
+work does not queue for an integration lead's permission.
+
 ## Find and adopt
 
 Run the installed launcher with templates help, list or inspect. The guide
@@ -34,6 +43,11 @@ adds a repository-relative route fragment. Select core,runtime,examples to adopt
 all components into a new project. Existing projects can adopt the contract
 with core and reuse their verified implementation. The exact selected component
 set is recorded. Composition refuses overlapping ownership even for equal bytes.
+Version 2.0 also offers operations, containing single-owner and large-team
+configuration examples. Copy neither example blindly into active authority:
+configure the actual project and preview operations setup before applying it.
+The installed Agent OS operations commands work with existing qualified ledgers;
+they do not require migrating the optional execution runtime.
 
 No template overwrites the project's existing AGENTS.md, CI, scripts or
 .agent-context.json. Existing global adoption guidance discovers the binding.

@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "charter": {
+    "objective": "Deliver the complete authorized product outcome",
+    "beneficiary": "The project user",
+    "journey": "Use the product through its documented end-to-end journey",
+    "nonGoals": [
+      "Unapproved scope or authority expansion"
+    ],
+    "specification": "docs/product-spec.md",
+    "acceptanceOwner": "lead",
+    "finalAudit": "final-audit",
+    "acceptance": [
+      {
+        "id": "focused",
+        "description": "Affected behavior and faults verified",
+        "scope": "focused",
+        "independent": false,
+        "verification": [
+          "project-check"
+        ]
+      },
+      {
+        "id": "combined",
+        "description": "Integrated consumers and normal journey verified",
+        "scope": "combined",
+        "independent": false,
+        "verification": [
+          "project-check"
+        ]
+      },
+      {
+        "id": "final-audit",
+        "description": "Independent whole-result acceptance and actual delivery",
+        "scope": "final",
+        "independent": true,
+        "verification": [
+          "project-check"
+        ]
+      }
+    ]
+  },
+  "team": {
+    "ceiling": 0,
+    "integrationOwner": "lead",
+    "testingOwner": "lead",
+    "reviewOwner": "lead",
+    "roles": [
+      {
+        "id": "lead",
+        "kind": "integrator",
+        "domains": [
+          "product"
+        ],
+        "continuing": true,
+        "nativeGoalRequired": false,
+        "model": {
+          "name": "project-selected",
+          "effort": "high"
+        },
+        "authority": [
+          "Existing human project grant"
+        ]
+      }
+    ]
+  },
+  "domains": [
+    {
+      "id": "product",
+      "objective": "Complete the whole authorized product",
+      "owner": "lead",
+      "acceptance": [
+        "focused",
+        "combined",
+        "final-audit"
+      ],
+      "sources": [
+        "docs/product-spec.md"
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "id": "orchestration",
+      "reference": "skills/orchestration/SKILL.md",
+      "revision": "a487859eb86713f261d1bd717affc266f866a829",
+      "sha256": "902db00dde88b10f8abdec48d297bbd29f5f9bb10aa69886a013a4f7457c7171"
+    },
+    {
+      "id": "goal-prompt",
+      "reference": "skills/goal-prompt/SKILL.md",
+      "revision": "a487859eb86713f261d1bd717affc266f866a829",
+      "sha256": "9194d1f81b065f94abae7c56dbd56ce0582db5e6c6bae61114f5d9b943fb9e56"
+    },
+    {
+      "id": "goal-supervisor",
+      "reference": "skills/goal-supervisor/SKILL.md",
+      "revision": "a487859eb86713f261d1bd717affc266f866a829",
+      "sha256": "08548f6df6906831391cd6d4e43131c7d425558f7feff64e6eb6ae41829aa8b4"
+    }
+  ],
+  "ledger": {
+    "kind": "worker-flow",
+    "entrypoint": "scripts/worker.py"
+  },
+  "verification": [
+    {
+      "id": "project-check",
+      "argv": [
+        "REPLACE_WITH_PROJECT_VERIFICATION"
+      ],
+      "scope": "combined",
+      "materials": [
+        "docs/product-spec.md"
+      ],
+      "environment": [
+        "PROJECT_RUNTIME_IDENTITY"
+      ],
+      "skipPolicy": "No skipped required gate may count as acceptance"
+    }
+  ]
+}

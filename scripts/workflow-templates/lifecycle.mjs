@@ -19,6 +19,42 @@ const semver = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(valu
 const versionParts = value => value.split('.').map(Number);
 function compare(a, b) { const x = versionParts(a), y = versionParts(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }
 
+// These are author-declared semantics, not a claim to infer policy from prose.
+export function semanticContract(definition) {
+  const contract = definition.semanticContract;
+  if (contract === undefined) return null;
+  if (!contract || !Number.isSafeInteger(contract.version) || contract.version < 1 ||
+      !Array.isArray(contract.facets) || !contract.facets.length || contract.facets.some(value => !validId(value)) ||
+      new Set(contract.facets).size !== contract.facets.length || !Array.isArray(contract.sources) || !contract.sources.length ||
+      new Set(contract.sources).size !== contract.sources.length ||
+      Object.keys(contract).some(key => !['version', 'facets', 'sources'].includes(key))) fail('Invalid semantic contract');
+  for (const path of contract.sources) {
+    safeRelative(path);
+    if (!definition.files.some(file => file.source === path)) fail('Semantic contract source is not declared');
+  }
+  return { version: contract.version, facets: [...contract.facets].sort(), sources: [...contract.sources].sort() };
+}
+
+export function semanticContractHash(definition) { return hash(stable(semanticContract(definition))); }
+
+// Semantic sources are declared UTF8 text; raw package and execution pins remain separate.
+export function semanticTextHash(value) {
+  const text = typeof value === 'string' ? value : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(value);
+  if (text.includes('\0')) fail('Semantic contract sources must be UTF8 text');
+  return hash(text.replace(/\r\n/g, '\n'));
+}
+
+// Promotion records attributed independent review. This is provenance, not authentication.
+function compatibleSemanticReview(definition, prior, sourceHashes) {
+  const review = definition.semanticReview;
+  return review?.schemaVersion === 1 && review.decision === 'compatible' &&
+    review.sourceEncoding === 'utf8-lf-v1' &&
+    typeof review.by === 'string' && review.by.trim() && typeof review.note === 'string' && review.note.trim() &&
+    ['payloadHash','regressionHash','compatibilityHash'].every(key => /^[0-9a-f]{64}$/.test(review[key] ?? '')) &&
+    review.fromVersion === prior.templateVersion && review.contractHash === semanticContractHash(definition) &&
+    stable(review.beforeSources) === stable(prior.semanticSourceHashes ?? {}) && stable(review.afterSources) === stable(sourceHashes);
+}
+
 function safeRelative(value) {
   if (typeof value !== 'string' || !value || value.includes('\\') || /[:*?"<>|\x00-\x1f]/.test(value) || isAbsolute(value)
       || value.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git' || /[ .]$/.test(part)
@@ -85,6 +121,7 @@ export async function loadCatalog(root) {
         targets.add(target);
         if (!validId(file.component ?? 'core')) fail('Invalid component');
       }
+      semanticContract(version);
     }
     if (!versions.has(entry.latest)) fail('Latest template version is missing');
   }
@@ -223,6 +260,10 @@ async function makePlan(root, options) {
   if (['update', 'remove'].includes(command) && !prior) fail('Template is not adopted');
   if (options.command === 'sync' && (!prior || prior.channel !== 'compatible')) return { project, template: entry.id, command: 'sync', held: 'not-enrolled', operations: [], conflicts: [] };
   const version = command === 'remove' ? prior.templateVersion : options.version ?? (options.command === 'sync' ? entry.versions.filter(v => versionParts(v.version)[0] === versionParts(prior.templateVersion)[0] && compare(v.version, prior.templateVersion) >= 0).sort((a, b) => compare(b.version, a.version))[0]?.version : entry.latest);
+  const availableMajor = prior && versionParts(entry.latest)[0] > versionParts(prior.templateVersion)[0] ? entry.latest : null;
+  if (options.command === 'sync' && availableMajor && version === prior.templateVersion)
+    return { project, template: entry.id, command: 'sync', templateVersion: prior.templateVersion,
+      availableVersion: entry.latest, held: 'major-migration-required', operations: [], conflicts: [] };
   const definition = command === 'remove' ? { version, files: [], components: prior.components } : entry.versions.find(v => v.version === version);
   if (!definition) fail('Requested template version does not exist');
   if (prior && compare(version, prior.templateVersion) < 0 && command !== 'remove') fail('Use rollback for older versions');
@@ -236,6 +277,26 @@ async function makePlan(root, options) {
   const oldFiles = prior?.files ?? {};
   const allOwned = Object.entries(binding.adoptions).filter(([id]) => id !== entry.id).flatMap(([id, item]) => Object.keys(item.files ?? {}).map(path => ({ id, path })));
   const selected = command === 'remove' ? [] : definition.files.filter(file => components.includes(file.component ?? 'core'));
+  const semantics = command === 'remove' ? null : semanticContract(definition);
+  const semanticSourceHashes = {};
+  for (const path of semantics?.sources ?? []) {
+    const data = await bytes(under(under(root, definition.root), path));
+    if (!data) fail(`Missing semantic source: ${path}`);
+    semanticSourceHashes[path] = semanticTextHash(data);
+  }
+  const priorDefinition = prior && entry.versions.find(item => item.version === prior.templateVersion);
+  const priorSemantics = prior ? prior.semanticContract ?? (priorDefinition ? semanticContract(priorDefinition) : null) : null;
+  const semanticChange = prior && stable(priorSemantics) !== stable(semantics);
+  const majorChange = prior && versionParts(version)[0] !== versionParts(prior.templateVersion)[0];
+  const semanticSourceChange = prior && semantics && stable(prior.semanticSourceHashes ?? {}) !== stable(semanticSourceHashes);
+  const semanticApproval = Boolean(semanticSourceChange && compatibleSemanticReview(definition, prior, semanticSourceHashes));
+  const migration = { from: prior?.templateVersion ?? null, to: version, semanticChange: Boolean(semanticChange),
+    majorChange: Boolean(majorChange), contractSourceChange: Boolean(semanticSourceChange),
+    independentCompatibilityAccepted: semanticApproval,
+    explicitReviewRequired: Boolean(prior && (semanticChange || majorChange || semanticSourceChange && !semanticApproval)) };
+  if (command !== 'remove' && semanticChange && !majorChange) conflicts.push('Semantic authority, staffing, acceptance or goal-control contract changed. Publish a new major version');
+  if (options.command === 'sync' && (semanticChange || majorChange || semanticSourceChange && !semanticApproval))
+    conflicts.push('Semantic contract or its declared sources changed. Review an explicit update with its exact plan digest');
   const authority = definition.authority ?? [];
   if (!Array.isArray(authority) || authority.some(value => typeof value !== 'string')) fail('Template authority must be an array of scope names');
   if (options.command === 'sync') {
@@ -284,6 +345,7 @@ async function makePlan(root, options) {
   if (command === 'remove') delete nextBinding.adoptions[entry.id];
   else nextBinding.adoptions[entry.id] = { templateVersion: version, channel: options.channel ?? prior?.channel ?? 'pinned', components,
     config, configHash: hash(stable(config)), authority, files: newFiles, catalogHash: hash(stable({ entry, sourceHashes })), catalogVersion: catalog.version,
+    ...(semantics ? { semanticContract: semantics, semanticSourceHashes, semanticSourceEncoding: 'utf8-lf-v1' } : {}),
     ...(prior?.watches ? { watches: prior.watches } : {}), ...(sourceRevision ? { sourceRevision } : {}) };
   const nextBytes = Buffer.from(JSON.stringify(nextBinding, null, 2) + '\n');
   if (!beforeBinding || !beforeBinding.equals(nextBytes)) operations.push(change(BINDING, beforeBinding, nextBytes, 'binding'));
@@ -293,7 +355,7 @@ async function makePlan(root, options) {
   const privateOperation = change(`${entry.id}.baseline.json`, privateBefore, privateNext, 'baseline');
   const plan = { schemaVersion: 1, project, template: entry.id, command, templateVersion: version,
     deprecated: definition.deprecated ?? false, replacement: definition.replacement ?? entry.replacement ?? null,
-    channel: nextBinding.adoptions[entry.id]?.channel ?? null, components, conflicts,
+    channel: nextBinding.adoptions[entry.id]?.channel ?? null, components, conflicts, migration, ...(availableMajor ? { availableMajor } : {}),
     operations, privateOperation, expected, catalogHash: hash(stable({ catalog, sourceHashes })) };
   plan.planDigest = hash(stable(plan));
   return plan;
@@ -324,7 +386,7 @@ async function watchPlan(root, project, state, options) {
   const existing = prior.watches ?? [];
   for (const watch of existing) {
     safeRelative(watch.path); safeRelative(watch.source);
-    if ((overlap(path, watch.path) || source === watch.source) && (path !== watch.path || source !== watch.source)) fail('Watch path or template source already has a different mapping');
+    if (overlap(path, watch.path) && (path !== watch.path || source !== watch.source)) fail('Watch path already has a different mapping');
   }
   const next = structuredClone(binding);
   next.adoptions[entry.id].watches = [...existing.filter(watch => watch.path !== path), { path, source, hash: hash(current) }]

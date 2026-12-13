@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, readdir } from 'node:
 import { tmpdir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { lifecycle, readAdoption, projectState } from '../scripts/workflow-templates/lifecycle.mjs';
+import { lifecycle, readAdoption, projectState, semanticContractHash, semanticTextHash } from '../scripts/workflow-templates/lifecycle.mjs';
 
 async function fixture(t, git = false) {
   const directory = await mkdtemp(join(tmpdir(), 'agentos-template-lifecycle-'));
@@ -53,6 +53,15 @@ test('new major needs explicit update while pinned projects never auto sync', as
   await f.apply('update', '--version', '1.0.0', '--channel', 'compatible');
   assert.equal((await f.run('sync', '--apply')).templateVersion, '1.0.0');
   await f.apply('update'); assert.equal((await readAdoption(f.root, f.project, 'example')).templateVersion, '2.0.0');
+});
+
+test('available major does not prevent an approved update within the enrolled major', async t => {
+  const f=await fixture(t); await f.apply('adopt','--channel','compatible');
+  await f.publish('1.1.0','Compatible correction\n'); await f.publish('2.0.0','Explicit major\n');
+  const result=await f.run('sync','--apply');
+  assert.equal(result.applied,true); assert.equal(result.templateVersion,'1.1.0'); assert.equal(result.availableMajor,'2.0.0');
+  assert.equal((await readAdoption(f.root,f.project,'example')).templateVersion,'1.1.0');
+  assert.equal((await f.run('sync','--apply')).held,'major-migration-required');
 });
 
 test('source, configuration and target drift invalidate preview digest', async t => {
@@ -238,7 +247,9 @@ test('watch rejects ambiguous mapping, untracked or redirected inputs and stale 
   await f.apply('watch', ...args);
   await assert.rejects(f.run('watch', '--source', 'legacy.txt', '--template-source', 'guide.md'), /different mapping/);
   await writeFile(join(f.project, 'another.txt'), 'another implementation\n'); execFileSync('git', ['add', '--', 'another.txt'], { cwd: f.project });
-  await assert.rejects(f.run('watch', '--source', 'another.txt', '--template-source', 'settings.json'), /different mapping/);
+  await f.apply('watch', '--source', 'another.txt', '--template-source', 'settings.json');
+  const watches = (await readAdoption(f.root, f.project, 'example')).watches;
+  assert.equal(watches.length, 2); assert.equal(watches.every(watch => watch.source === 'settings.json'), true);
   const outside = join(f.directory, 'outside.txt'); await writeFile(outside, 'outside');
   await rm(file); await symlink(outside, file, 'file');
   await assert.rejects(f.run('watch', ...args), /Redirected/);
@@ -254,4 +265,63 @@ test('watch refuses lifecycle state and records no source contents', async t => 
   const applied = await f.apply('watch', '--source', 'legacy.txt', '--template-source', 'settings.json');
   assert.ok(!(await readFile(applied.receipt, 'utf8')).includes('do not store these bytes'));
   assert.ok(!(await readFile(join(f.project, '.agent-os/templates.json'), 'utf8')).includes('do not store these bytes'));
+});
+
+test('declared semantic changes require major migration and exact reviewed preview', async t => {
+  const f=await fixture(t), manifest=join(f.root,'manifest/workflow-templates.json');
+  const save=()=>writeFile(manifest,JSON.stringify({version:1,templates:[{id:'example',latest:f.versions.at(-1).version,versions:f.versions}]}));
+  const contract={version:1,facets:['authority','staffing','acceptance','goal-control'],sources:['guide.md']};
+  f.versions[0].semanticContract=contract; await save();
+  await f.apply('adopt','--channel','compatible');
+  await f.publish('1.0.1','New acceptance prose {{projectName}}\n');
+  f.versions[1].semanticContract={...contract,version:2}; await save();
+  assert.match((await f.run('sync','--apply')).conflicts.join(' '),/new major/);
+  assert.equal((await f.apply('update')).applied,false);
+  await f.publish('2.0.0','Major acceptance contract {{projectName}}\n');
+  f.versions[2].semanticContract={...contract,version:2}; await save();
+  const held=await f.run('sync','--apply'); assert.equal(held.applied,false);
+  assert.match(held.conflicts.join(' '),/new major/); assert.equal(held.availableMajor,'2.0.0');
+  assert.equal((await readAdoption(f.root,f.project,'example')).templateVersion,'1.0.0');
+  const plan=await f.run('update'); assert.equal(plan.migration.explicitReviewRequired,true);
+  await assert.rejects(f.run('update','--apply','--plan-digest','wrong'),/digest changed/);
+  await f.run('update','--apply','--plan-digest',plan.planDigest);
+  assert.equal((await readAdoption(f.root,f.project,'example')).semanticContract.version,2);
+  await f.apply('rollback'); assert.equal((await readAdoption(f.root,f.project,'example')).templateVersion,'1.0.0');
+});
+
+test('semantic source updates require matching independent promotion attestation before autosync', async t => {
+  const f=await fixture(t), manifest=join(f.root,'manifest/workflow-templates.json');
+  const save=()=>writeFile(manifest,JSON.stringify({version:1,templates:[{id:'example',latest:f.versions.at(-1).version,versions:f.versions}]}));
+  const contract={version:1,facets:['authority','acceptance'],sources:['guide.md']};
+  f.versions[0].semanticContract=contract; await save(); await f.apply('adopt','--channel','compatible');
+  const prior=await readAdoption(f.root,f.project,'example');
+  await f.publish('1.0.1','Corrected wording {{projectName}}\n'); f.versions[1].semanticContract=contract; await save();
+  assert.equal((await f.run('sync','--apply')).applied,false);
+  assert.equal(await readFile(join(f.project,'docs/workflow.md'),'utf8'),'guide Demo\n');
+  // Deliberately malformed local catalog fixtures test fail-closed provenance fields.
+  const review={schemaVersion:1,decision:'compatible',sourceEncoding:'utf8-lf-v1',fromVersion:'1.0.0',by:'independent-peer',note:'Bounded compatible correction',
+    contractHash:semanticContractHash(f.versions[1]),beforeSources:prior.semanticSourceHashes,
+    afterSources:{'guide.md':semanticTextHash(await readFile(join(f.root,'packages/1.0.1/guide.md')))},
+    payloadHash:'a'.repeat(64),regressionHash:'b'.repeat(64),compatibilityHash:'c'.repeat(64)};
+  for(const invalid of [{...review,fromVersion:'0.9.0'},{...review,contractHash:'f'.repeat(64)},
+    {...review,afterSources:{'guide.md':'f'.repeat(64)}},{...review,beforeSources:{}},{...review,payloadHash:'forged'},
+    {...review,by:''}]) {
+    f.versions[1].semanticReview=invalid; await save(); assert.equal((await f.run('sync','--apply')).applied,false);
+  }
+  f.versions[1].semanticReview=review; await save();
+  // A CRLF checkout carries the same declared text semantics as the reviewed LF package.
+  await writeFile(join(f.root,'packages/1.0.1/guide.md'),'Corrected wording {{projectName}}\r\n');
+  assert.equal((await f.run('sync')).migration.independentCompatibilityAccepted,true);
+  await writeFile(join(f.root,'packages/1.0.1/guide.md'),'Different prose {{projectName}}\r\n');
+  assert.equal((await f.run('sync','--apply')).applied,false);
+  await writeFile(join(f.root,'packages/1.0.1/guide.md'),'Corrected wording {{projectName}}\n');
+  assert.equal((await f.run('sync','--apply')).applied,true);
+  assert.equal(await readFile(join(f.project,'docs/workflow.md'),'utf8'),'Corrected wording Demo\n');
+  await f.apply('rollback'); assert.equal((await readAdoption(f.root,f.project,'example')).templateVersion,'1.0.0');
+  await f.publish('1.0.2','Further correction {{projectName}}\n');
+  f.versions[2].semanticContract=contract;
+  f.versions[2].semanticReview={...review,fromVersion:'1.0.1',beforeSources:review.afterSources,
+    afterSources:{'guide.md':semanticTextHash(await readFile(join(f.root,'packages/1.0.2/guide.md')))}}; await save();
+  assert.equal((await f.run('sync','--apply')).applied,false); // skipped reviewed predecessor requires reconciliation
+  assert.equal((await f.apply('update')).applied,true);
 });

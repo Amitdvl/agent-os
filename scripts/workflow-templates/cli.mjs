@@ -2,7 +2,8 @@ import { readFile, lstat, realpath } from 'node:fs/promises';
 import { resolve, relative, isAbsolute, sep } from 'node:path';
 import { lifecycle, loadCatalog } from './lifecycle.mjs';
 import { improvements } from './improvements.mjs';
-import { enroll, syncEnrolled } from './enrolled.mjs';
+import { enroll, syncEnrolled, enrollmentDisposition } from './enrolled.mjs';
+import { operations } from './operations.mjs';
 
 const HELP = {
   name: 'Agent OS Templates',
@@ -16,12 +17,14 @@ const HELP = {
     update: '--project ABSOLUTE [--version X.Y.Z] [--apply --plan-digest HASH]',
     sync: '--project ABSOLUTE [--apply]',
     'sync-enrolled': '[--apply] [--state-home PRIVATE-DIR]',
+    enrollment: 'hold|release|status --project ABSOLUTE --by ROLE --reason TEXT --next TEXT [--state-home PRIVATE-DIR]',
+    operations: 'setup|validate|status|health|bootstrap|record|transition --project ABSOLUTE (see docs/autonomous-delivery-operations.md)',
     rollback: '--project ABSOLUTE [--apply --plan-digest HASH]',
     remove: '--project ABSOLUTE [--apply --plan-digest HASH]',
     diagnose: '--project ABSOLUTE',
     watch: '--project ABSOLUTE --source REPOSITORY-FILE --template-source PACKAGE-FILE [--apply --plan-digest HASH]',
     check: '--project ABSOLUTE',
-    assess: '--project ABSOLUTE --by ROLE --reason TEXT [--classification general|adapter|project|uncertain]',
+    assess: '--project ABSOLUTE --by ROLE --reason TEXT [--classification general|adapter|project|uncertain] [--incident SANITIZED-JSON]',
     propose: '--project ABSOLUTE --assessment ID --input JSON',
     review: '--project ABSOLUTE --id ID --by PEER --decision approve|return|reject --note TEXT [--regression JSON --compatibility JSON]',
     promote: '--project ABSOLUTE --id ID [--apply --plan-digest HASH]',
@@ -65,6 +68,8 @@ async function validate(root) {
 export async function templates(root, args) {
   const verb = args[0] ?? 'help';
   if (['help', '--help', '-h'].includes(verb)) return HELP;
+  if (verb === 'operations') return operations(root, args.slice(1));
+  if (verb === 'enrollment') return enrollmentDisposition(root, args.slice(1));
   if (verb === 'sync-enrolled') return syncEnrolled(root,args.slice(1));
   let stateHome;
   const at=args.indexOf('--state-home');

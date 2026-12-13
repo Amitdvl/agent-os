@@ -162,7 +162,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 
 | Capability | Purpose | Invocation or scope |
 | --- | --- | --- |
-| [autonomous-delivery](../docs/workflow-templates.md) | Independent outcome ownership, scoped verification, direct peer review and continuous integration with attributable shared records. | `agent-os templates inspect --template autonomous-delivery` |
+| [autonomous-delivery](../docs/workflow-templates.md) | Complete outcome ownership with configurable teams, persistent goal relationships, accountable requests, continuous integration, independent acceptance and privacy-safe learning. | `agent-os templates inspect --template autonomous-delivery` |
 
 ## Automation Templates
 
@@ -196,6 +196,9 @@ These are source templates. Configure a host only through its authorized setup f
 | [agentic-engineering](../docs/agentic-engineering.md) | Use this guide when planning, reviewing or learning from substantial agent-led implementation. It is a portable practice guide, not a new approval flow, scheduler or mandatory ceremony for small changes. Project… | Source guidance |
 | [approved-skill-consolidation](../docs/approved-skill-consolidation.md) | Apple Suite and Windows Suite include the portable web-development pack; the Strict Portable default remains unchanged. | Source guidance |
 | [architecture](../docs/architecture.md) | Agent OS owns portable policy and rendered integration structure. A destination Mac owns its identity, accounts, encryption keys, permissions, private archives, and application state. | Source guidance |
+| [autonomous-delivery](../docs/autonomous-delivery.md) | Autonomous Delivery 2.0 packages a configurable engineering operating workflow. Owners pursue complete domain outcomes, select useful authorized work, implement, verify, correct, obtain direct independent review and… | Source guidance |
+| [autonomous-delivery-maintenance](../docs/autonomous-delivery-maintenance.md) | Autonomous Delivery combines a portable operating contract with project-owned choices and host-private operational state. Adoption does not start a chat, goal, service or optional runtime. The project retains its full… | Source guidance |
+| [autonomous-delivery-operations](../docs/autonomous-delivery-operations.md) | Autonomous Delivery 2 separates the complete product outcome, persistent domain goals, host observations, incoming requests, and integration relationships from the existing worker batch ledger. A finished batch or idle… | Source guidance |
 | [awareness-command-verification](../docs/awareness-command-verification.md) | Use the native verifier when an installed skill or command must be refreshed and visibly verified in Awareness. It uses macOS accessibility through System Events and an exact-window Peekaboo capture; it does not use CUA. | Source guidance |
 | [capability-matrix](../docs/capability-matrix.md) | All 20 selected tool identities are rendered from manifest/tools.json; the full per-tool contracts live in the managed local-tools folders. | Source guidance |
 | [codex-efficiency](../docs/codex-efficiency.md) | Run the commands from the reviewed Agent OS checkout. They do not install anything or change routing, speed, chat state, approvals or schedules. Keep private evidence outside Git. Do not send transcripts, provider… | Source guidance |

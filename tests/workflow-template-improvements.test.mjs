@@ -213,3 +213,81 @@ test("interrupted promotion resumes only its exact complete package and journal"
   await put(join(f.root, "templates/workflows/example/1.0.1/runner.mjs"), "partial or changed");
   await assert.rejects(f.run("promote", "--id", p.id, "--apply", "--plan-digest", plan.planDigest), /incomplete or changed/);
 });
+
+async function incident(f, extra = {}) {
+  const input = join(f.dir, 'incident.json');
+  const data = { schemaVersion: 1, id: 'readiness-behavior', reason: 'A deferred request was acknowledged but never fulfilled',
+    applicability: 'Workflows with explicit request owners', sourceRefs: [{ path: f.target, hash: hash(f.original) }],
+    owner: 'author', next: 'Prepare a portable request fulfillment correction', ...extra };
+  await put(input, JSON.stringify(data));
+  return { input, data };
+}
+
+test('behavior-only incident follows existing assessment and reviewed immutable promotion without file drift', async t => {
+  const f = await fixture(t), intake = await incident(f);
+  const args = ['--by','author','--classification','general','--incident',intake.input];
+  const a = await f.run('assess', ...args);
+  assert.deepEqual(a.changed, []); assert.equal(a.owner, 'author'); assert.equal(a.incident.id, intake.data.id);
+  assert.equal((await f.run('assess', ...args)).id, a.id);
+  const payload = { schemaVersion: 1, version: '1.0.1', author: 'author', classification: 'general',
+    reason: 'Correct request fulfillment', sanitized: true, releaseNotes: 'Require evidence of fulfillment', migration: 'Existing choices remain local',
+    files: [{ source: 'runner.mjs', content: 'export const ready = true;\n' }] };
+  const input = join(f.dir, 'proposal.json'); await put(input, JSON.stringify(payload));
+  const p = await f.run('propose', '--assessment', a.id, '--input', input);
+  for (const kind of ['regression','compatibility']) await put(join(f.dir, kind + '.json'), JSON.stringify({ schemaVersion: 1,
+    kind, candidate: p.id, payloadHash: p.payloadHash, exitCode: 0, command: ['node','fixture-check'], scope: 'Request protocol fixture', checks: ['Preserved request ownership'] }));
+  await f.run('review','--id',p.id,'--by','peer','--decision','approve','--note','Reviewed corrected protocol',
+    '--regression',join(f.dir,'regression.json'),'--compatibility',join(f.dir,'compatibility.json'));
+  const plan = await f.run('promote','--id',p.id);
+  await f.run('promote','--id',p.id,'--apply','--plan-digest',plan.planDigest);
+  assert.equal(await readFile(join(f.project, f.target), 'utf8'), f.original);
+  const published = await readFile(join(f.root,'manifest/workflow-templates.json'),'utf8');
+  assert.equal(JSON.parse(published).templates[0].latest, '1.0.1');
+  assert.equal(published.includes(intake.data.reason), false); assert.equal(published.includes('sourceRefs'), false);
+  assert.equal((await f.run('check')).assessments.find(item=>item.id===a.id).status, 'promoted');
+});
+
+test('incident intake refuses raw fields, private metadata, stale references and reused identity', async t => {
+  const f = await fixture(t);
+  for (const extra of [{ conversation: 'raw text' }, { reason: 'C:/Users/private/session' },
+    { sourceRefs: [{ path: '../outside', hash: hash('x') }] }, { sourceRefs: [{ path: f.target, hash: hash('stale') }] }]) {
+    const intake = await incident(f,extra);
+    await assert.rejects(f.run('assess','--by','author','--classification','general','--incident',intake.input), /Invalid sanitized|Private absolute|safe relative|source changed/);
+  }
+  const intake = await incident(f);
+  await assert.rejects(f.run('assess','--by','other','--classification','general','--incident',intake.input), /owner must match/);
+  await f.run('assess','--by','author','--classification','uncertain','--incident',intake.input);
+  await incident(f, { next: 'Different disposition' });
+  await assert.rejects(f.run('assess','--by','author','--classification','uncertain','--incident',intake.input), /identity already assessed/);
+});
+
+test('behavioral assessment and proposal keep source and incident freshness bound through review', async t => {
+  const f = await fixture(t), intake = await incident(f);
+  const a = await f.run('assess','--by','author','--classification','general','--incident',intake.input);
+  const payload = { schemaVersion:1,version:'1.0.1',author:'author',classification:'general',reason:'Correct request handling',
+    sanitized:true,releaseNotes:'Request handling correction',migration:'No expanded authority',files:[{source:'runner.mjs',content:'export const ready = true;\n'}] };
+  const input=join(f.dir,'payload.json'); await put(input,JSON.stringify(payload));
+  const p=await f.run('propose','--assessment',a.id,'--input',input);
+  await put(intake.input,JSON.stringify({...intake.data,next:'Changed after proposal'}));
+  await assert.rejects(f.run('review','--id',p.id,'--by','peer','--decision','return','--note','Stale intake'), /changed after assessment/);
+  await put(intake.input,JSON.stringify(intake.data)); await put(join(f.project,f.target),'changed source');
+  await assert.rejects(f.run('review','--id',p.id,'--by','peer','--decision','return','--note','Stale source'), /source changed/);
+});
+
+test('semantic proposals require declared impact and major version for changed operating contract', async t => {
+  const f=await fixture(t), contract={version:1,facets:['authority','acceptance'],sources:['runner.mjs']};
+  f.catalog.templates[0].versions[0].semanticContract=contract;
+  await put(join(f.root,'manifest/workflow-templates.json'),JSON.stringify(f.catalog));
+  await put(join(f.project,f.target),'export const ready = true;\n');
+  const a=await f.run('assess','--by','author','--classification','general','--reason','Portable correction');
+  const payload={schemaVersion:1,version:'1.0.1',author:'author',classification:'general',reason:'Portable correction',
+    sanitized:true,releaseNotes:'Correct readiness',migration:'Keep local choices',files:[{source:'runner.mjs',content:'export const ready = true;\n'}]};
+  const input=join(f.dir,'proposal.json'); await put(input,JSON.stringify(payload));
+  await assert.rejects(f.run('propose','--assessment',a.id,'--input',input),/Declare semanticImpact/);
+  payload.semanticImpact='major'; await put(input,JSON.stringify(payload));
+  await assert.rejects(f.run('propose','--assessment',a.id,'--input',input),/Major semantic impact/);
+  payload.semanticImpact='compatible'; payload.semanticContract={...contract,facets:['authority','acceptance','staffing']}; await put(input,JSON.stringify(payload));
+  await assert.rejects(f.run('propose','--assessment',a.id,'--input',input),/new major/);
+  payload.version='2.0.0'; payload.semanticImpact='major'; await put(input,JSON.stringify(payload));
+  assert.equal((await f.run('propose','--assessment',a.id,'--input',input)).version,'2.0.0');
+});

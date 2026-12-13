@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile, rename, lstat, realpath, rmdir } from 'node:fs/promises';
 import { join, resolve, isAbsolute, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { lifecycle } from './lifecycle.mjs';
 
 async function registry(home) {
@@ -21,26 +21,79 @@ async function registry(home) {
   const path = join(directory,'template-projects.json');
   try {
     if ((await lstat(path)).isSymbolicLink()) throw new Error('Enrollment registry must be a regular file');
-    const data = JSON.parse(await readFile(path,'utf8'));
-    if (data.version !== 1 || !Array.isArray(data.projects)) throw new Error('Invalid template enrollment registry');
-    return {path,data,directory};
-  } catch(error) { if(error.code==='ENOENT') return {path,directory,data:{version:1,projects:[]}}; throw error; }
+    const raw = await readFile(path,'utf8'), data = JSON.parse(raw);
+    if (![1,2].includes(data.version) || !Array.isArray(data.projects)) throw new Error('Invalid template enrollment registry');
+    const legacyRaw = data.version === 1 ? raw : null;
+    if (legacyRaw) { data.version = 2; data.dispositions = {}; data.history = []; }
+    if (!data.dispositions || typeof data.dispositions !== 'object' || Array.isArray(data.dispositions) || !Array.isArray(data.history))
+      throw new Error('Invalid private enrollment dispositions');
+    return {path,data,directory,legacyRaw};
+  } catch(error) { if(error.code==='ENOENT') return {path,directory,data:{version:2,projects:[],dispositions:{},history:[]}}; throw error; }
+}
+
+async function locked(home, action) {
+  const store = await registry(home), lock = join(store.directory, 'template-projects.lock');
+  await mkdir(lock);
+  try { return await action(await registry(home)); } finally { await rmdir(lock); }
+}
+
+async function save(store) {
+  if (store.legacyRaw !== null && store.legacyRaw !== undefined) {
+    const digest = createHash('sha256').update(store.legacyRaw).digest('hex');
+    const name = `template-projects.v1-${digest}.json`, backup = join(store.directory, name);
+    try { await writeFile(backup, store.legacyRaw, { mode: 0o600, flag: 'wx' }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const info = await lstat(backup);
+    if (!info.isFile() || info.isSymbolicLink()) throw new Error('Enrollment migration backup must be a regular file');
+    if (await readFile(backup,'utf8') !== store.legacyRaw) throw new Error('Enrollment migration backup changed');
+    store.data.migration = { fromVersion: 1, backup: name, hash: digest };
+  }
+  const raw = JSON.stringify(store.data, null, 2) + '\n', temp = store.path + '.' + randomUUID();
+  await writeFile(temp, raw, { mode: 0o600, flag: 'wx' }); await rename(temp, store.path);
+  if (await readFile(store.path, 'utf8') !== raw) throw new Error('Enrollment mutation readback failed');
+}
+
+// Holds are host-private eligibility, never a mutation of a frozen checkout.
+export async function enrollmentDisposition(root, args) {
+  const [action, ...flags] = args, options = {};
+  if (!['hold','release','status'].includes(action)) throw new Error('Use enrollment hold, release or status');
+  for (let i = 0; i < flags.length; i++) {
+    const key = flags[i].replace(/^--/, '');
+    if (!flags[i].startsWith('--') || !['project','by','reason','next','state-home'].includes(key) || Object.hasOwn(options,key) ||
+        !flags[i+1] || flags[i+1].startsWith('--')) throw new Error('Invalid enrollment disposition option');
+    options[key] = flags[++i];
+  }
+  if (!options.project || !isAbsolute(options.project)) throw new Error('Enrollment needs an exact absolute --project');
+  const project = resolve(options.project);
+  if (action !== 'status') for (const key of ['by','reason','next'])
+    if (!options[key]?.trim() || options[key].length > 4096 || /[\x00-\x1f]/.test(options[key])) throw new Error('Enrollment mutation needs bounded --' + key);
+  return locked(options['state-home'], async store => {
+    const entries = store.data.projects.filter(entry => entry.project === project);
+    if (!entries.length) throw new Error('Exact project is not enrolled; disposition never expands enrollment');
+    const previous = store.data.dispositions[project];
+    if (action !== 'status') {
+      if (action === 'release' && previous?.status !== 'held') throw new Error('Project has no held enrollment to release');
+      const disposition = { status: action === 'hold' ? 'held' : 'eligible', by: options.by, reason: options.reason,
+        nextEligibleEvent: options.next, updated: new Date().toISOString() };
+      store.data.dispositions[project] = disposition;
+      store.data.history.push({ project, action, ...disposition });
+      await save(store);
+    }
+    return { project, templates: entries.map(entry=>entry.template), disposition: store.data.dispositions[project] ?? null,
+      eligible: store.data.dispositions[project]?.status !== 'held', persisted: action !== 'status', migration: store.data.migration ?? null,
+      history: store.data.history.filter(event=>event.project===project) };
+  });
 }
 
 export async function enroll(root, project, template, home) {
+  project = resolve(project);
   const current = await lifecycle(root,['status','--project',project]);
   const adoption = current.adoptions.find(item=>item.id===template);
-  const store = await registry(home);
-  const lock=join(store.directory,'template-projects.lock');
-  await mkdir(lock);
-  try {
-    const latest=await registry(home);
+  await locked(home, async latest => {
     latest.data.projects=latest.data.projects.filter(item=>!(item.project===project && item.template===template));
     if(adoption?.channel==='compatible') latest.data.projects.push({project,template});
-    const temp=latest.path+'.'+randomUUID();
-    await writeFile(temp,JSON.stringify(latest.data,null,2)+'\n',{mode:0o600,flag:'wx'});
-    await rename(temp,latest.path);
-  } finally {await rmdir(lock);}
+    await save(latest);
+  });
 }
 
 export async function syncEnrolled(root, args) {
@@ -50,12 +103,18 @@ export async function syncEnrolled(root, args) {
     else if(args[i]==='--apply')apply=true;
     else throw new Error('Use sync-enrolled [--apply] [--state-home DIR]');
   }
-  const {data}=await registry(home);
+  return locked(home, async ({data}) => {
   const results=[];
   for(const item of data.projects){
     try {
       if(!isAbsolute(item.project) || !/^[a-z][a-z0-9-]{0,62}$/.test(item.template))
         throw new Error('Invalid recorded enrollment');
+      const disposition=data.dispositions[item.project];
+      if (disposition && !['held','eligible'].includes(disposition.status)) throw new Error('Invalid recorded enrollment disposition');
+      if (disposition?.status==='held') {
+        results.push({project:item.project,template:item.template,held:true,pending:'Explicit project enrollment hold',disposition});
+        continue;
+      }
       const current=await lifecycle(root,['status','--project',item.project]);
       if(current.adoptions.find(a=>a.id===item.template)?.channel!=='compatible')
         throw new Error('Project enrollment is paused, missing or pinned');
@@ -64,4 +123,5 @@ export async function syncEnrolled(root, args) {
     } catch(error){results.push({project:item.project,template:item.template,pending:error.message});}
   }
   return {enrolled:results.length,results,pending:results.filter(x=>x.pending || x.result?.held || x.result?.conflicts?.length).length};
+  });
 }
