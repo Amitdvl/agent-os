@@ -55,7 +55,9 @@
 
 # Agent Communication
 
-Use standalone, readable prose. Lead with the outcome, evidence, uncertainty and next owner action. Report changed information at decisions, blockers, contract changes and handoffs. Honor human update requirements. Link long evidence and retain exact action-critical paths, revisions, commands, limits and authorization. Pass this contract to workers. Use supported notifications and cursor-aware waits.
+- In every message to another chat or agent, including assignments, updates, reviews and handoffs, open with the request or outcome in a complete sentence. Give enough context to understand it on its own. Use short paragraphs or bullets for separate points. Separate verified results from uncertainty or blockers. When action is needed, say who should do what next.
+- Before sending, reread the exact message as plain text. Fix joined words, missing spaces and run-on sentences. Keep spaces between prose and technical terms. Write “Published to `origin/main`.” Preserve identifiers, paths and commands exactly. Use inline code where supported. If space is tight, cut repetition or link evidence. Never squeeze words together.
+- Report changed information at decisions, blockers, contract changes and handoffs. Honor human update requirements. Link long evidence and retain exact action-critical paths, revisions, commands, limits and authorization. Pass this contract to workers. Use supported notifications and cursor-aware waits.
 
 # Task Orchestration
 

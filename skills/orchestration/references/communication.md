@@ -1,10 +1,24 @@
 # Readable decisions and evidence handoffs
 
-Read when preparing a handoff. Pass this communication contract with assignments:
-use standalone sentences, normal spaces, punctuation and paragraphs; lead with
-the outcome or request, group evidence and uncertainty, then name the next action
-and owner. Keep each outcome together. Compactness removes repetition, never
-necessary context or readable language.
+Apply this to every message to another chat or agent. Pass it on with assignments.
+Start with the request or result in a complete sentence that stands on its own.
+One sentence can be enough. For longer messages, group related facts in short
+paragraphs or bullets. Distinguish what you verified from what remains unclear.
+End with the responsible person or role and the next action when one is needed.
+
+Before sending, reread the exact message as plain text. Check the boundaries
+around inline code, links and inserted values. Keep spaces between words even
+when formatting disappears. Preserve literal identifiers and commands. Shorten
+by removing repetition or linking long evidence.
+
+For example, replace `publishedtoorigin/main` with a message like this.
+
+> I published the parser fix to `origin/main`.
+>
+> - `npm test` passed locally with exit code 0.
+> - Windows CI is still running. Deployment is pending.
+>
+> Release lead, check the Windows result before deploying.
 
 Send changed information when a decision is needed, a blocker affects another
 owner, a contract changes, a verified batch is ready or acceptance is resolved.

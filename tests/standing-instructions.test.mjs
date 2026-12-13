@@ -402,3 +402,21 @@ test("selected Windows robot instruction gates final review on verified PR readi
     assert.match(suffix, requirement);
   }
 });
+
+test("cross-chat readability survives portable and Windows instruction selection", async () => {
+  const paths = ["policies/orchestration.md", "templates/instructions/compact-coordination.md",
+    "templates/instructions/windows-suite.md"];
+  const rules = await Promise.all(paths.map(async path => {
+    const source = await readFile(join(ROOT, path), "utf8");
+    const lines = source.split(/\r?\n/);
+    const start = lines.findIndex(line => line.startsWith("- In every message to another chat or agent"));
+    assert.ok(start >= 0, path);
+    return lines.slice(start, start + 2).join(" ");
+  }));
+  assert.equal(new Set(rules).size, 1);
+  for (const phrase of ["complete sentence", "paragraphs or bullets", "who should do what next",
+    "reread the exact message as plain text", "missing spaces", "Published to `origin/main`",
+    "Preserve identifiers, paths and commands exactly"]) {
+    assert.ok(rules[0].includes(phrase), phrase);
+  }
+});
