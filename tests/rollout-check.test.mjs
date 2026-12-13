@@ -161,6 +161,9 @@ test('CLI binds the template to Git and preserves success, incomplete and invali
   const incomplete = cli([sha, path]);
   assert.equal(incomplete.status, 1);
   assert.equal(JSON.parse(incomplete.stdout).ok, false);
+  const tree = git(['rev-parse', 'HEAD^{tree}']).stdout.trim();
+  await writeFile(path, JSON.stringify(fixture(tree, skillDigest(template.stdout))));
+  assert.equal(cli([tree, path]).status, 2, 'A Git tree is not a release commit.');
   await writeFile(path, '{"private-secret":');
   for (const args of [[sha, path], [sha, join(directory, 'missing-private-file')], ['main', path], [sha, path, 'extra'], []]) {
     const invalid = cli(args);

@@ -22,10 +22,12 @@ export function skillDigest(text) {
 function templateDigest(revision) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
   for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_NAMESPACE']) delete env[key];
-  const result = spawnSync('git', ['-C', root, '-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never',
-    'show', `${revision}:templates/instructions/cloud-start.md`], {
+  const git = args => spawnSync('git', ['-C', root, '-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...args], {
     env, encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024,
   });
+  const object = git(['cat-file', '-t', revision]);
+  if (object.status !== 0 || object.stdout.trim() !== 'commit') throw new Error('revision-not-commit');
+  const result = git(['show', `${revision}:templates/instructions/cloud-start.md`]);
   if (result.status !== 0 || !reference(result.stdout)) throw new Error('template-unavailable');
   return skillDigest(result.stdout);
 }
