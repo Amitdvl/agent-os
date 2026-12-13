@@ -183,3 +183,12 @@ test('Mac helper IDs classify matching Node and npm names only and remain privat
   assert.equal(snapshot.groups.find(g => g.image === 'git').count, 1);
   assert.doesNotMatch(JSON.stringify(snapshot), /parent|pid|related/);
 });
+
+test('Mac truncated Node titles never disclose suffixes, including for unmatched tasks', () => {
+  const snapshot = mac({ ps: ' 201 1 1024 node PRIVATE1\n 202 201 2048 node /PRIVATE2\n 203 1 4096 npm exec PRIVATE3\n 204 1 2048 node PRIVATE4\n 205 1 2048 nodemon\n',
+    related: new Set(['201', '202', '203', '205']) });
+  assert.equal(snapshot.groups.find(g => g.image === 'XcodeBuildMCP (Node)').count, 3);
+  assert.equal(snapshot.groups.find(g => g.image === 'node').count, 1);
+  assert.equal(snapshot.groups.find(g => g.image === 'nodemon').count, 1);
+  assert.doesNotMatch(JSON.stringify(snapshot), /PRIVATE|exec/);
+});

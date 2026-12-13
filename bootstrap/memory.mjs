@@ -52,9 +52,11 @@ export function parseMac({ pressure, vm, swap, total, ps, related = new Set() })
     const fields = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/u);
     if (!fields) continue;
     const [, pid, parent, rss, path] = fields;
-    // ucomm is the kernel name. comm can contain a process-set npm title.
-    const name = related.has(pid) && /^(node|npm)$/iu.test(path.trim())
-      ? 'XcodeBuildMCP (Node)' : win32.basename(path.trim());
+    // Even ucomm can contain a truncated Node title. Drop its suffix for
+    // every Node/npm row before grouping or looking at the helper PID set.
+    const runtime = path.trim().match(/^(node|npm)(?:\s|$)/iu)?.[1].toLowerCase();
+    const name = runtime && related.has(pid) ? 'XcodeBuildMCP (Node)'
+      : runtime ?? win32.basename(path.trim());
     if (/^xcodebuildmcp$/iu.test(name)) servers.add(pid);
     processes.push({ bytes: Number(rss) * 1024, name, parent });
   }
