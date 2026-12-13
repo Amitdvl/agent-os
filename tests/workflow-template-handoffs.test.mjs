@@ -24,6 +24,7 @@ test('published workflow preserves independent handoffs and frozen claim release
   const result = spawnSync(python, ['-I', '-B', harness, '-v'], {
     cwd: area, encoding: 'utf8', timeout: 300000, windowsHide: true,
     env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1',
+      WORKER_HANDOFF_CLI: join(area, 'worker.py'),
       WORKER_HANDOFF_LEGACY_CLI: join(legacy, 'worker.py') },
   });
   assert.equal(result.error, undefined, result.error?.message);
