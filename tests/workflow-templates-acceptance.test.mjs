@@ -343,14 +343,17 @@ test('the adopted adapter preserves a real guarded failure and refuses replay', 
   git(f.project, 'add', '.');
   git(f.project, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'guard fixture');
   const head = git(f.project, 'rev-parse', 'HEAD');
+  // Windows TEMP can use an 8.3 alias. Launch from the same canonical
+  // checkout that the worker obtains from Git before enforcing root identity.
+  const checkout = await realpath(f.project);
   const run = (...args) => {
     const result = spawnSync(python, ['-B', join(files, 'worker.py'), ...args],
-      { cwd: f.project, encoding: 'utf8', timeout: 25000 });
+      { cwd: checkout, encoding: 'utf8', timeout: 25000 });
     assert.equal(result.error, undefined, result.error?.message);
     return { ...result, data: result.stdout.trim() ? JSON.parse(result.stdout) : null };
   };
-  const activated = run('activate', '--by', 'lead', '--note', 'Independent disposable adapter test');
-  assert.equal(activated.status, 0, activated.stderr || activated.stdout);
+  const activation = run('activate', '--by', 'lead', '--note', 'Independent disposable adapter test');
+  assert.equal(activation.status, 0, activation.stderr + activation.stdout);
   const args = ['run', 'guard', name, '--by', 'fixture', '--head', head,
     '--sha256', sha(await readFile(join(f.project, name))), process.platform === 'win32' ? '--pwsh' : '--shell', core];
   const result = run(...args);

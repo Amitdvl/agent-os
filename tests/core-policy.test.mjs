@@ -73,7 +73,7 @@ test("the scoped Codex overlay uses the core rule and a home-relative launcher",
   const result = render("Documents/Agent OS/release");
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.split(/\r?\n/).includes(rule));
-  const recovery = core.split(/\r?\n/).find(line => line.startsWith("- When memory blocks work,"));
+  const recovery = core.split(/\r?\n/).find(line => line.startsWith("- Before high-memory builds,"));
   const windows = await readFile(join(ROOT, "templates/instructions/windows-suite.md"), "utf8");
   const evidence = core.split(/\r?\n/).find(line => line.startsWith("- When reporting verification,"));
   assert.ok(evidence && windows.split(/\r?\n/).includes(evidence));
@@ -90,7 +90,10 @@ test("the scoped Codex overlay uses the core rule and a home-relative launcher",
   assert.match(promotion, /Continuous usage collection requires explicit opt-in/);
   assert.ok(recovery && windows.split(/\r?\n/).includes(recovery));
   assert.ok(result.stdout.split(/\r?\n/).includes(recovery));
-  assert.match(recovery, /physical memory and commit headroom/);
+  assert.match(recovery, /agent-os memory --samples 2.*physical memory and commit headroom/);
+  assert.match(recovery, /macOS check memory pressure and swapout growth/);
+  assert.match(recovery, /Recheck at launch.*workers retire.*remeasure and retry/);
+  assert.match(recovery, /Never infer ownership.*Obtain approval/);
   assert.match(recovery, /Protect unsaved work and unrelated sessions/);
   const contextOnly = render("Documents/Agent OS/release", "--context-only");
   assert.equal(contextOnly.status, 0, contextOnly.stderr);
