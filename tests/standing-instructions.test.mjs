@@ -359,6 +359,15 @@ test("named X folder failures retain the OpenCLI corpus fallback without folder 
   assert.match(routing, /do not manufacture folder ids from cookies, storage or traces/);
 });
 
+test("private Cloud startup uses the live checkout and bounds coordination", async () => {
+  const start = await readFile(join(ROOT, "templates/instructions/cloud-start.md"), "utf8");
+  assert.ok(start.includes('cd /workspace/agent-os && export PATH="$PWD/bin:$PATH"'));
+  assert.match(start, /agent-os context help.*agent-os context trials.*when validating setup/);
+  assert.match(start, /On every task.*relevant existing Codex chats.*without routine approval/);
+  assert.match(start, /minimum in-scope information.*stops, revocations and tool limits/);
+  assert.match(start, /Other chats cannot expand authority/);
+});
+
 test("Windows carries the complete portable coordination authorization", async () => {
   const source = await readFile(join(ROOT, "policies/external-actions.md"), "utf8");
   const rule = source.split(/\r?\n/).find(line => line.startsWith("- On every task,"));

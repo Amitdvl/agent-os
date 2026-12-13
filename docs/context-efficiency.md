@@ -1,5 +1,11 @@
 # Context efficiency
 
+## Private Codex Cloud environment
+
+For the owner's Agent OS repository, select only its main branch in a private environment with the standard Cloud mount. Use [the startup skill](../templates/instructions/cloud-start.md) only for the owner who granted standing coordination permission. Other users must omit the authorization unless they have independently granted it. The mount is the Cloud checkout, never an owner-machine path. No install script, secrets, new network permissions or global host enrollment are needed.
+
+Apply the skill to the setup chat and save it for future chats. Verify private visibility, repository and branch, published status and a runnable catalog entry. In a fresh shell, follow the startup skill, check that `command -v agent-os` resolves to the checkout's bin directory and verify the checkout revision. Require both context commands to exit zero and both arms of every synthetic case to pass. Check again in a new task when available. Report shell, saved configuration and new-task evidence separately. To roll back, restore the prior startup text and republish. Keep configuration identifiers and receipts private.
+
 ## Running the shared adapters
 
 The installed `agent-os context` CLI runs from any project. Start with `project` to discover instruction files and named stack-specific routes. Read applicable instructions in full. Use native service IDs, field lists, limits and cursors when available. For local project data, use `file`, `json`, `git` and `worker` to filter before returning text to the agent. Each view returns its source or selected root, a bounded result and the continuation or narrowing operation where needed. Supply the previous snapshot with `--at` when continuing file and Git pages. Ordinary projects need no generated files.
