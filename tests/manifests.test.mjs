@@ -196,7 +196,18 @@ test("audited Homebrew source records retain current reviewed release pins", asy
   }
   assert.equal(sourceMap.get("opencli-npm")?.pin, "2.0.3", "OpenCLI reviewed package pin");
   assert.equal(sourceMap.get("twitter-cli-uv")?.pin, "0.9.0-audited", "Twitter CLI reviewed package pin");
-  assert.equal(sourceMap.get("rea-agents-npm")?.pin, "7.0.0", "REA reviewed package pin");
+  assert.equal(sourceMap.get("rea-agents-npm")?.pin, "7.1.0", "REA reviewed package pin");
+});
+
+test("REA entrypoints and routing agree on the reviewed npm pin and Node requirements", async () => {
+  const { pin } = (await json("sources")).sources.find(item => item.id === "rea-agents-npm");
+  const variant = (await json("host-contracts/windows-suite")).variants.tools.rea;
+  const rendered = execFileSync(process.execPath, [join(ROOT, "bootstrap/cli.mjs"), "render-tool", "rea"], { cwd: ROOT, encoding: "utf8" });
+  const files = [variant.skillPath, variant.routingPath, "templates/local-tools/rea/routing.md"];
+  for (const contract of [rendered, ...await Promise.all(files.map(path => readFile(join(ROOT, path), "utf8")))]) {
+    assert.ok(contract.includes("rea-agents@" + pin));
+    assert.ok(contract.includes("Node ^22.23.4, ^24.22.1 or >=26.12.1 is required"));
+  }
 });
 
 test("portable assets contain no personal path, identity, excluded feature, or embedded secret-looking value", async () => {

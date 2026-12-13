@@ -2,7 +2,7 @@
 name: rea
 description: Use only when the user invokes $rea or explicitly asks to use REA for reverse-engineering selected apps, binaries, JavaScript/Electron bundles or recorded artifacts.
 install_source: npm:rea-agents
-source_pin: 6.7.0
+source_pin: 7.1.0
 ---
 
 # rea
@@ -15,7 +15,7 @@ Install only through the reviewed source plan. Configuration path: <caller-selec
 
 ## Tool-specific workflow
 
-Use REA only when the user invokes $rea or explicitly asks to use REA. Ordinary reverse-engineering requests do not activate it; keep the CLI available on demand. Install the official pinned package with npm install --global rea-agents@6.7.0; binary rea is on the package-manager PATH. Read sibling routing.md for exact scope and safety. CLI-first use needs no account, API key, upstream setup or MCP registration. Use --json plus --filter-output for bounded structured output; --token-limit cannot be combined with --json. Preserve Evidence provenance, hashes, confidence and limitations; inferred pseudocode is not original source. On-demand upstream references: https://github.com/morluto/rea/tree/main/docs. Updates require a reviewed new pin and refreshed contract.
+Use REA only when the user invokes $rea or explicitly asks to use REA. Ordinary reverse-engineering requests do not activate it; keep the CLI available on demand. Install the official pinned package with npm install --global rea-agents@7.1.0; binary rea is on the package-manager PATH. Read sibling routing.md for exact scope and safety. CLI-first use needs no account, API key, upstream setup or MCP registration. Use --json plus --filter-output for bounded structured output; --token-limit cannot be combined with --json. Preserve Evidence provenance, hashes, confidence and limitations; inferred pseudocode is not original source. On-demand upstream references: https://github.com/morluto/rea/tree/main/docs. Updates require a reviewed new pin and refreshed contract.
 
 ## Data and authentication
 
@@ -51,7 +51,7 @@ Start with scoped static inspection. Runtime execution, attachment, instrumentat
 
 ## Limitations
 
-Static inspection is available without Hopper/Ghidra/IDA; deep decompilation needs a configured provider. Node ^22.19.0, ^24.11.0 or >=26.0.0 is required. Platform and optional-provider support varies; npm may leave optional Frida install scripts disabled. CLI-only use does not require upstream skill or MCP registration readiness.
+Static inspection is available without Hopper/Ghidra/IDA; deep decompilation needs a configured provider. Node ^22.23.4, ^24.22.1 or >=26.12.1 is required. Platform and optional-provider support varies; npm may leave optional Frida install scripts disabled. CLI-only use does not require upstream skill or MCP registration readiness.
 
 ## Troubleshooting
 
