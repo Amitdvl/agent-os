@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtemp, cp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, cp, readFile, writeFile, rm, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -73,7 +73,7 @@ test('macOS admission uses a resource estimate and refuses unreadable swap accou
 });
 
 test('controller identity binds runtime configuration bytes as well as executable code', async t => {
-  const sandbox = await mkdtemp(join(tmpdir(), 'workflow-runtime-review-'));
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), 'workflow-runtime-review-')));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
   await cp(runtime, sandbox, { recursive: true });
   const code = ['import json, sys', 'sys.path.insert(0, sys.argv[2])', 'import worker_slots',
@@ -85,7 +85,9 @@ test('controller identity binds runtime configuration bytes as well as executabl
   await writeFile(file, JSON.stringify(config));
   const after = harness(code, [sandbox]);
   assert.notDeepEqual(before.files, after.files);
-  assert.equal(before.files[file] === after.files[file], false);
+  assert.equal(Object.hasOwn(before.files, file), true);
+  assert.equal(Object.hasOwn(after.files, file), true);
+  assert.notEqual(before.files[file], after.files[file]);
   assert.equal(Object.keys(after.files).length, 4);
 });
 
