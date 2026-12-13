@@ -47,6 +47,11 @@ components/dependencies, configuration parameters, supported platforms and
 runtime prerequisites. Rendering accepts declared simple parameters only.
 Unknown values, unsafe paths, links and colliding targets fail closed.
 
+Before release, compare version directories against the previous published
+main revision. A previously published directory must remain byte-identical.
+Direct Git edits do not bypass this release-review obligation. Publish a new
+version for a changed package.
+
 ## Ownership and configuration
 
 The project tracks .agent-os/templates.json with the exact version, components,

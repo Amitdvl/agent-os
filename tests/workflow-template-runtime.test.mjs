@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, cp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, cp, readFile, writeFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const python = process.platform === 'win32' ? 'python' : 'python3';
 const hash = value => createHash('sha256').update(value).digest('hex');
 async function fixture(t) {
-  const path = await mkdtemp(join(tmpdir(), 'agent-os-template-runtime-'));
+  const path = await realpath(await mkdtemp(join(tmpdir(), 'agent-os-template-runtime-')));
   t.after(async () => { await new Promise(r => setTimeout(r, 650)); await rm(path, {recursive:true,force:true}); });
   const files = join(path, '.agents/workflows/autonomous-delivery');
   await cp(join(root,'templates/workflows/autonomous-delivery/1.0.0'),files,{recursive:true});
