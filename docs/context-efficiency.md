@@ -39,7 +39,12 @@ its source and material inputs. Apply this at the project's verification
 commands so ordinary source reads and unrelated tool output stay available.
 
 In Agent OS, `npm test` is the compact entry point and `npm run test:full`
-streams the same tests. The verification route exposes both.
+streams the same tests. Both run at most four Node test files concurrently,
+retaining Node's lower default on smaller hosts. This bounds each runner's
+test-file fan-out; separate runs and processes started within tests can still
+overlap, so retain project admission and cleanup checks. The complete file set,
+Python stage, logs and exit statuses are unchanged. The verification route
+exposes both.
 
 Capture long commands once with a private store. Retrieve exact gate receipts, approved exclusions, first actionable failures, reopening conditions and scoped searches using the [evidence commands](context-evidence.md). Fixture state, authorization, action preconditions and final acceptance continue to belong to the project or registered native action tool. Run `agent-os context trials` to measure serialized requests and responses on the included reproducible tasks. The [evaluation guide](context-evaluation.md) describes matched comparisons, provider counters, rework and latency.
 

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, readdir } from 'node:fs/promises';
-import { constants, tmpdir } from 'node:os';
+import { availableParallelism, constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,7 +32,11 @@ async function execute(argv) {
 if (full) {
   // Resolve the existing test glob without a shell on every supported host.
   const tests = (await readdir(join(root, 'tests'))).filter(name => name.endsWith('.test.mjs')).sort();
+  // Node defaults to availableParallelism() - 1 test files. Limit wider hosts
+  // to four workers; retain the lower native default on smaller hosts.
+  const concurrency = availableParallelism() > 5 ? ['--test-concurrency=4'] : [];
   const status = await execute(['--experimental-strip-types', '--test',
+    ...concurrency,
     'skills/skill-cleaner/scripts/skill-cleaner.test.ts', ...tests.map(name => `tests/${name}`)]);
   // Match the old && chain: Python runs only after successful Node tests, and
   // npm's trailing arguments remain arguments to the Python launcher script.

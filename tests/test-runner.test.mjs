@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const runner = fileURLToPath(new URL('../scripts/run-tests.mjs', import.meta.url));
@@ -35,10 +35,10 @@ test('fixture actual assertion', () => assert.equal(${nodeFails ? '1, 2' : '1, 1
   return root;
 }
 
-function invoke(root, args = []) {
+function invoke(root, args = [], nodeArgs = []) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const result = spawnSync(process.execPath, [runner, ...args], {
+  const result = spawnSync(process.execPath, [...nodeArgs, runner, ...args], {
     cwd: root, env, encoding: 'utf8', maxBuffer: 1024 * 1024, timeout: 30000,
   });
   assert.ifError(result.error);
@@ -99,4 +99,37 @@ test('explicit full mode streams the same suite and failure status', async t => 
   assert.match(result.stdout, /PYTHON-STAGE \["trailing argument"\]/);
   assert.match(result.stderr, /PYTHON-DIAGNOSTIC/);
   assert.doesNotMatch(result.stdout, /"evidence":/);
+});
+
+test('full runner caps wide hosts at four files and retains lower Node defaults', async t => {
+  for (const cpus of [1, 3, 5, 16]) {
+    const root = await fixture(t);
+    const preload = join(root, 'observe-runner.mjs');
+    // This fixture seam changes the wrapper's CPU observation and records its
+    // child argv; the actual small Node suite and Python stage still execute.
+    await writeFile(preload, `import os from 'node:os';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+os.availableParallelism = () => ${cpus};
+const originalSpawn = childProcess.spawn;
+childProcess.spawn = (...args) => {
+  console.log('RUNNER-ARGV ' + JSON.stringify(args[1]));
+  return originalSpawn(...args);
+};
+syncBuiltinESMExports();\n`);
+    const result = invoke(root, ['--full', 'python argument'], ['--import', pathToFileURL(preload).href]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const calls = [...result.stdout.matchAll(/^RUNNER-ARGV (.+)$/gm)].map(match => JSON.parse(match[1]));
+    assert.equal(calls.length, 2, 'Node suite and subsequent Python stage');
+    const [node, python] = calls;
+    const concurrency = node.filter(arg => arg.startsWith('--test-concurrency'));
+    assert.deepEqual(concurrency, cpus === 16 ? ['--test-concurrency=4'] : [], `CPU count ${cpus}`);
+    assert.deepEqual(node.filter(arg => !arg.startsWith('--test-concurrency')), [
+      '--experimental-strip-types', '--test',
+      'skills/skill-cleaner/scripts/skill-cleaner.test.ts', 'tests/fixture.test.mjs',
+    ]);
+    assert.deepEqual(python, ['scripts/run-python-tests.mjs', 'python argument']);
+    assert.match(result.stdout, /fixture actual assertion/);
+    assert.match(result.stdout, /typed fixture/);
+  }
 });
