@@ -7,6 +7,7 @@ and installation evidence on the host.
 
 ## Identify every configured environment
 
+Windows, macOS and private Codex Cloud are required for the owner rollout.
 Before rollout, reconcile enrolled machines, connected Codex hosts and all
 pages of the saved Cloud environment catalog. Match the owner repository and
 branch. Deduplicate repeated entries by configuration ID. A generic default
@@ -20,6 +21,12 @@ template. Publish any required update within the existing scope and read it
 back. Verify the checkout and startup behavior separately. A passing CI job or
 a fresh checkout alone cannot establish which instructions a new chat loads.
 Keep repository mounts separate from machine installs and their ledgers.
+
+Before declaring completion, run
+`node scripts/rollout-check.mjs FULL_SHA PRIVATE_JSON` with the verified main
+revision and [private rollout evidence](rollout-evidence.md). Resolve gaps
+and retry. A failed check leaves the release incomplete. Do not bypass a
+machine hold or expand enrollment to satisfy the check.
 
 ## Publish and stage
 

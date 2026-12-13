@@ -11,6 +11,11 @@ project is in scope. Never scan unrelated repositories or copy their files.
 
 Compare the active release report, launcher, receipt, enrolled supervisor, native scheduler and latest poll with main and exact macOS and Windows CI. Check `agent-os status --json`, `agent-os doctor --json` and the configured twin audit from the active release, including guided topics. Separate optional readiness from managed drift. Follow [release recovery](releases.md) for stale polls, failed readback, pending transactions or quarantine. Preserve backups and deliberate stops. Resolve ordinary failures, report unresolved blockers once and retry on reconnect. Keep host evidence private.
 
+For the owner release, reconcile the full environment inventory and the last
+private rollout evidence with verified main. Retry pending targets using
+[the release procedure](releases.md), including private Codex Cloud. A healthy
+machine does not clear another environment’s outstanding verification.
+
 ## Weekly registered tool upkeep
 
 Read the declared tool contracts and routing. Use the [tool update procedure](../templates/automations/local-tool-updater/automation.toml) with the actual registry and source paths. Only upgrade already installed eligible tools individually through their existing manager after confirming the official publication is at least 48 hours old. Skip manual, excluded, unavailable and unresolved tools. Never add a tap, install missing software or change accounts. Respect blocks and explicit user limits. Recheck installed versions before retries. Verify help, version, command path and a safe smoke test. Update live and portable metadata together. Check discovery and HUD, regenerate the map, run validation, full tests, diff and twin audit, publish and deploy through the release procedure. Batch verified changes. Never recursively start tool upkeep from its own release.

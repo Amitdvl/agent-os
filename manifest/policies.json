@@ -42,11 +42,11 @@
     },
     {
       "id": "maintenance",
-      "reviewed": "597fffac185e0e01aa82b63d6fbd8c255a74e872c7e877a579ed7736d75e3eb1",
+      "reviewed": "b88f98e2be65b97b2eba3319f515852761efcbb84ed69ec7fe83d0c68a7e6c4a",
       "when": "At session start when upkeep is due, after Agent OS changes and before changing reusable workflows, skills, policies or tools.",
       "always": [
         "Read tool-routing before CLI onboarding. Keep registry, canonical contracts, discovery links, catalog, vault requirements and binary allow rules in sync. Every reusable skill or slash command change requires an Awareness HUD Commands entry with name, purpose, invocation, source and status. Refresh and verify visibility or report incomplete.",
-        "Mirror portable behavior in Agent OS in the same task. Exclude private data, record machine-only exclusions and preserve live settings. Run validation, full tests, git diff --check and the configured owner twin audit. Commit and push the intended default branch. Ship verified main to every configured Agent OS environment without routine human approval. Preserve host scope, pauses and private state. Verify each live revision and retry pending hosts. CI alone is insufficient.",
+        "Mirror portable behavior in Agent OS in the same task. Exclude private data, record machine-only exclusions and preserve live settings. Run validation, full tests, git diff --check and the configured owner twin audit. Commit and push the intended default branch. Ship verified main to every configured Agent OS environment without routine human approval. Preserve host scope, pauses and private state. Include Windows, macOS and private Codex Cloud. Verify each live revision, published Cloud Start skill and checkout. Require scripts/rollout-check.mjs and retry pending targets. CI alone is insufficient.",
         "Follow docs/maintenance.md from the active release for daily drift checks, weekly registered tool upkeep and fortnightly skill audits. Catch up missed work on the next eligible session and verify dated receipts. Do not recreate recurring Codex jobs.",
         "Include Reusable workflow updates only for actual workflow changes. Report publication and, for skills or commands, Awareness HUD verification or its blocker."
       ],

@@ -33,6 +33,13 @@ test('Windows and portable policies share owner rollout and session maintenance 
   const duties = text('policies/twin-sync.md').split('Standing Agent OS release authority.')[1].trim();
   assert.ok(text('templates/instructions/windows-suite.md').includes(duties));
   assert.match(duties,/every configured Agent OS environment/);
+  const summary = JSON.parse(text('manifest/policies.json'));
+  for (const surface of [duties, text('skills/agent-os/SKILL.md'),
+      text('templates/instructions/cloud-start.md'), JSON.stringify(summary),
+      text('docs/releases.md')]) {
+    assert.match(surface, /Windows, macOS and private Codex Cloud/);
+    assert.match(surface, /scripts\/rollout-check\.mjs/);
+  }
   assert.match(duties,/daily drift check, weekly registered tool upkeep and fortnightly skill audit/);
   assert.match(text('skills/agent-os/SKILL.md'),/without asking again/);
 });

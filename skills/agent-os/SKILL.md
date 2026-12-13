@@ -5,6 +5,12 @@ description: Use before changing global Codex instructions, standing rules or an
 
 # Agent OS
 
+Treat Windows, macOS and private Codex Cloud as required release targets.
+Follow docs/releases.md to discover all configured environments. Verify the
+published Cloud Start skill and checkout independently on every release.
+A single-machine report covers only that machine. Run scripts/rollout-check.mjs
+with private evidence before reporting completion. Keep failures pending.
+
 Use agent-os templates for named workflow adoption, compatible project updates
 and general improvement promotion. Read docs/workflow-templates.md in the active
 source. Keep project acceptance and private configuration separate from portable
