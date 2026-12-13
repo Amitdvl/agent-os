@@ -126,7 +126,7 @@ provider for generic requests.
 
 ## REA
 
-`rea` is the official `rea-agents` npm package, pinned to 7.0.0 and selected by
+`rea` is the official `rea-agents` npm package, pinned to 7.1.0 and selected by
 the research pack. Its generated skill and sibling routing contract require
 explicit invocation through `$rea` or a request to use REA. Codex discovery
 metadata disables implicit invocation while keeping the skill available. The

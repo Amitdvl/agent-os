@@ -156,9 +156,9 @@ test('host contract installs exact selected sources, retains private files, and 
   assert.equal(run(f.repo, ['status', ...f.args]).hostContract.path, SELECTOR);
   const catalogue = run(f.repo, ['status', ...f.args, '--catalog']);
   const rea = catalogue.classifiedCatalogue.find(item => item.group === 'personal-slash-commands' && item.id === 'rea');
-  assert.equal(rea.declaredSourcePin, '6.7.0');
-  assert.match(rea.description, /Declared contract pin 6\.7\.0/);
-  assert.doesNotMatch(rea.description, /6\.8\.0/);
+  assert.equal(rea.declaredSourcePin, '7.1.0');
+  assert.match(rea.description, /Declared contract pin 7\.1\.0/);
+  assert.doesNotMatch(rea.description, /6\.7\.0/);
   assert.equal(rea.contractSource, f.selection.variants.tools.rea.skillPath);
   assert.equal(rea.installedBinaryVersion, 'not-probed');
   assert.equal(run(f.repo, ['doctor', ...f.args]).ok, true);
