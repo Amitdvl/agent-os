@@ -49,8 +49,8 @@ basenames can reveal which applications are in use.
    locally. Protect private arguments, unsaved work and other sessions.
 2. Reuse an owned server where the protocol allows it. For a returning helper,
    check all installed catalog copies, the effective plugin and server settings
-   and which profile launches it. Verify again after a fresh session. Obtain
-   specific approval before changing host settings or disrupting other work.
+   and which profile launches it. Verify again after a fresh session. Follow
+   the recovery scope below before intervening.
 3. For a single Git checkout prefer `git rev-parse --git-common-dir` or
    `git branch --show-current` when sufficient. Serialize large
    `git worktree list --porcelain -z` calls. Share one fresh inventory for
@@ -60,6 +60,31 @@ basenames can reveal which applications are in use.
    configuration preserving coverage, limits and evidence. Keep the original
    refusal separate from a run that actually launched. Record peaks, waits,
    exit status, cleanup and retry outcomes. A snapshot can miss short bursts.
+
+## Standing recovery permission
+
+On this owner's Windows and Mac hosts, handle repeat memory incidents without
+asking for the same permission again. This covers verified idle Codex helpers
+across chats and reversible local suppression of recurring unused helpers.
+It is permission for an agent to act during the task. It installs no watchdog.
+
+1. Confirm material cost and the exact executable, owner, ancestry and birth.
+   Check activity across samples, including CPU, I/O, child work and pending
+   requests. Coordinate with relevant chats if usage is unclear. Quiet counters
+   alone cannot establish that a helper is unused. Skip anything uncertain.
+2. If an unused server such as XcodeBuildMCP keeps returning, prefer the
+   narrowest supported server override in the affected local profile. Preserve
+   unrelated settings and record how to restore only that preference. Leave
+   account state, other profiles, protective tools and active work alone.
+3. Allow natural exit first. Revalidate each remaining idle instance immediately
+   before stopping it. Never kill by process name, a stale PID or a group count.
+   Verify the actual process identities retired. Remeasure, check the live
+   server state and report the action, limits and rollback. A remote catalog
+   may still advertise an installation after a local server is disabled.
+
+User applications, unrelated processes, account preferences, machine-wide
+memory settings and changes beyond this scope still need specific authority.
+Honor narrower instructions and revocations.
 
 See [Windows performance counters](https://learn.microsoft.com/windows/win32/api/psapi/ns-psapi-performance_information),
 [Mac memory pressure](https://support.apple.com/en-nz/guide/activity-monitor/actmntr1004/10.14/mac/15.0)

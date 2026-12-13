@@ -94,6 +94,11 @@ test("the scoped Codex overlay uses the core rule and a home-relative launcher",
   assert.match(recovery, /macOS check memory pressure and swapout growth/);
   assert.match(recovery, /Recheck at launch.*workers retire.*remeasure and retry/);
   assert.match(recovery, /Never infer ownership.*Obtain approval/);
+  assert.match(recovery, /Windows and Mac hosts, act without asking again/);
+  assert.match(recovery, /verified idle Codex helpers across chats.*recurring unused helper.*local Codex profile/);
+  assert.match(recovery, /exact identity, parentage, start time, sustained inactivity.*no active dependents or pending work/);
+  assert.match(recovery, /Leave uncertain targets, protective tools and active sessions alone/);
+  assert.match(recovery, /Verify retirement and recovery, record rollback.*Obtain approval.*unrelated processes.*user apps.*other host or account changes/);
   assert.match(recovery, /Protect unsaved work and unrelated sessions/);
   const contextOnly = render("Documents/Agent OS/release", "--context-only");
   assert.equal(contextOnly.status, 0, contextOnly.stderr);

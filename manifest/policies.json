@@ -144,10 +144,10 @@
     },
     {
       "id": "resources",
-      "reviewed": "6cab90232a963c03c304a25b5e47a2c89c5d5a0d444b1337d1def3b476e37c68",
+      "reviewed": "b982242a6ca6683a4a5e193e62d8972b4f0645df59b07e3d2018717b033874f1",
       "when": "Before costly parallel work, app builds, artifact cleanup or memory recovery.",
       "always": [
-        "Keep non-deployed Mac apps in ignored project-local .noindex output. Inventory before finishing. Protect active apps, unrelated work and requested evidence. For obsolete artifacts use /trashness with a fresh exact manifest and its authorization rules. Check agent-os memory before heavy work and confirm cleanup. Preserve project limits. Reclaim only finished task resources. Get approval before stopping unrelated processes, closing user apps or changing settings."
+        "Keep non-deployed Mac apps in ignored project-local .noindex output. Inventory before finishing. Protect active apps, unrelated work and requested evidence. For obsolete artifacts use /trashness with a fresh exact manifest and its authorization rules. Check agent-os memory before heavy work and confirm cleanup. Preserve project limits. Release finished task resources. For memory recovery the owner authorizes stopping verified idle Codex helpers and disabling recurring unused helpers locally without asking again. Read the full resource rule first. Protect active work and safeguards. Require approval before stopping unrelated processes, closing user apps or changing other settings."
       ],
       "selectors": {
         "core": [
