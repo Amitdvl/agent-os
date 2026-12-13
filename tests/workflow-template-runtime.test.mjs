@@ -8,13 +8,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const catalog = JSON.parse(await readFile(join(root, 'manifest/workflow-templates.json'), 'utf8'));
+const entry = catalog.templates.find(item => item.id === 'autonomous-delivery');
+const currentPackage = entry.versions.find(item => item.version === entry.latest).root;
 const python = process.platform === 'win32' ? 'python' : 'python3';
 const hash = value => createHash('sha256').update(value).digest('hex');
 async function fixture(t) {
   const path = await realpath(await mkdtemp(join(tmpdir(), 'agent-os-template-runtime-')));
   t.after(async () => { await new Promise(r => setTimeout(r, 650)); await rm(path, {recursive:true,force:true}); });
   const files = join(path, '.agents/workflows/autonomous-delivery');
-  await cp(join(root,'templates/workflows/autonomous-delivery/1.0.0'),files,{recursive:true});
+  await cp(join(root,currentPackage),files,{recursive:true});
   const git = (...args) => execFileSync('git', args, {cwd:path,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
   git('init','-q');
   git('config','core.autocrlf','false');

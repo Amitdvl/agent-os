@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdtemp, cp, readFile, writeFile, rm, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
-const runtime = fileURLToPath(new URL('../templates/workflows/autonomous-delivery/1.0.0/', import.meta.url));
+const root = fileURLToPath(new URL('../', import.meta.url));
+const catalog = JSON.parse(await readFile(join(root, 'manifest/workflow-templates.json'), 'utf8'));
+const template = catalog.templates.find(item => item.id === 'autonomous-delivery');
+const definition = template.versions.find(item => item.version === template.latest);
+const runtime = resolve(root, definition.root);
 const python = process.platform === 'win32' ? 'python' : 'python3';
 function harness(lines, args = []) {
   const r = spawnSync(python, ['-I', '-B', '-c', lines.join('\n'), runtime, ...args],
@@ -89,6 +93,61 @@ test('controller identity binds runtime configuration bytes as well as executabl
   assert.equal(Object.hasOwn(after.files, file), true);
   assert.notEqual(before.files[file], after.files[file]);
   assert.equal(Object.keys(after.files).length, 4);
+});
+
+test('Windows short path accepts the fixed runtime while preserving the published regression',
+  { skip: process.platform !== 'win32' ? 'Requires actual GetShortPathNameW' :
+    template.latest === '1.0.0' ? 'Awaiting promoted fixed runtime version' : false }, async t => {
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), 'workflow-short-path-regression-')));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+  const alias = harness(['import ctypes as c,json,sys',
+    'get_short = c.windll.kernel32.GetShortPathNameW',
+    'get_short.argtypes = [c.c_wchar_p,c.c_wchar_p,c.c_uint]',
+    'get_short.restype = c.c_uint',
+    'buffer = c.create_unicode_buffer(32768)',
+    'count = get_short(sys.argv[2],buffer,len(buffer))',
+    "if not count or count >= len(buffer): raise c.WinError()",
+    "print(json.dumps({'path':buffer.value}))"], [sandbox]).path;
+  assert.notEqual(alias.toLowerCase(), sandbox.toLowerCase(),
+    'This regression requires an actual distinct Windows short-path alias');
+  assert.equal(await realpath(alias), sandbox);
+  const old = join(sandbox, '.agents/published');
+  const current = join(sandbox, '.agents/current');
+  await cp(resolve(root, template.versions.find(item => item.version === '1.0.0').root), old, { recursive: true });
+  await cp(runtime, current, { recursive: true });
+  const baseline = {
+    old: await readFile(join(old, 'runtime.json')),
+    current: await readFile(join(current, 'runtime.json')),
+  };
+  const git = (...args) => execFileSync('git', args, { cwd: sandbox, encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q');
+  git('config', 'core.autocrlf', 'false');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  git('add', '.'); git('commit', '-qm', 'immutable and current runtime fixture');
+  const cli = (directory, ...args) => {
+    const child = spawnSync(python, ['-B', join(directory, 'worker.py'), ...args],
+      { cwd: alias, encoding: 'utf8', timeout: 20000, windowsHide: true });
+    assert.equal(child.error, undefined, child.error?.message);
+    let data; try { data = JSON.parse(child.stdout); } catch { data = child.stderr; }
+    return { code: child.status, data, stderr: child.stderr };
+  };
+  assert.equal(cli(old, 'rules').code, 0);
+  const prior = cli(old, 'activate', '--by', 'lead', '--note', 'published regression');
+  assert.equal(prior.code, 2, JSON.stringify(prior));
+  assert.match(prior.stderr, /checkout root/);
+  const activated = cli(current, 'activate', '--by', 'lead', '--note', 'current alias regression');
+  assert.equal(activated.code, 0, JSON.stringify(activated));
+  assert.equal(activated.data.enabled, true);
+  assert.equal(cli(current, 'rules').code, 0);
+  const listed = cli(current, 'list');
+  assert.equal(listed.code, 0, JSON.stringify(listed));
+  assert.deepEqual(listed.data, []);
+  assert.equal(cli(current, 'pause', '--by', 'lead', '--note', 'fixture complete').code, 0);
+  assert.deepEqual(await readFile(join(old, 'runtime.json')), baseline.old);
+  assert.deepEqual(await readFile(join(current, 'runtime.json')), baseline.current);
+  assert.equal(git('status', '--porcelain'), '');
 });
 
 test('POSIX guard timeout holds its reservation until the surviving child drains',

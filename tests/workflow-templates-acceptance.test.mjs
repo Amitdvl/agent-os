@@ -192,6 +192,13 @@ function execute(path, args = []) {
     stdout: result.stdout, stderr: result.stderr };
 }
 
+async function currentRuntime() {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const catalog = JSON.parse(await readFile(join(root, 'manifest/workflow-templates.json'), 'utf8'));
+  const template = catalog.templates.find(item => item.id === id);
+  return join(root, template.versions.find(version => version.version === template.latest).root);
+}
+
 async function candidate(f) {
   const runner = join(f.project, '.agents/workflows/autonomous-delivery/runner.mjs');
   const before = execute(runner);
@@ -317,7 +324,7 @@ test('project drift after independent approval prevents promotion of stale evide
 test('the adopted adapter preserves a real guarded failure and refuses replay', async t => {
   const f = await fixture(t);
   const files = join(f.project, '.agents/workflows/autonomous-delivery');
-  const source = fileURLToPath(new URL('../templates/workflows/autonomous-delivery/1.0.0/', import.meta.url));
+  const source = await currentRuntime();
   await cp(source, files, { recursive: true });
   const python = process.platform === 'win32' ? 'python' : 'python3';
   const core = process.platform === 'win32' ? spawnSync('pwsh', ['-NoProfile', '-Command', '(Get-Process -Id $PID).Path'],
@@ -342,7 +349,8 @@ test('the adopted adapter preserves a real guarded failure and refuses replay', 
     assert.equal(result.error, undefined, result.error?.message);
     return { ...result, data: result.stdout.trim() ? JSON.parse(result.stdout) : null };
   };
-  assert.equal(run('activate', '--by', 'lead', '--note', 'Independent disposable adapter test').status, 0);
+  const activated = run('activate', '--by', 'lead', '--note', 'Independent disposable adapter test');
+  assert.equal(activated.status, 0, activated.stderr || activated.stdout);
   const args = ['run', 'guard', name, '--by', 'fixture', '--head', head,
     '--sha256', sha(await readFile(join(f.project, name))), process.platform === 'win32' ? '--pwsh' : '--shell', core];
   const result = run(...args);
@@ -421,4 +429,49 @@ test('an existing implementation can be watched without claiming, copying or ove
   const binding = JSON.parse(await readFile(join(f.project, '.agent-os/templates.json'), 'utf8'));
   assert.equal(binding.adoptions[id].watches.length, 1);
   assert.equal(binding.adoptions[id].files['tools/existing.mjs'], undefined);
+});
+
+test('equivalent Windows short checkout paths share handoff state and freeze the same canonical source',
+  { skip: process.platform !== 'win32' ? 'Requires actual Windows short-path aliases' : false }, async t => {
+  const f = await fixture(t);
+  const files = join(f.project, '.agents/workflows/autonomous-delivery');
+  await cp(await currentRuntime(), files, { recursive: true });
+  await put(join(f.project, 'task.mjs'), 'export const task = 1;\n');
+  git(f.project, 'add', '.');
+  git(f.project, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'alias control');
+  const python = 'python';
+  const code = [
+    'import ctypes,json,sys',
+    "f=ctypes.WinDLL('kernel32',use_last_error=True).GetShortPathNameW",
+    'f.argtypes=[ctypes.c_wchar_p,ctypes.c_wchar_p,ctypes.c_uint32]',
+    'f.restype=ctypes.c_uint32',
+    'b=ctypes.create_unicode_buffer(32768)',
+    'n=f(sys.argv[1],b,len(b))',
+    'assert n and n<len(b)',
+    'print(json.dumps(b.value))'
+  ].join('\n');
+  const converted = spawnSync(python, ['-I', '-c', code, f.project], { encoding: 'utf8', timeout: 10000 });
+  assert.equal(converted.status, 0, converted.stderr);
+  const alias = JSON.parse(converted.stdout);
+  if (alias.toLowerCase() === f.project.toLowerCase()) return t.skip('Windows host has no short alias for this fixture');
+  const cli = (cwd, ...args) => {
+    const result = spawnSync(python, ['-B', join(files, 'worker.py'), ...args],
+      { cwd, encoding: 'utf8', timeout: 15000 });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return JSON.parse(result.stdout);
+  };
+  assert.deepEqual(cli(alias, 'list'), cli(f.project, 'list'));
+  const record = cli(alias, 'open', 'alias-case', '--by', 'owner', '--kind', 'code',
+    '--paths', 'task.mjs', '--note', 'בדיקת נתיב');
+  assert.equal(record.status, 'working');
+  const row = cli(f.project, 'show', 'alias-case');
+  assert.equal(row.root.toLowerCase(), (await realpath(f.project)).toLowerCase());
+  assert.equal(row.outcome, 'בדיקת נתיב');
+  await put(join(f.project, 'task.mjs'), 'export const task = 2;\n');
+  git(f.project, 'add', 'task.mjs');
+  git(f.project, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'owned change');
+  const frozen = cli(alias, 'freeze', 'alias-case', '--by', 'owner', '--note', 'Canonical snapshot');
+  assert.equal(frozen.status, 'frozen');
+  assert.equal(frozen.head, git(f.project, 'rev-parse', 'HEAD'));
+  assert.deepEqual(cli(alias, 'slots').queue, []);
 });
