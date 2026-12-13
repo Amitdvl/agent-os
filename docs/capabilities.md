@@ -171,6 +171,7 @@ These are paused templates. Listing one here does not create a schedule.
 | Capability | Purpose | Invocation or scope |
 | --- | --- | --- |
 | [agent-os-drift-guard](../templates/automations/agent-os-drift-guard/automation.toml) | Agent OS Drift Guard | Source guidance |
+| [archive-inactive-threads](../templates/automations/archive-inactive-threads/automation.toml) | Archive Inactive Threads | Source guidance |
 | [local-tool-updater](../templates/automations/local-tool-updater/automation.toml) | Local Tool Updater | Source guidance |
 | [reusable-agent-tooling](../templates/automations/reusable-agent-tooling/automation.toml) | Reusable agent tooling harvest | Source guidance |
 | [skill-cleaner-audit](../templates/automations/skill-cleaner-audit/automation.toml) | Skill cleaner audit | Source guidance |

@@ -1,0 +1,22 @@
+version = 1
+id = "{{automation_id}}"
+kind = "cron"
+name = "Archive Inactive Threads"
+prompt = """Archive Codex threads inactive for more than seven full days across every connected Codex host, including this computer, cloud and remote computers. Never archive ChatGPT conversations, folders or projects. Never delete anything. Use current state only.
+
+Fix the cutoff at run start minus 168 hours. Identify this run and always exclude it. Enumerate hosts with list_hosts if available, list_projects and list_threads recent limit 50 (threads, pinnedThreads, section keys and unavailableHosts). Include local and durable explicitly even when absent from Recents. Include configured host IDs even when absent from Recents. Also check previously known remote host IDs from the local app-server-migrated-pinned-thread-ids-by-host mapping; validate each against live Codex host results. Report unavailable or unconfirmed coverage. Never substitute local for a remote host.
+
+Read the complete live Pinned section itemKeys and pinnedThreads. Protect the union by exact ID across aliases, including isPinned, pinnedIndex zero or higher, and SQLite is_pinned. Never match titles. If the pin snapshot is incomplete, unavailable or the current run is unknown, stop without writing. Preserve ambiguous IDs. Read ~/.codex/.codex-global-state.json. Preserve legacy pinned-thread-ids unless the local:<absolute Codex home> entry in app-server-migrated-pinned-thread-ids-by-host confirms migration of that ID and both complete live pin sources show it unpinned. Never edit pin data.
+
+For each reachable host independently, exhaust list_threads mode history source codex archived false limit 50 using that exact hostId and all nextCursor pages before writes. Deduplicate by host and thread ID. Do not limit to projects, recent items or named chats. Cloud UUID titles and empty summaries are valid. For local only, reconcile by ID with unarchived threads from ~/.codex/state_5.sqlite read-only, including hidden rows confirmed by read_thread. Never require remote rows in the local database. Never write state files or databases.
+
+Use the newest reliable activity, normalizing live updatedAt and local updated_at and recency_at seconds plus updated_at_ms and recency_at_ms. Require strictly older than cutoff, exact host and kind codex, idle or notLoaded, no active flags, and unpinned. Skip unknown, missing, active, running, ambiguous or newly changed items. Refresh pins and live status, archive state and timestamps before writes, using bounded batches and read_thread includeTurns false as needed. Stop on lost pin visibility. Call set_thread_archived with source codex, exact hostId, threadId and archived true only. Never redirect a failed request to another host.
+
+Verify each acknowledgement against the requested ID. Re-page unarchived history and confirm targeted IDs disappeared and protected threads remain. Verify local archive flags and check archived history where supported. Reconcile stale survivors by ID and reason. Report counts per host for stale, protected, skipped, verified archives and unresolved items, up to 20 archived titles or IDs, and any incomplete coverage or failures. Never infer success from an empty local query or a fixed pin count.
+"""
+status = "PAUSED"
+rrule = "{{rrule}}"
+model = "{{model}}"
+reasoning_effort = "high"
+execution_environment = "local"
+cwds = ["{{home_root}}"]
