@@ -7,7 +7,7 @@
     "agent-os": "./bin/agent-os"
   },
   "scripts": {
-    "validate": "node bootstrap/cli.mjs validate && node scripts/guide-map.mjs --check",
+    "validate": "node bootstrap/cli.mjs validate && node scripts/guide-map.mjs --check && node bootstrap/cli.mjs templates validate",
     "guide:build": "node scripts/guide-map.mjs --write",
     "guide:check": "node scripts/guide-map.mjs --check",
     "audit:windows": "node scripts/twin-audit.mjs --selection manifest/host-contracts/windows-suite.json --windows-owner",

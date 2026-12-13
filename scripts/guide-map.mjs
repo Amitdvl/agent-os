@@ -11,7 +11,7 @@ const ARTIFACT = "docs/capabilities.md";
 const SECTIONS = [
   ["tool", "Tools"], ["skill", "Skills"], ["command", "Commands"],
   ["workflow", "Repository Workflows"], ["pack", "Packs"], ["profile", "Profiles"],
-  ["automation", "Automation Templates"], ["hook", "Hook Templates"], ["guide", "Guides"],
+  ["template", "Workflow Templates"], ["automation", "Automation Templates"], ["hook", "Hook Templates"], ["guide", "Guides"],
 ];
 
 function cell(value, limit = 220) {

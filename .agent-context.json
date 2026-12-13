@@ -1,6 +1,12 @@
 {
   "version": 1,
   "routes": {
+    "templates": {
+      "instructions": ["docs/workflow-templates.md"],
+      "commands": ["node bootstrap/cli.mjs templates list", "node bootstrap/cli.mjs templates validate", "node --test tests/workflow-templates-acceptance.test.mjs"],
+      "inputs": ["manifest/workflow-templates.json", "scripts/workflow-templates", "templates/workflows", "tests"],
+      "rules": ["Adopt versioned workflows with local configuration, promote general improvements through independent evidence, and verify eligible enrolled updates."]
+    },
     "guide": {
       "instructions": ["docs/navigation.md", "docs/capabilities.md"],
       "commands": ["node bootstrap/cli.mjs guide --topics", "npm run guide:check", "node scripts/guide-trials.mjs"],

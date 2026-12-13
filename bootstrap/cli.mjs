@@ -2372,6 +2372,13 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
 }
 
 async function dispatch() {
+  if (process.argv[2] === "templates") {
+    const { templates } = await import("../scripts/workflow-templates/cli.mjs");
+    const result = await templates(REPO_ROOT, process.argv.slice(3));
+    console.log(JSON.stringify(result));
+    if (process.argv.includes("--apply") && (result.applied === false || result.held || result.conflicts?.length || result.pending > 0)) process.exitCode = 2;
+    return;
+  }
   if (process.argv[2] === "guide") {
     const { guide } = await import("./guide.mjs");
     console.log(await guide(REPO_ROOT, await loadBundle(), process.argv.slice(3)));

@@ -15,6 +15,7 @@ Use `agent-os guide <words>` for discovery and `agent-os guide <id> --limit 1` f
 - [Repository Workflows](#repository-workflows)
 - [Packs](#packs)
 - [Profiles](#profiles)
+- [Workflow Templates](#workflow-templates)
 - [Automation Templates](#automation-templates)
 - [Hook Templates](#hook-templates)
 - [Guides](#guides)
@@ -133,6 +134,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 | [context](../.agent-context.json) | Follow the evidence, evaluation or host-specific document only when using that interface. | `agent-os context project --route context` |
 | [efficiency](../.agent-context.json) | Use finite windows only. Keep all measurements private. Standard equivalents cannot establish account usage. | `agent-os context project --route efficiency` |
 | [guide](../.agent-context.json) | Change the owning source. Run npm run guide:build to refresh the generated map. Use the installed catalog for live availability. Keep exact host contracts intact. | `agent-os context project --route guide` |
+| [templates](../.agent-context.json) | Adopt versioned workflows with local configuration, promote general improvements through independent evidence, and verify eligible enrolled updates. | `agent-os context project --route templates` |
 | [verification](../.agent-context.json) | npm test always returns compact evidence with full stdout/stderr paths and the exact exit status in a unique private store outside Git. Use npm run test:full to stream the same Node and Python suite; CI uses this… | `agent-os context project --route verification` |
 
 ## Packs
@@ -155,6 +157,12 @@ Choose the topic that matches the current task. The linked policy files own the 
 | [guided-portable](../manifest/profiles.json) | Opt in to a short opening brief with the full Strict Portable rules in local task topics. | core, local-productivity, research, communication, creator |
 | [strict-portable](../manifest/profiles.json) | An opinionated portable workflow with safe defaults and no inherited private identity. | core, local-productivity, research, communication, creator |
 | [windows-suite](../manifest/profiles.json) | The complete Agent OS workflow with every documented Windows-compatible capability, while explicitly excluding macOS-only tools. | core, local-productivity, research, communication, creator, web-development |
+
+## Workflow Templates
+
+| Capability | Purpose | Invocation or scope |
+| --- | --- | --- |
+| [autonomous-delivery](../docs/workflow-templates.md) | Independent outcome ownership, scoped verification, direct peer review and continuous integration with attributable shared records. | `agent-os templates inspect --template autonomous-delivery` |
 
 ## Automation Templates
 
@@ -212,6 +220,7 @@ These are source templates. Configure a host only through its authorized setup f
 | [standing-instructions](../docs/standing-instructions.md) | The navigation guide identifies the owning sources and explains the optional guided view. The private wrapper contains only owner tone, local hook/checkout/vault/registry/helper bindings and narrow owner-granted UI… | Source guidance |
 | [status](../docs/status.md) | The repository provides a portable, preview-first workflow. It has no live deployment dependency: testing uses isolated temporary homes only. | Source guidance |
 | [troubleshooting](../docs/troubleshooting.md) | Do not delete the existing path. An unowned file, changed managed file, or changed symlink target is deliberately protected. Inspect ownership, preserve user work, and rerun the preview after reconciling it. | Source guidance |
+| [workflow-templates](../docs/workflow-templates.md) | Agent OS Templates are versioned operating workflows with project-owned configuration, tests, upgrade plans and rollback. Autonomous Delivery is the first engineering template. It supports a single owner or a larger… | Source guidance |
 | [wwwwh](../docs/wwwwh.md) | $wwwwh supplies adaptive inquiry guidance for understanding, discovery, creation, relationships, decisions and action. What, Why, When, Whether and How generate questions; their content, count, sequence and lifespan… | Source guidance |
 
 ## Maintain This Map

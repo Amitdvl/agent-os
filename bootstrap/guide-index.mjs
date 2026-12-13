@@ -13,6 +13,7 @@ const MAINTENANCE = {
   pack: "Update pack membership and description in the manifest. Check referenced capability IDs, affected profiles and platform exclusions before previewing deployment.",
   profile: "Update profile selection in the manifest. Review packs, policy order and host compatibility, then preview the selected installation without applying it.",
   workflow: "Update the repository route, its instructions and declared checks together. Keep input scope explicit and verify the route through agent-os context project.",
+  template: "Version the reusable workflow package, preserve project configuration and private state, test adoption and migration, independently review improvements, then publish and verify enrolled adopters.",
   guide: "Edit this documentation source and verify its examples and links against current manifests and CLI behavior. Keep host-specific state outside the repository.",
   automation: "Edit the paused automation template and retain configurable account, path and schedule placeholders. Verify the prompt and safety boundaries without creating a live schedule.",
   hook: "Edit the hook template and its setup documentation together. Verify supported behavior and safe failure handling before any separately authorized host installation.",
@@ -210,6 +211,15 @@ export async function buildIndex(root, bundle) {
     const text = await read(source);
     const name = text.match(/^name\s*=\s*"([^"\r\n]+)"/m)?.[1];
     await add("automation", { id: entry.name, description: name || entry.name }, source, { activation: "template-only; not scheduled", edit: [] });
+  }
+  const workflowTemplates = JSON.parse(await read("manifest/workflow-templates.json") || '{"templates":[]}');
+  for (const entry of workflowTemplates.templates ?? []) {
+    await add("template", { id: entry.id, description: entry.description }, "docs/workflow-templates.md", {
+      targetKind: "template", invocation: "agent-os templates inspect --template " + entry.id,
+      edit: ["manifest/workflow-templates.json", "templates/workflows/" + entry.id, "scripts/workflow-templates"],
+      verification: ["agent-os templates validate", ...CHECKS],
+      activation: "Explicit project adoption; compatible updates require enrollment"
+    });
   }
   for (const entry of await children("templates/hooks")) {
     if (!entry.isDirectory()) continue;

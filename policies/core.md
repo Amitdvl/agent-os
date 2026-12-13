@@ -24,6 +24,22 @@ Revisit the decision when scope changes. Honor report-only and explicit workflow
 
 ## General policy
 
+- For a project with .agent-os/templates.json, use agent-os templates status
+  and diagnose with its exact project root on resumption. Run templates
+  sync-enrolled --apply after a verified host release and on eligible maintenance.
+  Apply eligible updates
+  with sync --apply only within the recorded compatible enrollment, preserving
+  local overrides, frozen worktrees and pauses. Before finishing a task that
+  changes adopted workflow files, run templates check, inspect the actual diff
+  and record assess as general, adapter, project or uncertain. Automatically
+  carry reusable improvements through sanitized proposal, regression and
+  compatibility evidence, independent review, a new immutable template version,
+  verified Agent OS release and eligible adopter readback under existing task
+  authority. Preserve project-only choices and private state. A pending promotion
+  retains its owner and concrete next action. Do not create a background LLM or
+  recurring maintenance job for this obligation. Read docs/workflow-templates.md
+  in the active Agent OS source for the exact command and evidence contracts.
+
 - Use the active Agent OS launcher for shared context and verification workflows. Run `agent-os context help` to inspect the installed commands and consult the installed Agent OS skill context reference for evidence and receipts.
 
 - Persist with the user's authorized objective until it is complete. Do not stop after a baseline, plan, intermediate milestone, or progress report when more authorized work remains. Stop only when the objective is complete, a genuine blocker prevents further progress, a decision from the user is required, or the user explicitly directs you to stop; continue any independent authorized work while a blocker or decision affects only part of the task.

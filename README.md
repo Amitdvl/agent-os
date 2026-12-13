@@ -1,5 +1,11 @@
 # Agent OS
 
+Agent OS Templates provides named, versioned workflows. Start with
+agent-os templates list and templates inspect --template autonomous-delivery.
+Read [workflow adoption, improvements and updates](docs/workflow-templates.md)
+for project enrollment, independent verification, automatic compatible updates
+and rollback.
+
 Agent OS is my opinionated portable workflow for Codex and Claude Code. It supports the full workflow on macOS and a named Windows Suite containing every documented Windows-compatible capability. It packages policy, commands, skills, capability manifests, and a guarded installer without packaging credentials, sessions, archives, identity, or machine-specific state.
 
 
