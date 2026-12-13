@@ -403,9 +403,9 @@ test("selected Windows robot instruction gates final review on verified PR readi
   }
 });
 
-test("cross-chat readability survives portable and Windows instruction selection", async () => {
+test("cross-chat readability survives portable, Windows and Cloud instruction selection", async () => {
   const paths = ["policies/orchestration.md", "templates/instructions/compact-coordination.md",
-    "templates/instructions/windows-suite.md"];
+    "templates/instructions/windows-suite.md", "templates/instructions/cloud-start.md"];
   const rules = await Promise.all(paths.map(async path => {
     const source = await readFile(join(ROOT, path), "utf8");
     const lines = source.split(/\r?\n/);

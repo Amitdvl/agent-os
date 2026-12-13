@@ -5,6 +5,22 @@ Use a clean detached checkout per deployed revision. Keep the previous good
 checkout until recovery has been verified. Keep personal settings, credentials,
 and installation evidence on the host.
 
+## Identify every configured environment
+
+Before rollout, reconcile enrolled machines, connected Codex hosts and all
+pages of the saved Cloud environment catalog. Match the owner repository and
+branch. Deduplicate repeated entries by configuration ID. A generic default
+environment or an unrelated checkout does not authorize a new installation.
+Keep IDs and settings private. Record unreachable targets as pending.
+
+For the existing private Agent OS Cloud environment, follow the
+[Cloud startup checks](context-efficiency.md#private-codex-cloud-environment).
+After both hosted checks pass, compare the saved Start skill with the verified
+template. Publish any required update within the existing scope and read it
+back. Verify the checkout and startup behavior separately. A passing CI job or
+a fresh checkout alone cannot establish which instructions a new chat loads.
+Keep repository mounts separate from machine installs and their ledgers.
+
 ## Publish and stage
 
 1. Fetch `origin/main` and compare both sides of any divergence. Save unique
@@ -16,7 +32,7 @@ and installation evidence on the host.
    intended changes to GitHub `main` through its required review and CI route.
    Wait for both jobs of **Windows and macOS portable checks** to pass for
    the exact pushed commit. A passing job for a different SHA is insufficient.
-3. Fetch and stage that exact SHA on both hosts. For example, from the
+3. Fetch and stage that exact SHA on each enrolled machine. For example, from the
    development checkout, run `git worktree add --detach <release-dir> <full-sha>`
    with a new directory under the private Agent OS release source directory.
    Leave live links pointing to their previous release during staging.
@@ -96,7 +112,7 @@ changes the launcher last. Read back the commit and live outputs using
 `node scripts/release-report.mjs --checkout <clean-checkout>`. Run the
 configured platform twin audit as well.
 
-Record the GitHub commit and hosted check URL, both host reports, and the
+Record the GitHub commit and hosted check URL, each environment’s result, and the
 local receipt names. Reports and receipts complement each other. GitHub tracks
 authored changes. A host's `~/.agent-os/releases/` and `~/.agent-os/backups/`
 track the exact revision, selected target hashes, prior link literals, previous
