@@ -2,7 +2,7 @@ import { readFile, lstat, realpath } from 'node:fs/promises';
 import { resolve, relative, isAbsolute, sep } from 'node:path';
 import { lifecycle, loadCatalog } from './lifecycle.mjs';
 import { improvements } from './improvements.mjs';
-import { enroll, syncEnrolled, enrollmentDisposition } from './enrolled.mjs';
+import { enroll, syncEnrolled, enrollmentDisposition, syncProject } from './enrolled.mjs';
 import { operations } from './operations.mjs';
 
 const HELP = {
@@ -109,19 +109,8 @@ export async function templates(root, args) {
     };
   }
   if (['changes', 'check', 'assess', 'propose', 'review', 'promote', 'supersede'].includes(verb)) return improvements(root, args);
-  if (verb === 'sync') {
-    // Direct automatic sync observes the same private frozen-project hold as enrolled sync.
-    const project = args[args.indexOf('--project') + 1];
-    let eligibility;
-    try { eligibility = await enrollmentDisposition(root, ['status', '--project', project,
-      ...(stateHome ? ['--state-home', stateHome] : [])]); }
-    catch (error) {
-      if (error.message !== 'Exact project is not enrolled; disposition never expands enrollment') throw error;
-    }
-    if (eligibility && !eligibility.eligible) return { project: eligibility.project, command: 'sync',
-      held: 'Explicit project enrollment hold', disposition: eligibility.disposition,
-      operations: [], conflicts: [], applied: false };
-  }
+  // Keep private eligibility and the actual automatic write under one registry lock.
+  if (verb === 'sync') return syncProject(root, args, stateHome);
   const result = await lifecycle(root, args);
   if (args.includes('--apply') && result.applied && ['adopt','update','remove','rollback'].includes(verb)) {
     const project=args[args.indexOf('--project')+1];

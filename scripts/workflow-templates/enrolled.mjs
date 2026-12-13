@@ -113,6 +113,20 @@ export async function enroll(root, project, template, home) {
   });
 }
 
+// Automatic direct sync keeps eligibility and every actual lifecycle write under one registry lock.
+export async function syncProject(root, args, home) {
+  const at = args.indexOf('--project'), project = args[at + 1];
+  if (args[0] !== 'sync' || at < 0 || !project || !isAbsolute(project)) throw new Error('Direct sync needs an exact absolute --project');
+  return locked(home, async ({data}) => {
+    const entry = data.projects.find(item => sameProject(item.project, project));
+    const disposition = entry && dispositionAt(data, project)?.[1];
+    if (disposition && !['held','eligible'].includes(disposition.status)) throw new Error('Invalid recorded enrollment disposition');
+    if (disposition?.status === 'held') return { project: entry.project, command: 'sync', held: 'Explicit project enrollment hold',
+      disposition, operations: [], conflicts: [], applied: false };
+    return lifecycle(root, args);
+  });
+}
+
 export async function syncEnrolled(root, args) {
   let home, apply=false;
   for(let i=0;i<args.length;i++){

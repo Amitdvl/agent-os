@@ -4,11 +4,12 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { watch } from 'node:fs';
 import { lifecycle, readAdoption } from '../scripts/workflow-templates/lifecycle.mjs';
 import { enroll, syncEnrolled, enrollmentDisposition } from '../scripts/workflow-templates/enrolled.mjs';
 import { templates } from '../scripts/workflow-templates/cli.mjs';
 
-async function fixture(t) {
+async function fixture(t, extraFiles = 0) {
   const dir=await mkdtemp(join(tmpdir(),'workflow-enrollment-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const root=join(dir,'catalog'),home=join(dir,'private'),projects=[join(dir,'first'),join(dir,'second')];
@@ -16,8 +17,10 @@ async function fixture(t) {
   const versions=[];
   async function publish(version,text) {
     const definition={version,root:'packages/'+version,components:['core'],defaults:{projectName:'Demo'},
-      parameters:{projectName:{type:'string'}},files:[{source:'workflow.md',target:'workflow.md',component:'core'}]};
-    await mkdir(join(root,definition.root),{recursive:true}); await writeFile(join(root,definition.root,'workflow.md'),text);
+      parameters:{projectName:{type:'string'}},files:[{source:'workflow.md',target:'workflow.md',component:'core'},
+        ...Array.from({length:extraFiles},(_,i)=>({source:`part-${i}.md`,target:`part-${i}.md`,component:'core'}))]};
+    await mkdir(join(root,definition.root),{recursive:true});
+    for(const file of definition.files)await writeFile(join(root,definition.root,file.source),text);
     versions.push(definition);
     await writeFile(join(root,'manifest/workflow-templates.json'),JSON.stringify({version:1,templates:[{id:'example',latest:version,versions}]}));
   }
@@ -133,4 +136,44 @@ test('public direct automatic sync respects a private frozen-project hold until 
   assert.equal((await readAdoption(f.root,first,'example')).templateVersion,'1.0.1');
   assert.equal(await readFile(handbook,'utf8'),'Eligible compatible correction Alpha\n');
   assert.deepEqual(JSON.parse(await readFile(registry,'utf8')).projects,originalEntries);
+});
+
+test('direct sync holds registry ownership through real multi-file writes so a concurrent hold cannot race',async t=>{
+  const f=await fixture(t,64),[first]=f.projects,last=join(first,'part-63.md');
+  const originalLast=await readFile(last,'utf8');
+  await f.publish('1.0.1','Updated {{projectName}}\n');
+  let watcher,timeout,observed=false;
+  const duringWrite=new Promise((resolve,reject)=>{
+    timeout=setTimeout(()=>reject(new Error('Did not observe actual first file update')),15000);
+    watcher=watch(first,(event,name)=>{
+      if(observed || String(name)!=='workflow.md' || event!=='rename')return;
+      observed=true;watcher.close();
+      (async()=>{
+        assert.equal(await readFile(join(first,'workflow.md'),'utf8'),'Updated Alpha\n');
+        assert.equal(await readFile(last,'utf8'),originalLast,'The hold attempt must overlap unfinished actual writes');
+        await assert.rejects(f.disposition('hold',first,'--by','owner','--reason','Concurrent hold','--next','After synchronization'),/EEXIST/);
+        t.diagnostic('Actual workflow.md update observed while part-63.md retained old bytes; concurrent hold refused EEXIST under the registry lock');
+      })().then(resolve,reject);
+    });
+  });
+  t.after(()=>{watcher?.close();clearTimeout(timeout);});
+  const syncing=templates(f.root,['sync','--project',first,'--template','example','--apply','--state-home',f.home]);
+  const [result]=await Promise.all([syncing,duringWrite]);clearTimeout(timeout);
+  assert.equal(result.applied,true);assert.equal(await readFile(last,'utf8'),'Updated Alpha\n');
+  assert.equal((await f.disposition('status',first)).history.length,0);
+  const held=await f.disposition('hold',first,'--by','owner','--reason','Sync fully retired','--next','Owner releases');
+  assert.equal(held.disposition.status,'held');
+  t.diagnostic('After all 65 owned files finished synchronization, the same supported hold succeeded');
+});
+
+test('direct sync preserves unregistered behavior but refuses malformed private registry state',async t=>{
+  const f=await fixture(t),[first]=f.projects,otherHome=join(f.dir,'unregistered');await mkdir(otherHome);
+  await f.publish('1.0.1','Unregistered correction {{projectName}}\n');
+  const args=['sync','--project',first,'--template','example','--apply','--state-home',otherHome];
+  assert.equal((await templates(f.root,args)).applied,true);
+  await assert.rejects(readFile(join(otherHome,'template-projects.json')),/ENOENT/);
+  const binding=await readFile(join(first,'.agent-os/templates.json')),handbook=await readFile(join(first,'workflow.md'));
+  await writeFile(join(otherHome,'template-projects.json'),'{ malformed registry');
+  await assert.rejects(templates(f.root,args),/JSON|property name|Expected/);
+  assert.deepEqual(await readFile(join(first,'.agent-os/templates.json')),binding);assert.deepEqual(await readFile(join(first,'workflow.md')),handbook);
 });

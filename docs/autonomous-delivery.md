@@ -39,6 +39,11 @@ acceptance, verification and tested shared-skill references. Its operational
 history stays private alongside existing template state. Link batch IDs and
 receipts from the project's ledger; do not copy that ledger into another task DB.
 See the operations guide for exact validated schemas and commands.
+For linked worktrees, designate one existing mutable project as the operating
+anchor and use its explicit --project argument for shared relationships. Other
+checkouts retain their actual source and batch identities. Do not independently
+bootstrap a second team/goal inventory for the same continuing project. Record
+private anchor paths with the project's existing operational references.
 
 ## Coverage of the curated operating model
 

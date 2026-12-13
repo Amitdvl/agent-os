@@ -54,6 +54,11 @@ independent host observations from worker reports and unknown state. Unsupported
 remote pause/resume stays unavailable. Use each chat's own supported goal API;
 preserve human stops, pauses and budgets. No hidden app-server or background LLM.
 
+Linked checkouts use one explicitly designated operating anchor through
+operations --project ANCHOR. Reuse that project's goal/team/request relationships
+and common batch ledger; do not set up a competing inventory in every worktree.
+Keep actual domain source/evidence references exact and frozen bindings intact.
+
 ## Own useful outcomes and incoming requests
 
 Each owner selects the next complete authorized outcome, implements, verifies,

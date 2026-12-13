@@ -403,7 +403,7 @@ def modify(db, a):
             row.update(status='working', next=owner, proofs={})
         elif action in ('block', 'resume'):
             require(state in ('working', 'blocked', 'frozen'), 'Do not silently cancel peer review')
-            row.update(status='blocked' if action == 'block' else 'working', next=identity(a.next or actor))
+            row.update(status='blocked' if action == 'block' else 'working', next=identity(getattr(a, 'next', None) or actor))
         elif action == 'freeze':
             require(state in ('working', 'blocked', 'frozen'), 'Return review findings before changing a snapshot')
             head = snapshot(row)

@@ -60,6 +60,10 @@ async function terminalFixture(t, filename = 'owned.txt', owner = 'lead') {
   const authority = await proof('authority'), acknowledgment = await proof('acknowledgment');
   const acceptance = await proof('acceptance'), review = await proof('review');
   action('open', owner, ['--kind', 'code', '--paths', source]);
+  if (owner !== 'lead') {
+    assert.equal(action('block', owner).status, 'blocked');
+    assert.equal(action('resume', owner).status, 'working');
+  }
   await put(join(author, source), 'reviewed source\n');
   git(author, 'add', '.'); git(author, 'commit', '-qm', 'coherent source');
   const head = git(author, 'rev-parse', 'HEAD');
