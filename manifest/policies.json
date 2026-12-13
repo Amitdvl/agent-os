@@ -144,14 +144,14 @@
     },
     {
       "id": "resources",
-      "reviewed": "0a3f393773000a9b6f545231fc901e576db6b33d5625d4820553ddba1cafe574",
-      "when": "Before app builds, artifact cleanup or memory recovery.",
+      "reviewed": "6cab90232a963c03c304a25b5e47a2c89c5d5a0d444b1337d1def3b476e37c68",
+      "when": "Before costly parallel work, app builds, artifact cleanup or memory recovery.",
       "always": [
-        "Keep non-deployed Mac apps in ignored project-local .noindex output. Inventory before finishing. Protect active apps, unrelated work and requested evidence. For obsolete artifacts use /trashness with a fresh exact manifest and its authorization rules. Reclaim finished task resources first. Get approval before closing user apps or changing system settings."
+        "Keep non-deployed Mac apps in ignored project-local .noindex output. Inventory before finishing. Protect active apps, unrelated work and requested evidence. For obsolete artifacts use /trashness with a fresh exact manifest and its authorization rules. Check agent-os memory before heavy work and confirm cleanup. Preserve project limits. Reclaim only finished task resources. Get approval before stopping unrelated processes, closing user apps or changing settings."
       ],
       "selectors": {
         "core": [
-          "- When memory blocks work, reclaim",
+          "- Before high-memory builds,",
           "- For macOS build and test",
           "- Before completing a build or",
           "- When obsolete build artifacts remain,"

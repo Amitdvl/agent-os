@@ -33,7 +33,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 | projects | When starting, resuming or expanding substantial Codex work, organize and verify project membership. | [orchestration](../policies/orchestration.md) |
 | supervision | Before proposing or operating goal-supervisor. | [orchestration](../policies/orchestration.md) |
 | automation | When scheduling work or a later wake-up would help, including thread heartbeats and their cleanup. | [strict-portable](../policies/strict-portable.md) |
-| resources | Before app builds, artifact cleanup or memory recovery. | [core](../policies/core.md) |
+| resources | Before costly parallel work, app builds, artifact cleanup or memory recovery. | [core](../policies/core.md) |
 | evidence | Before evaluating or promoting a global efficiency default. | [core](../policies/core.md) |
 | ui | Before declaring UI access blocked or when screenshots are unreliable. | [core](../policies/core.md) |
 | research | Before selecting tools, comparing products or making capability claims. | [core](../policies/core.md) |
@@ -210,6 +210,7 @@ These are source templates. Configure a host only through its authorized setup f
 | [host-contracts](../docs/host-contracts.md) | A source repository can contain more capabilities and profiles than one owner has selected. An exact host contract declares that intended subset, reviewed entrypoint/version variants, instruction body/suffix and… | Source guidance |
 | [inventory](../docs/inventory.md) | The manifest is the source of truth for the portable inventory: | Source guidance |
 | [maintenance](../docs/maintenance.md) | At the start of an eligible working session run node scripts/maintenance.mjs in the active release. Check affected areas immediately after changes even if recently checked. Use the actual host registry, launcher and… | Source guidance |
+| [memory-pressure](../docs/memory-pressure.md) | Measure on the host that will run the work. Take a short window before starting a large batch, after cleanup and before retrying a pressure refusal. | Source guidance |
 | [migration](../docs/migration.md) | Migrate only the repository checkout. On the new Mac, run the safe preview, apply the core, then add optional packs/tools deliberately. | Source guidance |
 | [migration-status](../docs/migration-status.md) | Snapshot: 2026-09-13. The owner machine retains a legacy command cutover; normal Agent OS setup is the managed deployment path. This is an evidence inventory, not an installation plan. | Source guidance |
 | [navigation](../docs/navigation.md) | Find the owning file, choose the applicable instructions and verify the result. Start with the capability map or run the guide from a checkout. | Source guidance |

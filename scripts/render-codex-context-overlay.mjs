@@ -15,7 +15,7 @@ const rulePrefixes = [
   "- During project implementation, assess whether",
   "- Before promoting a global default",
 ];
-if (scope !== "--context-only") rulePrefixes.push("- When memory blocks work,");
+if (scope !== "--context-only") rulePrefixes.push("- Before high-memory builds,");
 const selectedRules = rulePrefixes.map(prefix => {
   const matches = coreLines.filter(line => line.startsWith(prefix));
   if (matches.length !== 1) throw new Error(`Expected one core rule beginning with ${prefix}`);

@@ -19,6 +19,9 @@ node bootstrap/cli.mjs guide --kind tool wacrawl --limit 1
 node bootstrap/cli.mjs guide --topics
 ```
 
+Before expensive parallel work, [check host memory and repeated helpers](docs/memory-pressure.md)
+with `agent-os memory --samples 2`.
+
 The guide shows portable sources and checks. Use `agent-os status --catalog --json` for installed state.
 [Guided Portable](docs/navigation.md#choose-the-instruction-view) offers a short opening brief and local task instructions. Existing profiles keep their full instructions.
 
