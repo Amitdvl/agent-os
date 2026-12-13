@@ -147,7 +147,8 @@ def watch_and_join(directory):
     observer = subprocess.Popen([sys.executable, '-I', '-B', '-S', str(Path(__file__).resolve()), str(directory)],
                                 cwd=Path(__file__).resolve().parent,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
+                                start_new_session=os.name != 'nt')
     deadline = time.monotonic() + 10
     while not (directory / 'watching.json').exists():
         if observer.poll() is not None or time.monotonic() >= deadline:
@@ -157,7 +158,10 @@ def watch_and_join(directory):
         if not kernel('AssignProcessToJobObject', ct.c_uint32, ct.c_void_p, ct.c_void_p)(job, -1):
             raise ct.WinError(ct.get_last_error())
     else:
-        os.setsid()
+        # Job-control shells can already make the CLI a process-group leader.
+        # The observer has its own session, so reuse this isolated group.
+        if os.getpgrp() != os.getpid():
+            os.setsid()
     while not (directory / 'joined.json').exists():
         if observer.poll() is not None or time.monotonic() >= deadline:
             raise ValueError('Reservation witness did not confirm membership')

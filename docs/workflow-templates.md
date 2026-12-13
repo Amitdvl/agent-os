@@ -74,6 +74,17 @@ ownership record is not a security boundary against malicious peers.
 
 ## Stay current and recover
 
+Existing implementations can be observed without transferring file ownership.
+Use watch --project PROJECT --source scripts/worker.py --template-source worker.py,
+preview its actual file identity, then apply that exact plan digest. The selected
+package source must exist and the project file must be a regular tracked file.
+The binding records the baseline hash and mapping. Subsequent edits trigger
+applicability assessment. Watches give no permission to edit or run that file.
+Template updates preserve these mappings and never overwrite watched files.
+Moving an existing implementation onto an updated runtime is a separately
+verified project migration. Core adoption with watches must not be reported
+as automatic upgrade of the project's existing runtime.
+
 ~~~sh
 agent-os templates update --project /absolute/project
 agent-os templates sync --project /absolute/project
@@ -134,7 +145,7 @@ The classification is general, adapter, project or uncertain. General fixes
 belong upstream. Adapter changes need platform-specific qualification.
 Project choices remain local. Uncertain changes retain the next evidence
 needed. Rejected or superseded proposals retain their reasons and successors.
-Use supersede --id ID --other REPLACEMENT --by ROLE --reason TEXT.
+Use supersede --id ID --other REPLACEMENT --by ROLE --note TEXT.
 
 Proposal input contains schemaVersion1, a new version, author, classification,
 reason, sanitized:true, releaseNotes, migration and explicit files. Each file

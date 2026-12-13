@@ -4,6 +4,11 @@ At the start of an eligible working session run `node scripts/maintenance.mjs` i
 
 ## Daily drift check
 
+After verifying the active host release, run agent-os templates sync-enrolled
+--apply for explicitly enrolled projects and retain per-project readback.
+Inspect unresolved assessment and promotion records when the corresponding
+project is in scope. Never scan unrelated repositories or copy their files.
+
 Compare the active release report, launcher, receipt, enrolled supervisor, native scheduler and latest poll with main and exact macOS and Windows CI. Check `agent-os status --json`, `agent-os doctor --json` and the configured twin audit from the active release, including guided topics. Separate optional readiness from managed drift. Follow [release recovery](releases.md) for stale polls, failed readback, pending transactions or quarantine. Preserve backups and deliberate stops. Resolve ordinary failures, report unresolved blockers once and retry on reconnect. Keep host evidence private.
 
 ## Weekly registered tool upkeep

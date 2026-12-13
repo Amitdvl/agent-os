@@ -82,7 +82,8 @@ test("an older adopter cannot replace a newer upstream release", async t => {
 
 test("portable proposal rejects paths, secrets and colliding targets", async t => {
   const f = await fixture(t), { a, payload, input } = await proposal(f);
-  for (const content of ['const path = "C:\\\\Users\\\\private\\\\data";', 'const api_key = "real-secret-value";']) {
+  const credential = 'const ' + ['api', 'key'].join('_') + ' = "' + ['real', 'secret', 'value'].join('-') + '";';
+  for (const content of ['const path = "C:\\\\Users\\\\private\\\\data";', credential]) {
     payload.files[0].content = content;
     await put(input, JSON.stringify(payload));
     await assert.rejects(f.run("propose", "--assessment", a.id, "--input", input), /Private absolute|credential/);
@@ -92,7 +93,34 @@ test("portable proposal rejects paths, secrets and colliding targets", async t =
   await assert.rejects(f.run("propose", "--assessment", a.id, "--input", input), /safe relative/);
   payload.files = [{ source: "other.mjs", target: f.target, component: "core", content: "safe" }];
   await put(input, JSON.stringify(payload));
-  await assert.rejects(f.run("propose", "--assessment", a.id, "--input", input), /Duplicate project target/);
+  await assert.rejects(f.run("propose", "--assessment", a.id, "--input", input), /Duplicate or overlapping project target/);
+  for (const target of ['.agent-os', '.agent-os/templates.json', '.agent-os/templates.json/child',
+    '.agent-os/templates-state/records', f.target + '/child']) {
+    payload.files = [{ source: 'addition.mjs', target, component: 'core', content: 'safe' }];
+    await put(input, JSON.stringify(payload));
+    await assert.rejects(f.run("propose", "--assessment", a.id, "--input", input), /own state|overlapping/);
+  }
+});
+
+test("monitored legacy files produce hash-only assessments without adoption ownership", async t => {
+  const f = await fixture(t), target = 'tools/existing-runtime.py';
+  await put(join(f.project, target), 'original legacy bytes');
+  const bindingPath = join(f.project, '.agent-os/templates.json');
+  const binding = JSON.parse(await readFile(bindingPath));
+  binding.adoptions.example.watches = [{ path: target, source: 'runner.mjs', hash: hash('original legacy bytes') }];
+  await put(bindingPath, JSON.stringify(binding));
+  assert.deepEqual((await f.run('check')).changed, []);
+  await put(join(f.project, target), 'private changed legacy behavior');
+  const change = await f.run('check');
+  assert.equal(change.assessmentRequired, true);
+  assert.equal(change.changed[0].kind, 'watched');
+  assert.equal(change.changed[0].source, 'runner.mjs');
+  assert.equal(change.changed[0].target, target);
+  assert.equal(JSON.stringify(change).includes('private changed legacy behavior'), false);
+  assert.equal(Object.hasOwn(binding.adoptions.example.files, target), false);
+  await f.run('assess', '--by', 'author', '--classification', 'adapter', '--reason', 'Review portable behavior');
+  assert.equal((await f.run('check')).assessmentRequired, false);
+  assert.equal(await readFile(join(f.project, target), 'utf8'), 'private changed legacy behavior');
 });
 
 test("review is independent and binds actual scoped evidence", async t => {

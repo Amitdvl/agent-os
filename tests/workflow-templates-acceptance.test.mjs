@@ -386,3 +386,39 @@ test('one held enrolled project does not block an eligible independent adopter',
   assert.equal(await readFile(join(f.project, '.agents/workflows/autonomous-delivery/runner.mjs'), 'utf8'), 'A local workflow implementation\n');
   assert.equal(execute(join(f.second, '.agents/workflows/autonomous-delivery/runner.mjs')).stdout, 'ready\n');
 });
+
+test('an existing implementation can be watched without claiming, copying or overwriting it', async t => {
+  const f = await fixture(t);
+  await f.apply('adopt', f.project, ['--channel', 'compatible']);
+  const legacy = join(f.project, 'tools/existing.mjs');
+  await put(legacy, 'Original project-specific implementation\n');
+  git(f.project, 'add', 'tools/existing.mjs');
+  git(f.project, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'existing workflow');
+  await f.apply('watch', f.project, ['--source', 'tools/existing.mjs', '--template-source', 'runner.mjs']);
+  const changed = 'Private project implementation changed here\n';
+  await put(legacy, changed);
+  const status = await f.run('status');
+  assert.deepEqual(status.adoptions.find(item => item.id === id).watchDrift,
+    [{ path: 'tools/existing.mjs', source: 'runner.mjs', state: 'changed' }]);
+  const check = await improvements(f.root, ['check', ...f.args(f.project)]);
+  const drift = check.changed.find(item => item.kind === 'watched');
+  assert.equal(drift.target, 'tools/existing.mjs');
+  assert.equal(drift.source, 'runner.mjs');
+  assert.equal(check.assessmentRequired, true);
+  assert.doesNotMatch(JSON.stringify(check), /Private project implementation changed here/);
+  const assessment = await improvements(f.root, ['assess', ...f.args(f.project), '--by', 'owner',
+    '--classification', 'project', '--reason', 'This adaptation belongs to this project']);
+  assert.equal(assessment.status, 'project-only');
+  assert.equal((await improvements(f.root, ['check', ...f.args(f.project)])).assessmentRequired, false);
+  const next = { ...f.entry.versions[0], version: '1.0.1', root: 'templates/workflows/autonomous-delivery/1.0.1' };
+  await put(join(f.root, next.root, 'guide.md'), '# Shared verification\n');
+  await put(join(f.root, next.root, 'runner.mjs'), corrected);
+  f.entry.versions.push(next);
+  f.entry.latest = next.version;
+  await put(join(f.root, 'manifest/workflow-templates.json'), { version: 1, templates: [f.entry] });
+  await f.apply('sync');
+  assert.equal(await readFile(legacy, 'utf8'), changed);
+  const binding = JSON.parse(await readFile(join(f.project, '.agent-os/templates.json'), 'utf8'));
+  assert.equal(binding.adoptions[id].watches.length, 1);
+  assert.equal(binding.adoptions[id].files['tools/existing.mjs'], undefined);
+});

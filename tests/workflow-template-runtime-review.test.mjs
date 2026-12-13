@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdtemp, cp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const runtime = fileURLToPath(new URL('../templates/workflows/autonomous-delivery/1.0.0/', import.meta.url));
 const python = process.platform === 'win32' ? 'python' : 'python3';
@@ -86,4 +87,69 @@ test('controller identity binds runtime configuration bytes as well as executabl
   assert.notDeepEqual(before.files, after.files);
   assert.equal(before.files[file] === after.files[file], false);
   assert.equal(Object.keys(after.files).length, 4);
+});
+
+test('POSIX guard timeout holds its reservation until the surviving child drains',
+  { skip: process.platform === 'win32' ? 'Requires actual POSIX process groups' : false }, async t => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'workflow-posix-timeout-'));
+  const files = join(sandbox, '.agents/workflows/autonomous-delivery');
+  let result;
+  const waitForDrain = async () => {
+    if (!result?.data?.evidence) return;
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      try {
+        return JSON.parse(await readFile(join(result.data.evidence, 'drained.json'), 'utf8'));
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
+    assert.fail('Known bounded fixture child did not drain');
+  };
+  t.after(async () => { await waitForDrain(); await rm(sandbox, { recursive: true, force: true }); });
+  await cp(runtime, files, { recursive: true });
+  const git = (...args) => execFileSync('git', args, { cwd: sandbox, encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q');
+  git('config', 'core.autocrlf', 'false');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const config = JSON.parse(await readFile(join(files, 'runtime.json'), 'utf8'));
+  config.profiles.guard = { enabled: true, runtimeHash: hash(await readFile('/bin/sh')),
+    physicalGiB: 1, commitGiB: 1, slots: 1, timeoutSeconds: 1,
+    qualification: { by: 'independent-fixture', reference: 'disposable test', scope: 'one bounded sleep' } };
+  await writeFile(join(files, 'runtime.json'), JSON.stringify(config));
+  const script = join(sandbox, 'timeout.sh');
+  await writeFile(script, 'sleep 5 &\nwait\n');
+  git('add', '.'); git('commit', '-qm', 'bounded timeout fixture');
+  const head = git('rev-parse', 'HEAD');
+  const cli = (...args) => {
+    const child = spawnSync(python, ['-B', join(files, 'worker.py'), ...args],
+      { cwd: sandbox, encoding: 'utf8', timeout: 20000, detached: true });
+    assert.equal(child.error, undefined, child.error?.message);
+    let data; try { data = JSON.parse(child.stdout); } catch { data = child.stderr; }
+    return { code: child.status, data, stderr: child.stderr };
+  };
+  assert.equal(cli('activate', '--by', 'lead', '--note', 'disposable fixture').code, 0);
+  result = cli('run', 'guard', 'timeout.sh', '--by', 'fixture', '--head', head,
+    '--sha256', hash(await readFile(script)), '--shell', '/bin/sh');
+  assert.equal(result.code, 2, JSON.stringify(result));
+  assert.equal(result.data.state, 'inspect');
+  assert.equal(result.data.childExit, null);
+  const receipt = JSON.parse(await readFile(join(result.data.evidence, 'result.json'), 'utf8'));
+  assert.equal(receipt.state, 'inspect');
+  assert.match(receipt.error, /timed out/);
+  const queue = cli('slots').data.queue;
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0][4], 'inspect');
+  const token = queue[0][0];
+  const recovery = cli('recover', token, '--by', 'lead', '--note', 'must not release live child',
+    '--evidence', 'timeout.sh');
+  assert.equal(recovery.code, 2);
+  assert.match(recovery.stderr, /Live wrapper or descendants/);
+  const drained = await waitForDrain();
+  assert.equal(drained.token, token);
+  assert.equal(cli('slots').data.queue[0][4], 'inspect', 'Drain alone must not erase unqualified execution');
 });

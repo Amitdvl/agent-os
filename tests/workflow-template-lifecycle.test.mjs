@@ -193,3 +193,65 @@ test('default core adoption does not require an optional runtime interpreter', a
   await assert.rejects(readFile(join(f.project, '.agents/workflow/settings.json')), /ENOENT/);
   assert.match((await f.run('update', '--components', 'core,runtime')).conflicts[0], /Python 99.0/);
 });
+
+test('watch links optional legacy implementation and never manages its bytes', async t => {
+  const f = await fixture(t, true), manifest = join(f.root, 'manifest/workflow-templates.json');
+  const catalog = JSON.parse(await readFile(manifest, 'utf8'));
+  const version = catalog.templates[0].versions[0];
+  version.components = ['core', 'runtime']; version.defaultComponents = ['core']; version.files[1].component = 'runtime';
+  await writeFile(manifest, JSON.stringify(catalog)); await f.apply('adopt', '--channel', 'compatible');
+  await mkdir(join(f.project, 'legacy')); const legacy = join(f.project, 'legacy/runner.py');
+  await writeFile(legacy, 'private project implementation\n'); execFileSync('git', ['add', '--', 'legacy/runner.py'], { cwd: f.project });
+  const options = ['--source', 'legacy/runner.py', '--template-source', 'settings.json'];
+  const preview = await f.run('watch', ...options);
+  assert.equal(preview.operations.length, 1); assert.equal(preview.operations[0].path, '.agent-os/templates.json');
+  assert.ok(!JSON.stringify(preview).includes('private project implementation'));
+  await f.apply('watch', ...options);
+  const row = await readAdoption(f.root, f.project, 'example');
+  assert.equal(row.watches.length, 1); assert.equal(row.watches[0].source, 'settings.json');
+  assert.ok(!Object.hasOwn(row.files, 'legacy/runner.py')); assert.ok(!Object.hasOwn(row.baselines, 'legacy/runner.py'));
+  await writeFile(legacy, 'changed project implementation\n');
+  assert.equal((await f.run('status')).adoptions[0].watchDrift[0].state, 'changed');
+  await f.publish('1.0.1', 'new contract\n');
+  const newer = JSON.parse(await readFile(manifest, 'utf8'));
+  newer.templates[0].versions[1].components = ['core', 'runtime'];
+  newer.templates[0].versions[1].defaultComponents = ['core'];
+  newer.templates[0].versions[1].files[1].component = 'runtime';
+  await writeFile(manifest, JSON.stringify(newer));
+  assert.equal((await f.run('sync', '--apply')).applied, true);
+  assert.deepEqual((await readAdoption(f.root, f.project, 'example')).watches, row.watches);
+  assert.equal(await readFile(legacy, 'utf8'), 'changed project implementation\n');
+  await f.apply('rollback'); assert.deepEqual((await readAdoption(f.root, f.project, 'example')).watches, row.watches);
+  await f.apply('remove'); assert.equal(await readFile(legacy, 'utf8'), 'changed project implementation\n');
+});
+
+test('watch rejects ambiguous mapping, untracked or redirected inputs and stale source', async t => {
+  const f = await fixture(t, true); await f.apply('adopt');
+  const file = join(f.project, 'legacy.txt'); await writeFile(file, 'implementation\n');
+  await assert.rejects(f.run('watch', '--source', 'legacy.txt', '--template-source', 'settings.json'), /tracked project file/);
+  execFileSync('git', ['add', '--', 'legacy.txt'], { cwd: f.project });
+  await assert.rejects(f.run('watch', '--source', 'legacy.txt', '--template-source', 'unknown.py'), /not listed/);
+  await assert.rejects(f.run('watch', '--source', 'docs/workflow.md', '--template-source', 'guide.md'), /tracked/);
+  const args = ['--source', 'legacy.txt', '--template-source', 'settings.json'];
+  const plan = await f.run('watch', ...args); await writeFile(file, 'changed\n');
+  await assert.rejects(f.run('watch', ...args, '--apply', '--plan-digest', plan.planDigest), /digest changed/);
+  await f.apply('watch', ...args);
+  await assert.rejects(f.run('watch', '--source', 'legacy.txt', '--template-source', 'guide.md'), /different mapping/);
+  await writeFile(join(f.project, 'another.txt'), 'another implementation\n'); execFileSync('git', ['add', '--', 'another.txt'], { cwd: f.project });
+  await assert.rejects(f.run('watch', '--source', 'another.txt', '--template-source', 'settings.json'), /different mapping/);
+  const outside = join(f.directory, 'outside.txt'); await writeFile(outside, 'outside');
+  await rm(file); await symlink(outside, file, 'file');
+  await assert.rejects(f.run('watch', ...args), /Redirected/);
+});
+
+test('watch refuses lifecycle state and records no source contents', async t => {
+  const f = await fixture(t, true); await f.apply('adopt');
+  for (const source of ['.agent-os/templates.json', '.agent-os/templates.json/sub', '.agent-os/templates-state/private', '.git/config', '../outside']) {
+    await assert.rejects(f.run('watch', '--source', source, '--template-source', 'guide.md'), /state|Unsafe/);
+  }
+  const file = join(f.project, 'legacy.txt'); await writeFile(file, 'do not store these bytes\n');
+  execFileSync('git', ['add', '--', 'legacy.txt'], { cwd: f.project });
+  const applied = await f.apply('watch', '--source', 'legacy.txt', '--template-source', 'settings.json');
+  assert.ok(!(await readFile(applied.receipt, 'utf8')).includes('do not store these bytes'));
+  assert.ok(!(await readFile(join(f.project, '.agent-os/templates.json'), 'utf8')).includes('do not store these bytes'));
+});

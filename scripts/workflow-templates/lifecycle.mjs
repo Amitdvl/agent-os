@@ -28,6 +28,18 @@ function safeRelative(value) {
   return value;
 }
 
+// Bindings and private transaction state are never template outputs or watch inputs.
+function reserved(path) {
+  const value = path.toLowerCase();
+  return value === BINDING || value.startsWith(BINDING + '/') || BINDING.startsWith(value + '/')
+    || value === '.agent-os/templates-state' || value.startsWith('.agent-os/templates-state/');
+}
+
+function overlap(left, right) {
+  left = left.toLowerCase(); right = right.toLowerCase();
+  return left === right || left.startsWith(right + '/') || right.startsWith(left + '/');
+}
+
 async function regularPath(path, directory = false) {
   const absolute = resolve(path);
   const parents = [];
@@ -68,7 +80,7 @@ export async function loadCatalog(root) {
       for (const file of version.files) {
         safeRelative(file.source); safeRelative(file.target);
         const target = file.target.toLowerCase();
-        if (target === BINDING || BINDING.startsWith(target + '/') || target === '.agent-os/templates-state' || target.startsWith('.agent-os/templates-state/')) fail('Template targets its own state');
+        if (reserved(target)) fail('Template targets its own state');
         if ([...targets].some(other => other === target || other.startsWith(target + '/') || target.startsWith(other + '/'))) fail('Duplicate or overlapping template target');
         targets.add(target);
         if (!validId(file.component ?? 'core')) fail('Invalid component');
@@ -82,7 +94,7 @@ export async function loadCatalog(root) {
 function parse(args) {
   const options = { command: args.shift() ?? 'list', template: 'autonomous-delivery' };
   const flags = new Set(['apply', 'json']);
-  const named = new Set(['project', 'template', 'version', 'channel', 'config', 'components', 'plan-digest']);
+  const named = new Set(['project', 'template', 'version', 'channel', 'config', 'components', 'plan-digest', 'source', 'template-source']);
   for (let i = 0; i < args.length; i++) {
     const key = args[i].replace(/^--/, '');
     if (!args[i].startsWith('--') || Object.hasOwn(options, key) && key !== 'template') fail(`Unknown or repeated option: ${args[i]}`);
@@ -93,6 +105,7 @@ function parse(args) {
   if (!validId(options.template)) fail('Invalid template id');
   if (options.channel && !['pinned', 'compatible'].includes(options.channel)) fail('Channel must be pinned or compatible');
   if (options.version && !semver(options.version)) fail('Use a complete version');
+  if (options.command !== 'watch' && (options.source || options['template-source'])) fail('Source linkage options belong to watch');
   return options;
 }
 
@@ -271,7 +284,7 @@ async function makePlan(root, options) {
   if (command === 'remove') delete nextBinding.adoptions[entry.id];
   else nextBinding.adoptions[entry.id] = { templateVersion: version, channel: options.channel ?? prior?.channel ?? 'pinned', components,
     config, configHash: hash(stable(config)), authority, files: newFiles, catalogHash: hash(stable({ entry, sourceHashes })), catalogVersion: catalog.version,
-    ...(sourceRevision ? { sourceRevision } : {}) };
+    ...(prior?.watches ? { watches: prior.watches } : {}), ...(sourceRevision ? { sourceRevision } : {}) };
   const nextBytes = Buffer.from(JSON.stringify(nextBinding, null, 2) + '\n');
   if (!beforeBinding || !beforeBinding.equals(nextBytes)) operations.push(change(BINDING, beforeBinding, nextBytes, 'binding'));
   const privateBase = join(await projectState(project), `${entry.id}.baseline.json`);
@@ -282,6 +295,47 @@ async function makePlan(root, options) {
     deprecated: definition.deprecated ?? false, replacement: definition.replacement ?? entry.replacement ?? null,
     channel: nextBinding.adoptions[entry.id]?.channel ?? null, components, conflicts,
     operations, privateOperation, expected, catalogHash: hash(stable({ catalog, sourceHashes })) };
+  plan.planDigest = hash(stable(plan));
+  return plan;
+}
+
+// Watch metadata detects legacy implementation changes without acquiring write ownership.
+async function watchPlan(root, project, state, options) {
+  const catalog = await loadCatalog(root);
+  const entry = catalog.templates.find(item => item.id === options.template);
+  if (!entry) fail('Unknown template');
+  const binding = await bindingAt(project), prior = binding.adoptions[entry.id];
+  if (!prior) fail('Adopt the template before linking an implementation');
+  const definition = entry.versions.find(version => version.version === prior.templateVersion);
+  if (!definition) fail('Adopted template version is unavailable');
+  const path = safeRelative(options.source), source = safeRelative(options['template-source']);
+  if (reserved(path)) fail('Watch cannot target lifecycle state');
+  const declared = definition.files.find(file => file.source === source);
+  if (!declared) fail('Template source is not listed in the adopted version');
+  const templatePath = under(under(root, definition.root), source), templateData = await bytes(templatePath);
+  if (!templateData) fail('Template source is missing');
+  const current = await bytes(under(project, path));
+  if (!current) fail('Watched project file is missing');
+  try {
+    execFileSync('git', ['ls-files', '--error-unmatch', '--', path], { cwd: project, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch { fail('Watch requires a tracked project file'); }
+  const owned = Object.values(binding.adoptions).flatMap(adoption => Object.keys(adoption.files ?? {}));
+  if (owned.some(target => overlap(path, target))) fail('Watched file overlaps a managed template output');
+  const existing = prior.watches ?? [];
+  for (const watch of existing) {
+    safeRelative(watch.path); safeRelative(watch.source);
+    if ((overlap(path, watch.path) || source === watch.source) && (path !== watch.path || source !== watch.source)) fail('Watch path or template source already has a different mapping');
+  }
+  const next = structuredClone(binding);
+  next.adoptions[entry.id].watches = [...existing.filter(watch => watch.path !== path), { path, source, hash: hash(current) }]
+    .sort((a, b) => a.path.localeCompare(b.path));
+  const before = await bytes(join(project, BINDING)), after = Buffer.from(JSON.stringify(next, null, 2) + '\n');
+  const baselinePath = `${entry.id}.baseline.json`, baseline = await bytes(under(state, baselinePath));
+  const operations = before.equals(after) ? [] : [change(BINDING, before, after, 'binding')];
+  const plan = { schemaVersion: 1, project, template: entry.id, command: 'watch', templateVersion: prior.templateVersion,
+    source: path, templateSource: source, watchHash: hash(current), templateSourceHash: hash(templateData),
+    conflicts: [], operations, privateOperation: change(baselinePath, baseline, baseline, 'baseline'),
+    catalogHash: hash(stable(catalog)), expected: { [path]: hash(current) } };
   plan.planDigest = hash(stable(plan));
   return plan;
 }
@@ -415,15 +469,23 @@ export async function lifecycle(root, args = []) {
       const prerequisites = definition ? await compatibility(definition, { selectedComponents: adoption.components }) : ['Adopted version is unavailable in the current catalog'];
       const drift = [];
       for (const [path, info] of Object.entries(adoption.files)) { const current = await bytes(under(project, path)); if ((current ? hash(current) : null) !== info.hash) drift.push(path); }
+      const watchDrift = [];
+      for (const watch of adoption.watches ?? []) {
+        safeRelative(watch.source);
+        if (reserved(watch.path)) fail('Invalid watched lifecycle path');
+        const current = await bytes(under(project, watch.path));
+        if ((current ? hash(current) : null) !== watch.hash) watchDrift.push({ path: watch.path, source: watch.source, state: current ? 'changed' : 'missing' });
+        else if (!definition?.files.some(file => file.source === watch.source)) watchDrift.push({ path: watch.path, source: watch.source, state: 'source-unavailable' });
+      }
       adoptions.push({ id, version: adoption.templateVersion, latest: entry?.latest ?? null, channel: adoption.channel, components: adoption.components,
-        state: !entry ? 'unavailable' : drift.length ? 'customized' : adoption.templateVersion === entry.latest ? 'current' : 'update-available', drift, prerequisites,
+        state: !entry ? 'unavailable' : drift.length || watchDrift.length ? 'customized' : adoption.templateVersion === entry.latest ? 'current' : 'update-available', drift, watchDrift, prerequisites,
         deprecated: definition?.deprecated ?? false, replacement: definition?.replacement ?? entry?.replacement ?? null,
         sourceRevision: adoption.sourceRevision ?? null });
     }
     return { project, adoptions, pendingTransactions: await unfinished(state), stateDirectory: state };
   }
-  if (!['plan', 'adopt', 'update', 'remove', 'sync', 'rollback'].includes(options.command)) fail(`Unknown lifecycle command: ${options.command}`);
-  const make = () => options.command === 'rollback' ? rollbackPlan(project, state, options) : makePlan(root, options);
+  if (!['plan', 'adopt', 'update', 'remove', 'sync', 'rollback', 'watch'].includes(options.command)) fail(`Unknown lifecycle command: ${options.command}`);
+  const make = () => options.command === 'rollback' ? rollbackPlan(project, state, options) : options.command === 'watch' ? watchPlan(root, project, state, options) : makePlan(root, options);
   const preview = await make();
   if (!options.apply || preview.held) return publicPlan(preview);
   if (!options['plan-digest'] && options.command !== 'sync') fail('--apply requires --plan-digest from the exact preview');

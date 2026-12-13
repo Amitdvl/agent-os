@@ -129,7 +129,16 @@ async function changes(project, id) {
   for (const [target, meta] of Object.entries(record.files)) {
     const file = await safeFile(project, target, { missing: true });
     const hash = file ? sha(await readFile(file)) : null;
-    if (hash !== meta.hash) files.push({ target, source: meta.source, component: meta.component, baseline: meta.hash, current: hash });
+    if (hash !== meta.hash) files.push({ target, source: meta.source, component: meta.component, kind: "owned", baseline: meta.hash, current: hash });
+  }
+  assert(record.watches === undefined || Array.isArray(record.watches), "Invalid monitored workflow references");
+  for (const watch of record.watches ?? []) {
+    portablePath(watch.path); portablePath(watch.source);
+    assert(/^[0-9a-f]{64}$/.test(watch.hash ?? ""), "Invalid monitored baseline hash");
+    const file = await safeFile(project, watch.path, { missing: true });
+    const hash = file ? sha(await readFile(file)) : null;
+    if (hash !== watch.hash) files.push({ target: watch.path, source: watch.source, component: "watch",
+      kind: "watched", baseline: watch.hash, current: hash });
   }
   return { template: id, templateVersion: record.templateVersion, bindingHash, files };
 }
@@ -293,8 +302,12 @@ export async function improvements(root, args) {
         if (!existing) {
           portablePath(file.target);
           assert(file.component && current.release.components.some(c => (typeof c === "string" ? c : c.id) === file.component), "New file needs known component");
-          assert(!targets.has(file.target.toLowerCase()), "Duplicate project target");
-          targets.add(file.target.toLowerCase());
+          const target = file.target.toLowerCase();
+          assert(![".agent-os/templates.json", ".agent-os/templates-state"].some(state =>
+            target === state || state.startsWith(target + "/") || target.startsWith(state + "/")), "Template targets its own state");
+          assert(![...targets].some(other => other === target || other.startsWith(target + "/") || target.startsWith(other + "/")),
+            "Duplicate or overlapping project target");
+          targets.add(target);
         } else assert(!file.target || file.target === existing.target, "Do not silently move an existing target");
       }
       const candidate = { schemaVersion: 1, id: randomUUID(), project, template: id, assessment: assessment.id,

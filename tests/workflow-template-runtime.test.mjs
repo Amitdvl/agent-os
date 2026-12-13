@@ -21,7 +21,7 @@ async function fixture(t) {
   git('config','user.name','Fixture');
   git('config','user.email','fixture@example.invalid');
   const cli = (...args) => {
-    const result = spawnSync(python, ['-B',join(files,'worker.py'),...args], {cwd:path,encoding:'utf8',timeout:20000});
+    const result = spawnSync(python, ['-B',join(files,'worker.py'),...args], {cwd:path,encoding:'utf8',timeout:20000,detached:process.platform!=='win32'});
     assert.equal(result.error, undefined, result.error?.message);
     let data; try { data=JSON.parse(result.stdout); } catch {data=result.stderr;}
     return {code:result.status,data,stderr:result.stderr};
@@ -41,6 +41,20 @@ test('portable handoff rules work with execution disabled by default',async t=>{
   const result=f.cli('run','syntax','file.mjs','--by','fixture','--head',rev,'--sha256','0'.repeat(64),'--node',process.execPath);
   assert.equal(result.code,2);
   assert.match(result.stderr,/Configure and qualify/);
+});
+
+test('Unicode notes survive a legacy console without a post-write failure',async t=>{
+  const f=await fixture(t);
+  await f.save();
+  const note='Implement \u2192 verify';
+  const result=spawnSync(python,['-B',join(f.files,'worker.py'),'open','unicode-note',
+    '--by','author','--kind','code','--paths','code.py','--note',note],
+    {cwd:f.path,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'cp1252:strict'}});
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(JSON.parse(result.stdout).note,note);
+  const rows=f.cli('list').data;
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].note,note);
 });
 
 test('real configured syntax has bound runtime, source, full streams and retirement',async t=>{

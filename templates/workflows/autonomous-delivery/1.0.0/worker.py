@@ -350,7 +350,9 @@ def main():
     else:
         with transaction(db):
             result = modify(db, a)
-    print(json.dumps(result, ensure_ascii=False))
+    # JSON escapes keep the public CLI reliable in legacy Windows consoles.
+    # SQLite retains the original Unicode text without changing the outcome.
+    print(json.dumps(result, ensure_ascii=True))
     if a.action == 'record':
         return a.exit
     return 0

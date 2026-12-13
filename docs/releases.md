@@ -104,6 +104,13 @@ release, and outcome. Keep raw artifacts local.
 
 ## Recover and keep current
 
+After successful host readback, run agent-os templates sync-enrolled --apply
+and inspect every adopted-project outcome. Enrollment paths stay host-local.
+Compatible updates retain their existing scope, overrides, backups and tests.
+Held, offline or inaccessible projects remain pending and retry on the next
+eligible session or maintenance pass. Publication or a host release receipt
+does not establish that an adopted project was updated or verified.
+
 When a promotion fails, stop further promotion and inspect the receipt and
 recorded backup directory. A started or failed receipt is evidence of an attempt.
 Check the current launcher and targets before retrying. Restore only paths
