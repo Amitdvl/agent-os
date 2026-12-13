@@ -109,6 +109,19 @@ export async function templates(root, args) {
     };
   }
   if (['changes', 'check', 'assess', 'propose', 'review', 'promote', 'supersede'].includes(verb)) return improvements(root, args);
+  if (verb === 'sync') {
+    // Direct automatic sync observes the same private frozen-project hold as enrolled sync.
+    const project = args[args.indexOf('--project') + 1];
+    let eligibility;
+    try { eligibility = await enrollmentDisposition(root, ['status', '--project', project,
+      ...(stateHome ? ['--state-home', stateHome] : [])]); }
+    catch (error) {
+      if (error.message !== 'Exact project is not enrolled; disposition never expands enrollment') throw error;
+    }
+    if (eligibility && !eligibility.eligible) return { project: eligibility.project, command: 'sync',
+      held: 'Explicit project enrollment hold', disposition: eligibility.disposition,
+      operations: [], conflicts: [], applied: false };
+  }
   const result = await lifecycle(root, args);
   if (args.includes('--apply') && result.applied && ['adopt','update','remove','rollback'].includes(verb)) {
     const project=args[args.indexOf('--project')+1];

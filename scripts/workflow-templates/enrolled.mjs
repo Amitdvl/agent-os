@@ -4,6 +4,22 @@ import { homedir } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import { lifecycle } from './lifecycle.mjs';
 
+// Resolve spelling only: no realpath, junction expansion or authority for another checkout.
+function projectIdentity(path) {
+  if (typeof path !== 'string' || !isAbsolute(path)) return null;
+  const normalized = resolve(path);
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+function sameProject(left, right) {
+  const identity = projectIdentity(left);
+  return identity !== null && identity === projectIdentity(right);
+}
+function dispositionAt(data, project) {
+  const matches = Object.entries(data.dispositions).filter(([path]) => sameProject(path, project));
+  if (matches.length > 1) throw new Error('Ambiguous enrollment dispositions; preserve and reconcile their history');
+  return matches[0];
+}
+
 async function registry(home) {
   const directory = resolve(home || join(homedir(), '.agent-os'));
   // Do not traverse a redirect for the private enrollment store.
@@ -68,20 +84,20 @@ export async function enrollmentDisposition(root, args) {
   if (action !== 'status') for (const key of ['by','reason','next'])
     if (!options[key]?.trim() || options[key].length > 4096 || /[\x00-\x1f]/.test(options[key])) throw new Error('Enrollment mutation needs bounded --' + key);
   return locked(options['state-home'], async store => {
-    const entries = store.data.projects.filter(entry => entry.project === project);
+    const entries = store.data.projects.filter(entry => sameProject(entry.project, project));
     if (!entries.length) throw new Error('Exact project is not enrolled; disposition never expands enrollment');
-    const previous = store.data.dispositions[project];
+    const [dispositionKey, previous] = dispositionAt(store.data, project) ?? [entries[0].project, undefined];
     if (action !== 'status') {
       if (action === 'release' && previous?.status !== 'held') throw new Error('Project has no held enrollment to release');
       const disposition = { status: action === 'hold' ? 'held' : 'eligible', by: options.by, reason: options.reason,
         nextEligibleEvent: options.next, updated: new Date().toISOString() };
-      store.data.dispositions[project] = disposition;
-      store.data.history.push({ project, action, ...disposition });
+      store.data.dispositions[dispositionKey] = disposition;
+      store.data.history.push({ project: entries[0].project, action, ...disposition });
       await save(store);
     }
-    return { project, templates: entries.map(entry=>entry.template), disposition: store.data.dispositions[project] ?? null,
-      eligible: store.data.dispositions[project]?.status !== 'held', persisted: action !== 'status', migration: store.data.migration ?? null,
-      history: store.data.history.filter(event=>event.project===project) };
+    return { project: entries[0].project, templates: entries.map(entry=>entry.template), disposition: store.data.dispositions[dispositionKey] ?? null,
+      eligible: store.data.dispositions[dispositionKey]?.status !== 'held', persisted: action !== 'status', migration: store.data.migration ?? null,
+      history: store.data.history.filter(event=>sameProject(event.project,project)) };
   });
 }
 
@@ -90,8 +106,9 @@ export async function enroll(root, project, template, home) {
   const current = await lifecycle(root,['status','--project',project]);
   const adoption = current.adoptions.find(item=>item.id===template);
   await locked(home, async latest => {
-    latest.data.projects=latest.data.projects.filter(item=>!(item.project===project && item.template===template));
-    if(adoption?.channel==='compatible') latest.data.projects.push({project,template});
+    const index = latest.data.projects.findIndex(item=>sameProject(item.project,project) && item.template===template);
+    latest.data.projects=latest.data.projects.filter((item,at)=>!(sameProject(item.project,project) && item.template===template) || adoption?.channel==='compatible' && at===index);
+    if(adoption?.channel==='compatible' && index<0) latest.data.projects.push({project,template});
     await save(latest);
   });
 }
@@ -109,7 +126,7 @@ export async function syncEnrolled(root, args) {
     try {
       if(!isAbsolute(item.project) || !/^[a-z][a-z0-9-]{0,62}$/.test(item.template))
         throw new Error('Invalid recorded enrollment');
-      const disposition=data.dispositions[item.project];
+      const disposition=dispositionAt(data,item.project)?.[1];
       if (disposition && !['held','eligible'].includes(disposition.status)) throw new Error('Invalid recorded enrollment disposition');
       if (disposition?.status==='held') {
         results.push({project:item.project,template:item.template,held:true,pending:'Explicit project enrollment hold',disposition});

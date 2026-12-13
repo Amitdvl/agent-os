@@ -199,14 +199,23 @@ function latestAcceptance(state, target, criterion, command) {
   return Object.values(state.records.acceptance).filter(item => item.objective === target && item.criterion === criterion && item.command === command)
     .sort((a, b) => (b.recordedRevision ?? 0) - (a.recordedRevision ?? 0))[0];
 }
-async function acceptedGate(config, state, project, target, criterionId, commandId) {
-  const goal = objective(state, target), criterion = config.charter.acceptance.find(item => item.id === criterionId);
-  const command = config.verification.find(item => item.id === commandId), item = latestAcceptance(state, target, criterionId, commandId);
-  assert(item?.status === 'passed' && item.contractHash === digest(config), `Current accepted evidence is missing for ${criterionId}/${commandId}`);
+async function currentAcceptance(config, state, project, item, cache = null) {
+  const { objective: target, criterion: criterionId, command: commandId } = item;
+  const goal = objective(state, target), criterion = config.charter.acceptance.find(row => row.id === criterionId);
+  const command = config.verification.find(row => row.id === commandId);
+  assert(criterion && command, 'Acceptance contract reference is unavailable');
+  assert(latestAcceptance(state, target, criterionId, commandId)?.id === item.id && item.contractHash === digest(config), `Current accepted evidence is missing for ${criterionId}/${commandId}`);
   assert(!criterion.independent || item.by !== goal.owner && [config.team.testingOwner, config.team.reviewOwner].includes(item.by), 'Current acceptance lacks independent attribution');
-  assert(item.stamp.signature === (await stamp(project, command)).signature, `Current accepted evidence is missing for ${criterionId}/${commandId}: source or inputs changed`);
+  if (cache && !cache.has(commandId)) cache.set(commandId, stamp(project, command));
+  const current = cache ? await cache.get(commandId) : await stamp(project, command);
+  assert(item.stamp.signature === current.signature, `Current accepted evidence is missing for ${criterionId}/${commandId}: source or inputs changed`);
   try { await evidence(item.evidence, true); } catch { throw new Error(`Current accepted evidence is missing for ${criterionId}/${commandId}: artifact changed`); }
   return item;
+}
+async function acceptedGate(config, state, project, target, criterionId, commandId) {
+  const item = latestAcceptance(state, target, criterionId, commandId);
+  assert(item?.status === 'passed', `Current accepted evidence is missing for ${criterionId}/${commandId}`);
+  return currentAcceptance(config, state, project, item);
 }
 
 const FIELDS = {
@@ -220,7 +229,7 @@ const FIELDS = {
   handoff: ['objective', 'batch', 'revision', 'receiver', 'status', 'landed', 'consumers', 'outcome', 'correction'],
   custody: ['objective', 'kind', 'reference', 'receiver', 'status', 'reason', 'next', 'inspection'],
   search: ['objective', 'question', 'corpus', 'revision', 'method', 'outcome', 'reopenWhen', 'hypothesis'],
-  dispatch: ['role', 'objective', 'operation', 'capability', 'status', 'identity', 'reconciliation', 'result', 'replaces'],
+  dispatch: ['role', 'objective', 'operation', 'capability', 'status', 'identity', 'context', 'reconciliation', 'result', 'replaces'],
   acceptance: ['objective', 'criterion', 'command', 'status', 'skips', 'skipJustification', 'outcome', 'exit', 'runtime']
 };
 
@@ -240,7 +249,7 @@ async function mutate(config, state, project, type, input, actor, existing = nul
     if (existing) assert(row.parent === existing.parent && row.scope === existing.scope, 'Objective ancestry and kind cannot be changed to evade the continuing goal');
     if (existing?.status === 'complete') assert(row.status === 'complete', 'Completed objective needs an explicit new objective');
     if (existing && (['stopped', 'paused'].includes(existing.status) && row.status !== existing.status || existing.text !== row.text || canonical(existing.acceptance) !== canonical(row.acceptance))) {
-      assert(actor === config.team.integrationOwner && input.cause === 'human' && input.authorityReference
+      assert((actor === config.team.integrationOwner || row.id !== 'project' && actor === row.owner) && input.cause === 'human' && input.authorityReference
         && input.authorityReference !== existing.authorityReference && input.evidence?.some(item => item.kind === 'scope' && !(existing.evidence ?? []).some(old => old.sha256 === item.sha256)), 'Human resumption or scope amendment needs new explicit authority and evidence');
     }
     if (['stopped', 'paused'].includes(row.status)) assert(row.cause === 'human' && row.authorityReference && row.evidence.some(item => item.kind === 'scope'), 'Preserve an explicit human stop or pause');
@@ -271,7 +280,7 @@ async function mutate(config, state, project, type, input, actor, existing = nul
     if (existing) assert(row.objective === existing.objective && row.host === existing.host && row.identity === existing.identity, 'Native goal identity and objective are immutable');
     if (row.status === 'paused') row.pauseHold = existing?.pauseHold ?? { observedAt: row.observedAt, evidence: row.evidence.map(item => item.sha256) };
     if (existing?.pauseHold && row.status === 'active') {
-      assert(actor === config.team.integrationOwner && fresh(row) && input.resumeAuthorityReference && input.resumeAuthorityReference !== existing.resumeAuthorityReference
+      assert((actor === config.team.integrationOwner || row.objective !== 'project' && actor === row.owner && actor === objective(state, row.objective).owner) && fresh(row) && input.resumeAuthorityReference && input.resumeAuthorityReference !== existing.resumeAuthorityReference
         && input.observedAt && Date.parse(input.observedAt) >= Date.parse(existing.pauseHold.observedAt)
         && input.evidence?.some(item => item.kind === 'host-readback' && !existing.pauseHold.evidence.includes(item.sha256))
         && input.evidence?.some(item => item.kind === 'scope' && !existing.pauseHold.evidence.includes(item.sha256)), 'Native pause needs new explicit human resume authority and fresh active readback');
@@ -279,6 +288,7 @@ async function mutate(config, state, project, type, input, actor, existing = nul
     }
     if (row.budget !== undefined) assert(Number.isFinite(row.budget) && row.budget >= 0, 'Native budget must be a nonnegative observation');
   } else if (type === 'request') {
+    if (existing) assert(['objective', 'from', 'description'].every(key => row[key] === existing[key]), 'The original request scope is immutable; supersede it for a changed ask');
     objective(state, row.objective); role(config, row.from); text(row.description, 'Actionable request');
     assert(['accepted', 'deferred', 'fulfilled', 'rejected', 'superseded'].includes(row.status), 'Invalid request disposition');
     if (existing) assert(!TERMINAL.has(existing.status), 'Request is already closed');
@@ -308,6 +318,7 @@ async function mutate(config, state, project, type, input, actor, existing = nul
       if (row.acceptance) reference(state, 'acceptance', row.acceptance); if (row.handoff) reference(state, 'handoff', row.handoff);
     }
   } else if (type === 'dependency') {
+    if (existing) assert(['objective', 'description', 'producer', 'consumer'].every(key => row[key] === existing[key]), 'Dependency objective and custody are immutable; record a new dependency for changed scope');
     objective(state, row.objective); role(config, row.producer); role(config, row.consumer); role(config, row.next);
     text(row.description, 'Dependency'); assert(['open', 'blocked', 'resolved'].includes(row.status), 'Invalid dependency state');
     strings(row.dependsOn ?? [], 'Dependency predecessors').forEach(key => reference(state, 'dependency', key));
@@ -345,16 +356,31 @@ async function mutate(config, state, project, type, input, actor, existing = nul
       assert(row.status === 'intent', 'Journal intent before invoking an external tool');
       assert(role(config, actor).authority.includes('dispatch'), 'Dispatch intent needs explicitly configured authority');
       const cap = reference(state, 'capability', row.capability); assert(fresh(cap) && cap.operations[row.operation] === 'supported', 'No fresh supported dispatch capability');
+      row.host = cap.host;
       const creation = ['thread.create', 'goal.create'].includes(row.operation);
-      assert(!Object.values(state.records.dispatch).some(other => other.id !== row.id && other.role === row.role && other.status !== 'not-created'
-        && (creation ? ['thread.create', 'goal.create'].includes(other.operation) : other.objective === row.objective && other.operation === row.operation)), 'Existing or unresolved dispatch must be reconciled and reused before retrying; persistent-owner creation cannot switch objectives or creation operations');
+      const prior = Object.values(state.records.dispatch).filter(other => other.id !== row.id && other.role === row.role && other.status !== 'not-created');
+      const assignments = Object.values(state.records.assignment).filter(item => item.role === row.role && item.identity);
+      if (creation) {
+        assert(!prior.some(other => ['thread.create', 'goal.create'].includes(other.operation) && ['intent', 'unknown'].includes(other.status)), 'Existing or unresolved dispatch must be reconciled and reused before retrying; persistent-owner creation cannot switch objectives or creation operations');
+        assert(!prior.some(other => other.operation === row.operation && other.status === 'succeeded'), 'Existing successful creation must be reused across objectives');
+        if (row.operation === 'thread.create') assert(!assignments.length && !prior.some(other => other.operation === 'goal.create' && other.status === 'succeeded'), 'A known existing owner must be reused; replacement thread creation is not authorized');
+        else {
+          text(row.context, 'Existing verified context');
+          const created = prior.find(other => other.operation === 'thread.create' && other.status === 'succeeded' && other.identity === row.context && other.host === cap.host);
+          const assignedContext = assignments.find(item => item.identity === row.context && item.host === cap.host);
+          const observedContext = assignedContext && Object.values(state.records.turn).find(item => item.assignment === assignedContext.id && item.owner === row.role && item.identity === row.context && item.host === cap.host
+            && fresh(item) && item.status !== 'unknown' && ['host-tool', 'independent-tool'].includes(item.provenance) && item.evidence?.some(proof => proof.kind === 'host-readback'));
+          assert(created || observedContext, 'Initial goal creation must name the same role existing verified context on the same host');
+          await evidence((created ?? observedContext).evidence, true);
+        }
+      } else assert(!prior.some(other => other.objective === row.objective && other.operation === row.operation), 'Existing or unresolved dispatch must be reconciled and reused before retrying');
       const running = new Set([...Object.values(state.records.assignment).filter(item => item.status === 'allocated').map(item => item.role),
         ...Object.values(state.records.dispatch).filter(item => ['intent', 'unknown', 'succeeded'].includes(item.status)).map(item => item.role), row.role]
         .filter(key => role(config, key).kind !== 'integrator'));
       assert(running.size <= config.team.ceiling, 'Dispatch exceeds the authorized delegated-worker ceiling');
       if (cap.capacity !== undefined) assert(running.size <= cap.capacity, 'Dispatch exceeds observed host capacity');
     } else {
-      assert(row.role === existing.role && row.objective === existing.objective && row.operation === existing.operation && row.capability === existing.capability, 'Dispatch scope is immutable');
+      assert(row.role === existing.role && row.objective === existing.objective && row.operation === existing.operation && row.capability === existing.capability && row.context === existing.context, 'Dispatch scope and context are immutable');
       assert(['intent', 'unknown'].includes(existing.status), 'A resolved dispatch cannot be replayed');
       assert(row.status !== 'intent', 'A dispatched or ambiguous intent cannot be retried; reconcile the original result');
       if (row.status === 'succeeded') assert(row.identity && row.evidence.some(item => item.kind === 'host-readback'), 'Success needs actual returned identity and host readback');
@@ -363,6 +389,7 @@ async function mutate(config, state, project, type, input, actor, existing = nul
     }
     assert(assigned, 'Unknown assigned role');
   } else if (type === 'acceptance') {
+    if (existing) assert(['objective', 'criterion', 'command'].every(key => row[key] === existing[key]), 'Acceptance objective, criterion and command are immutable; record a new result for changed scope');
     const goal = objective(state, row.objective), criterion = config.charter.acceptance.find(item => item.id === row.criterion);
     assert(criterion && goal.acceptance.includes(criterion.id), 'Acceptance is outside this objective');
     const command = config.verification.find(item => item.id === row.command); assert(command && criterion.verification.includes(command.id), 'Acceptance references an undeclared command');
@@ -408,6 +435,23 @@ async function health(root, project, config, state) {
     if (!observed.nativeGoals.some(goal => goal.owner === item.id && goal.freshness === 'fresh' && goal.status === 'active')) issues.push({ kind: 'native-goal-unestablished', owner: item.id, next: 'Read the native current-thread goal through its supported host adapter' });
   }
   const skills = await inspectSkills(root, config); for (const item of skills) if (item.state !== 'matching') issues.push({ kind: 'skill-contract', ...item });
+  const acceptance = [], stampCache = new Map();
+  for (const goal of Object.values(state.records.objective)) for (const criterionId of goal.acceptance) {
+    const criterion = config.charter.acceptance.find(row => row.id === criterionId);
+    if (!criterion) { issues.push({ kind: 'acceptance-unverified', objective: goal.id, criterion: criterionId, current: false, currentness: 'unknown', reason: 'The recorded criterion is absent from the current contract' }); continue; }
+    for (const commandId of criterion.verification) {
+      const item = latestAcceptance(state, goal.id, criterionId, commandId);
+      const view = { objective: goal.id, criterion: criterionId, command: commandId, latest: item?.id ?? null, result: item?.status ?? 'unrun', current: false, currentness: 'unknown' };
+      if (!item || item.status === 'unrun') view.reason = 'No actual verification result establishes this required gate';
+      else {
+        try { await currentAcceptance(config, state, project, item, stampCache); view.current = true; view.currentness = 'current'; }
+        catch (error) { view.reason = error.message; view.currentness = /clean committed source|environment identity is missing|Missing evidence|Command failed/.test(error.message) ? 'unknown' : 'stale'; }
+      }
+      acceptance.push(view);
+      if (view.result === 'failed') issues.push({ kind: 'acceptance-failed', ...view, next: 'Correct the actual failure and record a qualified new result; retain the failed occurrence' });
+      if (!view.current) issues.push({ kind: view.currentness === 'stale' ? 'acceptance-stale' : 'acceptance-unverified', ...view, next: 'Establish the declared source, material, environment and actual evidence before reusing acceptance' });
+    }
+  }
   for (const item of Object.values(state.records.objective).filter(row => row.status === 'complete')) {
     try { await verifyCompletion(config, state, project, item.id); }
     catch (error) { issues.push({ kind: 'completed-objective-unqualified', id: item.id, reason: error.message, next: 'Retain historical completion and reconcile current source, contract and latest gate results' }); }
@@ -424,7 +468,7 @@ async function health(root, project, config, state) {
     observedActiveNativeGoals: observed.nativeGoals.filter(item => item.status === 'active' && item.freshness === 'fresh').length,
     nativeChatCapacity: observed.capabilities.filter(item => item.freshness === 'fresh').map(item => ({ host: item.host, capacity: item.capacity ?? 'unknown', provenance: item.provenance })) },
     objectives: Object.values(state.records.objective), requests: Object.values(state.records.request).filter(item => !TERMINAL.has(item.status)).map(item => ({ ...item, route: item.decisionOwner === config.team.integrationOwner ? 'integration-decision' : 'owner-or-direct-peer', sendsNotification: false })),
-    unresolvedDispatches: unresolved, observations: observed, skills, handoffs, issues,
+    unresolvedDispatches: unresolved, observations: observed, skills, handoffs, acceptance, issues,
     ledger: { ...config.ledger, relationship: 'Batch IDs are references to the existing ledger; no batch states are copied here' } };
 }
 
@@ -522,7 +566,7 @@ async function verifyCompletion(config, state, project, target) {
   return accepted;
 }
 async function complete(config, state, project, target, actor) {
-  const goal = activeObjective(state, target); assert(actor === config.charter.acceptanceOwner || actor === config.team.integrationOwner, 'Only the configured outcome acceptance owner may complete an objective');
+  const goal = activeObjective(state, target); assert(actor === config.charter.acceptanceOwner || actor === config.team.integrationOwner || target !== 'project' && actor === goal.owner, 'Only the configured outcome acceptance owner or the non-project objective owner may complete this objective');
   const accepted = await verifyCompletion(config, state, project, target);
   return { ...goal, status: 'complete', completion: { contractHash: digest(config), acceptance: accepted }, updatedAt: new Date().toISOString() };
 }

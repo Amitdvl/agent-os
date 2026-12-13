@@ -160,6 +160,13 @@ agent-os templates operations history --project ABS_PROJECT --type request --id 
 Without `--apply`, records and transitions only preview validation. Transitions
 preserve record identity and owner. They accept partial fields with a new note.
 Both dependency predecessor lists and goal ancestry must remain acyclic.
+Verification results keep their original objective, criterion and command.
+Requests keep their original objective, sender and description; use explicit
+supersession for a changed ask. Dependencies keep their original objective,
+description, producer and consumer. Native goal records keep the same objective,
+host and native identity. A transition cannot move a failure, outstanding ask,
+dependency or known pause to an unrelated scope. Record a new linked outcome
+where a genuinely different identity is required and retain the original record.
 
 | Type | Required relationships and states |
 | --- | --- |
@@ -173,7 +180,7 @@ Both dependency predecessor lists and goal ancestry must remain acyclic.
 | `handoff` | objective, actual batch ID, frozen revision, receiver, `status` submitted/correction/integrated/accepted. Correction needs receiver and correction evidence. Integration needs integration owner, actual landed commit, affected consumers, and integration evidence. Accepted additionally needs review evidence. |
 | `custody` | objective, kind checkout/service/profile/artifact, private reference, status owned/transferred/retained/retired, reason. Transfer needs receiver and evidence. Retirement requires custody evidence and all inspection flags untracked/ignored/evidence/processes/unsaved true. This records disposal evidence, never deletes the target. |
 | `search` | objective, question, corpus, revision, method, `outcome: negative`, reopenWhen, hypothesis, negative-search evidence. Reuse an unchanged question/corpus/revision/hypothesis record rather than launching the same failed search again. |
-| `dispatch` | role equal owner, objective, operation thread.create/goal.create/message.send, fresh capability, `status: intent`. The caller then invokes the separately supported host tool. Transition to succeeded needs actual identity and host-readback evidence; unknown needs a result explanation. Not-created needs independent reconciliation and readback evidence before a fresh intent may exist. |
+| `dispatch` | role equal owner, objective, operation thread.create/goal.create/message.send, fresh capability, `status: intent`. Goal creation additionally requires immutable `context` naming that role's verified existing chat. The caller then invokes the separately supported host tool. Transition to succeeded needs actual identity and host-readback evidence; unknown needs a result explanation. Not-created needs independent reconciliation and readback evidence before a fresh intent may exist. |
 | `acceptance` | objective, criterion, command, status passed/failed/unrun, skips array. An actual result needs outcome, evidence, runtime identity, and integer exit matching passed=0/failed=nonzero. For manual protocols, exit represents the recorded protocol verdict, not a fabricated startup/process exit, and passed requires behavior or review evidence. |
 
 Observation timestamps are UTC strings ending in Z. Freshness intervals are
@@ -183,10 +190,18 @@ host action. Refresh through the supported host interface; changing a label is
 not a host readback. Unknown native goals are not silently called active.
 
 Dispatch records prevent duplicate creation after a lost result. An unresolved
-intent or unknown result blocks a second creation intent for the same persistent
-role across objectives and across thread.create/goal.create operations. Changing
-the milestone or creation operation cannot replace an unresolved or existing
-owner. A resolved identity must be reused. There is no automatic retired-owner
+intent or unknown result blocks either creation operation for the same persistent
+role across objectives. A succeeded thread.create permits one initial goal.create
+only when its immutable context matches that returned chat identity. A known
+same-role assignment identity with a fresh matching supported-tool turn readback
+and retained host-readback evidence can likewise receive an initial goal without
+creating another owner. The new capability, original creation or assignment, and
+context readback must identify the same host. Identity declarations alone and
+coincidentally equal identifiers on different hosts do not establish a context.
+Wrong contexts refuse,
+and a succeeded same operation cannot be repeated by changing the objective.
+A known chat or successful goal also blocks replacement thread creation.
+Resolved identities must be reused. There is no automatic retired-owner
 replacement protocol in this version; explicit independent custody and authority
 reconciliation remains necessary outside a new journaled creation. Message.send
 duplicates remain scoped to role/objective/operation. A not-created reconciliation requires
@@ -200,9 +215,14 @@ unknown or stale. A new related dispatch cannot replace a paused context to
 evade it. To reconcile an actual native resumption, transition the same native
 goal with a new `resumeAuthorityReference`, explicit current `observedAt`, new
 scope evidence, new host-readback evidence, and supported fresh active readback,
-as the integration owner. The tool never invokes native resume itself. Logical
-goal resumption similarly needs new human authority and scope evidence; old
-stop evidence cannot be replayed. Already dispatched results may still be
+as the integration owner or, for a non-project objective, its recorded domain
+owner who also owns that native goal record. An observer cannot clear another
+owner's pause hold. The tool never invokes native resume itself. Logical
+non-project goal resumption or scope amendment may likewise be recorded by its
+owner with new human authority and scope evidence; project-wide resumption stays
+with the integration owner. Old stop evidence cannot be replayed, and an active
+child still cannot dispatch through a stopped or paused project ancestor.
+Already dispatched results may still be
 reconciled after a stop without starting new work.
 
 ## Requests, receiving work and whole-result completion
@@ -232,7 +252,7 @@ ordinary work stays with its owner or direct peer. No acknowledgement-only turn
 or message is generated by this module.
 
 ```text
-agent-os templates operations complete --project ABS_PROJECT --id domain-product --by lead
+agent-os templates operations complete --project ABS_PROJECT --id domain-product --by maker
 agent-os templates operations complete --project ABS_PROJECT --id project --by lead --apply
 ```
 
@@ -240,6 +260,9 @@ Completion checks every required criterion/verification pair, independently
 attributed review where required, complete child goals, resolved dependencies,
 and no outstanding actionable requests. The project must include its independent
 final whole-result audit. A regular objective transition cannot mark completion.
+Domain and milestone owners may complete their own non-project objectives after
+these same checks pass. Whole-project completion remains restricted to the
+configured acceptance owner or integration owner; a domain owner cannot close it.
 Accepted verification must bind a clean committed Git cut, command/protocol
 configuration, declared material hashes, environment hashes, runtime, original
 result and retained evidence. New/untracked source, source commits, changed
@@ -251,6 +274,11 @@ a later failure or unrun result overrides an older green even on identical
 source. Completing a parent recursively rechecks its completed children against
 current requirements and evidence. Health flags historically complete objectives
 whose current acceptance is no longer established; it never hides the failure.
+The `acceptance` health view reports each required gate's latest result and
+currentness. Failed results yield `acceptance-failed`; changed source, contracts
+or artifacts yield `acceptance-stale`; absent results or unestablished inputs,
+including dirty source, yield `acceptance-unverified` with unknown currentness.
+Health preserves historical objective status while exposing these limitations.
 
 Private state is one locked journal under the existing common-Git Agent OS
 template project area: `operations/journal.json`. It contains links to private

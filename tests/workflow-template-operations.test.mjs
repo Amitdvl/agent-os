@@ -60,7 +60,7 @@ test('lost dispatch result prevents duplicate creation and unsupported capabilit
   await f.record('objective', { ...f.base('next-milestone'), parent: 'domain-feature', scope: 'milestone', text: 'Next persistent domain outcome', acceptance: ['focused'], status: 'active' });
   await assert.rejects(f.record('dispatch', { ...request, id: 'other-objective', objective: 'next-milestone' }, 'lead'), /creation cannot switch/);
   await f.transition('dispatch', 'dispatch', { status: 'succeeded', identity: 'existing-context', evidence: [await f.evidence('host-readback')] });
-  await assert.rejects(f.record('dispatch', { ...request, id: 'other-operation', objective: 'next-milestone', operation: 'goal.create' }, 'lead'), /creation cannot switch/);
+  await assert.rejects(f.record('dispatch', { ...request, id: 'other-operation', objective: 'next-milestone', operation: 'goal.create', context: 'wrong-context' }, 'lead'), /existing verified context/);
   const health = await f.call('health'); assert.equal(health.unresolvedDispatches.length, 0); assert.equal(health.observations.capabilities[0].reported, true);
 }));
 
@@ -98,10 +98,11 @@ test('acceptance requires actual exit, clean source, no skips and independent cu
   await assert.rejects(f.record('acceptance', { ...row, skips: ['case'], skipJustification: 'Convenience' }), /Skipped cases/);
   await writeFile(join(f.project, 'new-source.mjs'), 'export const changed = true;');
   await assert.rejects(f.record('acceptance', row), /clean committed source/); await rm(join(f.project, 'new-source.mjs'));
-  await f.record('acceptance', row); await f.call('complete', '--id', 'domain-feature', '--by', 'lead', '--apply');
+  await f.record('acceptance', row); await f.call('complete', '--id', 'domain-feature', '--by', 'worker', '--apply');
   const projectRow = { ...row, id: 'project-focused', owner: 'lead', objective: 'project' }; await f.record('acceptance', projectRow);
   await assert.rejects(f.record('acceptance', { ...projectRow, id: 'self-final', criterion: 'final' }), /independently assigned/);
   await f.record('acceptance', { ...projectRow, id: 'peer-final', owner: 'peer', criterion: 'final' }, 'peer');
+  await assert.rejects(f.call('complete', '--id', 'project', '--by', 'worker', '--apply'), /configured outcome acceptance owner/);
   await f.call('complete', '--id', 'project', '--by', 'lead', '--apply');
   assert.equal((await f.call('show', '--type', 'objective', '--id', 'project')).status, 'complete');
 }));
@@ -148,8 +149,8 @@ test('known native pauses survive unknown observations and block replacement unt
   await f.transition('native-goal', 'goal', { status: 'unknown', ...f.observation(), evidence: [await f.evidence('host-readback', 'Read unavailable')] });
   const dispatch = { ...f.base('dispatch'), role: 'worker', objective: 'domain-feature', operation: 'thread.create', capability: 'host', status: 'intent' };
   await assert.rejects(f.record('dispatch', dispatch, 'lead'), /native pause/);
-  await assert.rejects(f.transition('native-goal', 'goal', { status: 'active' }), /resume authority/);
-  await f.transition('native-goal', 'goal', { status: 'active', resumeAuthorityReference: 'human-resume-new', ...f.observation(), evidence: [await f.evidence('scope', 'Human authorizes resumed goal'), await f.evidence('host-readback', 'New actual active readback')] });
+  await assert.rejects(f.transition('native-goal', 'goal', { status: 'active' }, 'worker'), /resume authority/);
+  await f.transition('native-goal', 'goal', { status: 'active', resumeAuthorityReference: 'human-resume-new', ...f.observation(), evidence: [await f.evidence('scope', 'Human authorizes resumed goal'), await f.evidence('host-readback', 'New actual active readback')] }, 'worker');
   await f.record('dispatch', dispatch, 'lead');
 }));
 
@@ -200,4 +201,88 @@ test('approved acceptance-contract amendment invalidates completed goals and old
   assert.equal((await f.call('show', '--type', 'objective', '--id', 'domain-feature')).status, 'active');
   assert.equal((await f.call('show', '--type', 'objective', '--id', 'paused')).status, 'paused');
   await assert.rejects(f.call('complete', '--id', 'domain-feature', '--by', 'lead', '--apply'), /Current accepted evidence/);
+}));
+
+test('request and verification identities cannot be retargeted to revive an old green or rewrite an outstanding ask', async () => fixture(async f => {
+  const pass = { ...f.base('pass'), objective: 'domain-feature', criterion: 'focused', command: 'check', status: 'passed', exit: 0, runtime: 'Fixture actual runtime', skips: [], outcome: 'Actual passed occurrence', evidence: [await f.evidence('test')] };
+  await f.record('acceptance', pass);
+  await f.record('acceptance', { ...pass, id: 'failure', status: 'failed', exit: 5, outcome: 'Actual failed occurrence' });
+  await assert.rejects(f.transition('acceptance', 'failure', { objective: 'project' }), /Acceptance.*immutable/);
+  await assert.rejects(f.transition('acceptance', 'failure', { criterion: 'final' }), /Acceptance.*immutable/);
+  assert.equal((await f.call('show', '--type', 'acceptance', '--id', 'failure')).objective, 'domain-feature');
+  await assert.rejects(f.call('complete', '--id', 'domain-feature', '--by', 'lead', '--apply'), /Current accepted evidence/);
+  await f.record('request', { ...f.base('request'), objective: 'domain-feature', from: 'lead', description: 'Original actual ask', status: 'accepted', dependencies: [] });
+  for (const change of [{ objective: 'project' }, { from: 'peer' }, { description: 'Unrelated replacement ask' }]) await assert.rejects(f.transition('request', 'request', { ...change, status: 'fulfilled', outcome: 'Claimed unrelated result', evidence: [await f.evidence('behavior')] }), /original request scope is immutable/);
+  assert.equal((await f.call('show', '--type', 'request', '--id', 'request')).description, 'Original actual ask');
+}));
+
+test('dependency and native-goal provenance cannot move away from the original outstanding work or pause', async () => fixture(async f => {
+  await f.record('dependency', { ...f.base('dependency'), objective: 'domain-feature', description: 'Actual dependency', producer: 'worker', consumer: 'peer', next: 'worker', status: 'open', dependsOn: [] });
+  for (const change of [{ objective: 'project' }, { description: 'Changed obligation' }, { producer: 'lead' }, { consumer: 'lead' }]) await assert.rejects(f.transition('dependency', 'dependency', change), /Dependency.*immutable/);
+  await f.record('capability', { ...f.base('host', 'lead'), host: 'fixture', operations: { 'goal.read': 'supported' }, ...f.observation(), evidence: [await f.evidence('host-readback')] });
+  await f.record('native-goal', { ...f.base('goal'), objective: 'domain-feature', host: 'fixture', identity: 'original-native-goal', status: 'paused', capability: 'host', ...f.observation(), evidence: [await f.evidence('host-readback')] });
+  for (const change of [{ objective: 'project' }, { identity: 'replacement-goal' }]) await assert.rejects(f.transition('native-goal', 'goal', change), /identity and objective are immutable/);
+  await assert.rejects(f.transition('native-goal', 'goal', { host: 'other-host' }), /capability|immutable/);
+  assert.equal((await f.call('show', '--type', 'native-goal', '--id', 'goal')).status, 'paused');
+}));
+
+test('health derives current, stale, failed and unestablished acceptance without rewriting historical goal status', async () => fixture(async f => {
+  const proof = await f.evidence('test');
+  const pass = { ...f.base('pass'), objective: 'domain-feature', criterion: 'focused', command: 'check', status: 'passed', exit: 0, runtime: 'Fixture actual runtime', skips: [], outcome: 'Actual passing occurrence', evidence: [proof] };
+  await f.record('acceptance', pass); await f.call('complete', '--id', 'domain-feature', '--by', 'lead', '--apply');
+  let view = await f.call('health'); assert.equal(view.acceptance.find(item => item.latest === 'pass').currentness, 'current');
+  await writeFile(proof.file, 'Changed actual evidence');
+  view = await f.call('health'); assert(view.issues.some(item => item.kind === 'acceptance-stale' && item.latest === 'pass')); assert(view.issues.some(item => item.kind === 'completed-objective-unqualified'));
+  assert.equal(view.objectives.find(item => item.id === 'domain-feature').status, 'complete');
+  await f.record('acceptance', { ...pass, id: 'failure', status: 'failed', exit: 5, outcome: 'Later actual failure', evidence: [await f.evidence('test', 'Later failed occurrence')] });
+  view = await f.call('health'); assert(view.issues.some(item => item.kind === 'acceptance-failed' && item.latest === 'failure' && item.current));
+  await writeFile(join(f.project, 'untracked-source.mjs'), 'export const changed = true;');
+  view = await f.call('health'); assert(view.issues.some(item => item.kind === 'acceptance-unverified' && item.latest === 'failure' && item.currentness === 'unknown'));
+}));
+
+test('domain owners record fresh human resumption without acquiring project-wide or observer authority', async () => fixture(async f => {
+  const pause = await f.evidence('scope', 'Human pauses this specific domain');
+  await f.transition('objective', 'domain-feature', { status: 'paused', cause: 'human', authorityReference: 'domain-pause', evidence: [pause] }, 'worker');
+  await assert.rejects(f.transition('objective', 'domain-feature', { status: 'active' }, 'worker'), /new explicit authority/);
+  await assert.rejects(f.transition('objective', 'domain-feature', { status: 'active', cause: 'human', authorityReference: 'domain-pause', evidence: [pause] }, 'worker'), /new explicit authority/);
+  await f.transition('objective', 'domain-feature', { status: 'active', cause: 'human', authorityReference: 'domain-resume', evidence: [await f.evidence('scope', 'Human explicitly resumes this domain')] }, 'worker');
+  assert.equal((await f.call('show', '--type', 'objective', '--id', 'domain-feature')).status, 'active');
+  await f.transition('objective', 'project', { status: 'paused', cause: 'human', authorityReference: 'project-pause', evidence: [await f.evidence('scope', 'Human pauses the whole project')] }, 'worker');
+  await assert.rejects(f.transition('objective', 'project', { status: 'active', cause: 'human', authorityReference: 'project-resume', evidence: [await f.evidence('scope', 'Fresh whole-project authority')] }, 'worker'), /new explicit authority/);
+  await assert.rejects(f.record('assignment', { ...f.base('assignment'), objective: 'domain-feature', role: 'worker', domains: ['feature'], status: 'allocated' }), /ancestor/);
+  await f.record('capability', { ...f.base('host', 'lead'), host: 'fixture', operations: { 'goal.read': 'supported' }, ...f.observation(), evidence: [await f.evidence('host-readback')] });
+  await f.record('native-goal', { ...f.base('observer-goal', 'peer'), objective: 'domain-feature', host: 'fixture', identity: 'observed-domain-goal', status: 'paused', capability: 'host', ...f.observation(), evidence: [await f.evidence('host-readback', 'Actually paused observer readback')] });
+  await assert.rejects(f.transition('native-goal', 'observer-goal', { status: 'active', resumeAuthorityReference: 'new-observer-authority', ...f.observation(), evidence: [await f.evidence('scope', 'Fresh scope evidence'), await f.evidence('host-readback', 'Fresh active observation')] }, 'peer'), /resume authority/);
+  await f.record('native-goal', { ...f.base('project-goal'), objective: 'project', host: 'fixture', identity: 'observed-project-goal', status: 'paused', capability: 'host', ...f.observation(), evidence: [await f.evidence('host-readback', 'Actually paused project readback')] });
+  await assert.rejects(f.transition('native-goal', 'project-goal', { status: 'active', resumeAuthorityReference: 'new-project-authority', ...f.observation(), evidence: [await f.evidence('scope', 'Fresh project scope'), await f.evidence('host-readback', 'Fresh project active observation')] }, 'worker'), /resume authority/);
+}, value => { value.charter.acceptanceOwner = 'worker'; return value; }));
+
+test('bootstrap creates the initial goal only in the verified owner context and refuses unresolved, wrong and repeated creation', async () => fixture(async f => {
+  await f.record('capability', { ...f.base('host', 'lead'), host: 'fixture', operations: { 'thread.create': 'supported', 'goal.create': 'supported' }, capacity: 2, ...f.observation(), evidence: [await f.evidence('host-readback')] });
+  const thread = { ...f.base('thread'), role: 'worker', objective: 'domain-feature', operation: 'thread.create', capability: 'host', status: 'intent' };
+  const goal = { ...thread, id: 'initial-goal', operation: 'goal.create', context: 'verified-context' };
+  await f.record('dispatch', thread, 'lead');
+  await assert.rejects(f.record('dispatch', goal, 'lead'), /unresolved dispatch/);
+  await f.transition('dispatch', 'thread', { status: 'unknown', result: 'No returned result yet' });
+  await assert.rejects(f.record('dispatch', goal, 'lead'), /unresolved dispatch/);
+  await f.transition('dispatch', 'thread', { status: 'succeeded', identity: 'verified-context', evidence: [await f.evidence('host-readback', 'Actual created context readback')] });
+  await assert.rejects(f.record('dispatch', { ...goal, context: 'wrong-context' }, 'lead'), /existing verified context/);
+  await f.record('dispatch', goal, 'lead');
+  await assert.rejects(f.transition('dispatch', 'initial-goal', { context: 'retargeted-context', status: 'succeeded', identity: 'native-goal', evidence: [await f.evidence('host-readback')] }), /context are immutable/);
+  await f.transition('dispatch', 'initial-goal', { status: 'succeeded', identity: 'native-goal', evidence: [await f.evidence('host-readback', 'Actual initial goal readback')] });
+  await f.record('objective', { ...f.base('next-milestone'), parent: 'domain-feature', text: 'Next useful outcome', acceptance: ['focused'], scope: 'milestone', status: 'active' });
+  await assert.rejects(f.record('dispatch', { ...goal, id: 'repeated-goal', objective: 'next-milestone' }, 'lead'), /successful creation must be reused/);
+  await assert.rejects(f.record('dispatch', { ...thread, id: 'replacement-thread', objective: 'next-milestone' }, 'lead'), /successful creation must be reused|known existing owner/);
+}));
+
+test('existing assignment context can receive its initial goal without creating another owner', async () => fixture(async f => {
+  await f.record('capability', { ...f.base('host', 'lead'), host: 'fixture', operations: { 'thread.create': 'supported', 'goal.create': 'supported' }, capacity: 2, ...f.observation(), evidence: [await f.evidence('host-readback')] });
+  await f.record('assignment', { ...f.base('assignment'), objective: 'domain-feature', role: 'worker', domains: ['feature'], status: 'unknown', host: 'fixture', identity: 'existing-context', evidence: [await f.evidence('host-readback', 'Actual existing owner identity')] });
+  const intent = { ...f.base('initial-goal'), role: 'worker', objective: 'domain-feature', operation: 'goal.create', capability: 'host', status: 'intent', context: 'existing-context' };
+  await assert.rejects(f.record('dispatch', { ...intent, id: 'replacement', operation: 'thread.create' }, 'lead'), /known existing owner/);
+  await assert.rejects(f.record('dispatch', intent, 'lead'), /existing verified context/);
+  await f.record('turn', { ...f.base('readback'), assignment: 'assignment', host: 'fixture', identity: 'existing-context', status: 'idle', ...f.observation(), evidence: [await f.evidence('host-readback', 'Actual fresh owner context readback')] });
+  await f.record('capability', { ...f.base('other-host', 'lead'), host: 'different-host', operations: { 'goal.create': 'supported' }, ...f.observation(), evidence: [await f.evidence('host-readback', 'Actual other host capabilities')] });
+  await assert.rejects(f.record('dispatch', { ...intent, capability: 'other-host' }, 'lead'), /same host/);
+  await f.record('dispatch', intent, 'lead');
 }));

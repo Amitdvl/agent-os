@@ -357,10 +357,16 @@ test('several project contracts can inform one template facet without transferri
 
 test('the actual predecessor enrollment reader rejects schema-two holds without rewriting private or project state', async t => {
   const f = await distributionFixture(t);
+  const registry = join(f.home, 'template-projects.json');
+  const current = JSON.parse(await readFile(registry, 'utf8'));
+  // Historical Windows registries used forward slashes; equivalent spellings retain the same targets.
+  await put(registry, { version: 1, projects: current.projects.map(item => ({ ...item,
+    project: item.project.replaceAll('\\', '/') })) });
   await f.templates(f.distribution, ['enrollment', 'hold', '--project', f.second, '--by', 'owner',
     '--reason', 'Preserve a deliberately frozen adopter', '--next', 'Owner reconciliation', '--state-home', f.home]);
-  const registry = join(f.home, 'template-projects.json'); const before = await readFile(registry);
+  const before = await readFile(registry);
   assert.equal(JSON.parse(before).version, 2);
+  assert.equal(JSON.parse(before).projects.length, 2);
   const legacy = join(f.area, 'immutable-predecessor'); await mkdir(legacy);
   for (const name of ['enrolled.mjs', 'lifecycle.mjs']) {
     const code = execute('git', ['show', 'a487859eb86713f261d1bd717affc266f866a829:scripts/workflow-templates/' + name], root).stdout;
@@ -433,7 +439,7 @@ async function operationsFixture(t, editConfig = value => value) {
     provenance: 'worker-report', tool: 'synthetic-supported-tool', toolRevision: 'fixture-one' };
   const capability = async () => record('capability', { id: 'host', owner: 'lead', host: 'fixture-host',
     operations: { 'thread.create': 'supported', 'thread.read': 'supported', 'goal.read': 'supported',
-      'goal.resume': 'unsupported', 'message.send': 'supported' },
+      'goal.create': 'supported', 'goal.resume': 'unsupported', 'message.send': 'supported' },
     ...observation, evidence: [await evidence('host-readback', 'Synthetic capability evidence, not live host telemetry.\n')] });
   return { area, project, config, git, cli, record, transition, show, evidence, observation, capability };
 }
@@ -450,6 +456,10 @@ test('bootstrap is advisory and deferred requests require actual handling withou
     description: 'Make feature.txt ready and verify its actual contents', status: 'deferred', dependencies: ['peer-input'], next: 'peer' });
   const health = f.cli('health'); const request = health.requests.find(x => x.id === 'make-feature-ready');
   assert.equal(request.route, 'owner-or-direct-peer'); assert.equal(request.sendsNotification, false);
+  await f.transition('request', 'make-feature-ready', 'maker', { status: 'fulfilled', objective: 'project',
+    from: 'lead', description: 'A different easier request', dependencies: [], outcome: 'Changed the original ask',
+    evidence: [await f.evidence('behavior', 'Unrelated outcome must not fulfill a retargeted request.\n')] }, 'maker', 1);
+  assert.equal(f.show('request', 'make-feature-ready').description, 'Make feature.txt ready and verify its actual contents');
   const communication = await f.evidence('communication', 'Another message was sent to this chat.\n');
   await f.transition('request', 'make-feature-ready', 'maker', { status: 'fulfilled',
     outcome: 'Sent another message', evidence: [communication] }, 'maker', 1);
@@ -470,6 +480,16 @@ test('human project stop protects child dispatch and inherited stop evidence can
   const stop = await f.evidence('scope', 'Synthetic human instruction: stop the whole project.\n');
   await f.transition('objective', 'project', 'lead', { status: 'stopped', cause: 'human',
     authorityReference: 'human-stop-one', evidence: [stop] });
+  const domainStop = await f.evidence('scope', 'Synthetic human instruction: pause this owned domain.\n');
+  await f.transition('objective', 'domain-product', 'maker', { status: 'paused', cause: 'human',
+    authorityReference: 'owned-domain-stop', evidence: [domainStop] });
+  const domainResume = await f.evidence('scope', 'Synthetic later human instruction: resume the same owned domain.\n');
+  await f.transition('objective', 'domain-product', 'maker', { status: 'active', cause: 'human',
+    authorityReference: 'owned-domain-resume', evidence: [domainResume] });
+  assert.equal(f.show('objective', 'domain-product').status, 'active');
+  assert.equal(f.show('objective', 'project').status, 'stopped');
+  await f.transition('objective', 'project', 'lead', { status: 'active', cause: 'human',
+    authorityReference: 'owner-cannot-resume-project', evidence: [domainResume] }, 'maker', 1);
   await f.record('dispatch', { id: 'after-stop', owner: 'maker', role: 'maker', objective: 'domain-product',
     operation: 'thread.create', capability: 'host', status: 'intent' }, 'lead', 1);
   await f.transition('objective', 'project', 'lead', { status: 'active' }, 'lead', 1);
@@ -539,12 +559,30 @@ test('lost dispatch response blocks duplicate creation and unsupported native re
   await f.record('objective', { id: 'another-pass', owner: 'maker', parent: 'domain-product',
     text: 'A different milestone still reuses its persistent owner', acceptance: ['focused'], scope: 'milestone', status: 'active' });
   await f.record('dispatch', { id: 'cross-milestone-duplicate', ...intent, objective: 'another-pass' }, 'lead', 1);
+  await f.record('dispatch', { id: 'goal-during-unknown-thread', ...intent, operation: 'goal.create',
+    context: 'fixture-owner-thread' }, 'lead', 1);
   await f.transition('dispatch', 'first-launch', 'maker', { status: 'not-created',
     reconciliation: 'Merely assumed absent', evidence: [await f.evidence('host-readback')] }, 'maker', 1);
   await f.transition('dispatch', 'first-launch', 'maker', { status: 'not-created',
     reconciliation: 'Independent fixture inventory established no launch', evidence: [await f.evidence('host-readback')] }, 'lead');
   await f.record('dispatch', { id: 'fresh-launch', ...intent }, 'lead');
   await f.record('dispatch', { id: 'invented-resume', ...intent, operation: 'goal.resume' }, 'lead', 1);
+  await f.transition('dispatch', 'fresh-launch', 'maker', { status: 'succeeded', identity: 'fixture-owner-thread',
+    evidence: [await f.evidence('host-readback', 'Synthetic successful thread result in the same fixture host.\n')] });
+  await f.record('dispatch', { id: 'wrong-goal-context', ...intent, operation: 'goal.create',
+    context: 'different-thread' }, 'lead', 1);
+  await f.record('capability', { id: 'other-host', owner: 'lead', host: 'different-fixture-host',
+    operations: { 'goal.create': 'supported' }, ...f.observation,
+    evidence: [await f.evidence('host-readback', 'Synthetic goal capability on another host.\n')] });
+  await f.record('dispatch', { id: 'wrong-goal-host', ...intent, operation: 'goal.create', capability: 'other-host',
+    context: 'fixture-owner-thread' }, 'lead', 1);
+  await f.record('dispatch', { id: 'initial-native-goal', ...intent, operation: 'goal.create',
+    context: 'fixture-owner-thread' }, 'lead');
+  await f.transition('dispatch', 'initial-native-goal', 'maker', { status: 'succeeded', identity: 'fixture-native-goal',
+    evidence: [await f.evidence('host-readback', 'Synthetic initial native goal result in the verified thread context.\n')] });
+  await f.record('dispatch', { id: 'repeated-native-goal', ...intent, objective: 'another-pass', operation: 'goal.create',
+    context: 'fixture-owner-thread' }, 'lead', 1);
+  await f.record('dispatch', { id: 'replacement-thread-after-goal', ...intent }, 'lead', 1);
   assert.equal(f.cli('health').observations.capabilities[0].reported, true);
 });
 
@@ -557,6 +595,14 @@ test('a known paused native goal cannot be bypassed by creating a replacement ch
   await f.record('dispatch', { id: 'replacement-during-pause', owner: 'maker', role: 'maker', objective: 'domain-product',
     operation: 'thread.create', capability: 'host', status: 'intent' }, 'lead', 1);
   assert.equal(f.show('native-goal', 'paused-native-objective').status, 'paused');
+  const resumption = { status: 'active', observedAt: new Date().toISOString(),
+    resumeAuthorityReference: 'explicit-owned-native-resumption',
+    evidence: [await f.evidence('scope', 'Synthetic fresh human authority resumes the owned native objective.\n'),
+      await f.evidence('host-readback', 'Synthetic fresh supported readback establishes the same native identity active.\n')] };
+  await f.transition('native-goal', 'paused-native-objective', 'maker', resumption, 'peer', 1);
+  await f.transition('native-goal', 'paused-native-objective', 'maker', resumption, 'maker');
+  assert.equal(f.show('native-goal', 'paused-native-objective').status, 'active');
+  assert.notEqual(f.show('native-goal', 'paused-native-objective').pauseHold, true);
 });
 
 async function acceptRealBatch(f) {
@@ -589,6 +635,7 @@ test('accepted batch and receiving evidence do not complete the continuing domai
     evidence: [batch.review, await f.evidence('integration')] }, 'lead');
   assert.equal(f.show('objective', 'domain-product').status, 'active');
   f.cli('complete', ['--id', 'project', '--by', 'lead', '--apply'], 1);
+  f.cli('complete', ['--id', 'domain-product', '--by', 'maker', '--apply'], 1);
   await f.record('objective', { id: 'next-useful-outcome', owner: 'maker', parent: 'domain-product',
     text: 'Implement the next authorized domain outcome', acceptance: ['focused'], scope: 'milestone', status: 'active' });
   assert.equal(f.show('objective', 'next-useful-outcome').status, 'active');
@@ -596,6 +643,26 @@ test('accepted batch and receiving evidence do not complete the continuing domai
     batch: 'not-in-the-worker-ledger', revision: batch.revision, receiver: 'lead', status: 'accepted', landed: batch.revision,
     consumers: [], outcome: 'This nonexistent batch must not acquire acceptance',
     evidence: [batch.review, await f.evidence('integration')] }, 'lead', 1);
+  const qualify = async (objective, owner, criteria) => {
+    assert.equal(await readFile(join(f.project, 'feature.txt'), 'utf8'), 'ready\n');
+    execute(f.config.verification[0].argv[0], f.config.verification[0].argv.slice(1), f.project);
+    for (const criterion of criteria) {
+      const independent = criterion === 'final-audit', actor = independent ? 'peer' : owner;
+      await f.record('acceptance', { id: objective + '-' + criterion, owner: actor, objective,
+        criterion, command: 'project-check', status: 'passed', skips: [], exit: 0, runtime: process.version,
+        outcome: 'Current synthetic whole-outcome criteria exercised',
+        evidence: [await f.evidence(independent ? 'review' : 'test')] }, actor);
+    }
+  };
+  await qualify('next-useful-outcome', 'maker', ['focused']);
+  f.cli('complete', ['--id', 'next-useful-outcome', '--by', 'maker', '--apply']);
+  await qualify('domain-product', 'maker', ['focused', 'combined', 'final-audit']);
+  f.cli('complete', ['--id', 'domain-product', '--by', 'maker', '--apply']);
+  assert.equal(f.show('objective', 'domain-product').status, 'complete');
+  await qualify('project', 'lead', ['focused', 'combined', 'final-audit']);
+  assert.equal(f.cli('complete', ['--id', 'project', '--by', 'lead']).record.status, 'complete');
+  f.cli('complete', ['--id', 'project', '--by', 'maker', '--apply'], 1);
+  assert.equal(f.show('objective', 'project').status, 'active');
 });
 
 test('current acceptance requires clean coherent source and stale material evidence cannot complete an objective', async t => {
@@ -646,6 +713,8 @@ test('later actual failure supersedes old green for linked requests and complete
     criterion: 'focused', command: 'project-check', status: 'failed', skips: [], exit: failed.status,
     runtime: process.version, outcome: 'Actual same-cut checker subsequently failed',
     evidence: [await f.evidence('test', JSON.stringify({ actualExit: failed.status, runtime: process.version }))] });
+  await f.transition('acceptance', 'child-later-failure', 'maker', { objective: 'gate-parent' }, 'maker', 1);
+  assert.equal(f.show('acceptance', 'child-later-failure').objective, 'gate-child');
   f.cli('complete', ['--id', 'gate-child', '--by', 'lead', '--apply'], 1);
   f.cli('complete', ['--id', 'gate-parent', '--by', 'lead', '--apply'], 1);
   await f.record('request', { id: 'stale-green-request', owner: 'maker', objective: 'gate-child', from: 'peer',
