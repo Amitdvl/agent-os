@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { proof } from './trust.mjs';
+import { parseCheckoutStatus } from '../git-checkout-status.mjs';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const base = join(homedir(), '.agent-os', 'promotion');
@@ -38,16 +39,22 @@ export function liveRoot() {
   return dirname(dirname(realpathSync(entry)));
 }
 export function pinned(dir,sha) {
-  if (!/^[a-f0-9]{40}$/.test(sha) || git(dir,'rev-parse','HEAD')!==sha ||
-      git(dir,'status','--porcelain','--ignored=matching','--untracked-files=all') ||
-      git(dir,'rev-parse','--abbrev-ref','HEAD')!=='HEAD') throw Error('unverified checkout');
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('unverified checkout');
+  const status=git(dir,'status','--porcelain=v2','--branch','--ignored=matching','--untracked-files=all','--ignore-submodules=none');
+  const parsed=parseCheckoutStatus(status);
+  const symbolic=spawnSync('git',['-C',dir,'--no-replace-objects','symbolic-ref','-q','HEAD'],{encoding:'utf8',windowsHide:true,timeout:90000});
+  if (symbolic.error || symbolic.status!==1 || parsed?.revision!==sha || parsed.branch!=='(detached)' || !parsed.clean) throw Error('unverified checkout');
 }
 export function active() {
+  const report=activeReport();
+  return report.launcher.revision;
+}
+function activeReport() {
   const dir = liveRoot();
-  const report = node(root,'scripts/release-report.mjs',['--checkout',dir],[0,1]);
+  const report = node(root,'scripts/release-report.mjs',['--checkout',dir,'--skip-upstream'],[0,1]);
   if (report.issues.some(i=>!['candidate-not-main','deployed-release-not-main','upstream-unverified'].includes(i.code)) ||
       !report.ledger.checked || report.ledger.receipt.status!=='verified') throw Error('live drift');
-  return report.launcher.revision;
+  return report;
 }
 export function stage(repo,revision) {
   if (!/^[a-f0-9]{40}$/.test(revision) || !/^[\w-]+\/[\w.-]+$/.test(repo)) throw Error('invalid release');
@@ -94,9 +101,21 @@ export function runtime(cfg) {
   pinned(root,cfg.supervisor);
   const cli=(...args)=>node(root,'bootstrap/cli.mjs',[...args,'--json']);
   const renderer=releaseRenderer(cfg.policy.mode);
+  let observed=null;
+  const inspectActive=()=>{
+    observed=activeReport();
+    return observed;
+  };
   return {
-    liveRoot,current:active, stopped:()=>existsSync(join(base,'STOP')),
+    liveRoot, stopped:()=>existsSync(join(base,'STOP')),
+    current:()=>inspectActive().launcher.revision,
     head:()=>git(root,'ls-remote','--exit-code','origin','refs/heads/main').split('\t')[0],
+    freshHead:()=>git(root,'ls-remote','--exit-code','origin','refs/heads/main').split('\t')[0],
+    observedRevision:()=>{
+      if (!observed?.launcher?.revision) throw Error('active release not observed');
+      return observed.launcher.revision;
+    },
+    readbackRevision:()=>inspectActive().launcher.revision,
     stage:rev=>stage(cfg.repo,rev),
     save:state=>save('state.json',state),
     async authorize(candidate,previous) {
@@ -124,7 +143,7 @@ export function runtime(cfg) {
       }
     },
     verify(revision) {
-      if(active()!==revision) throw Error('failed readback');
+      if(inspectActive().launcher.revision!==revision) throw Error('failed readback');
       const dir=liveRoot();
       pinned(dir,revision);
       if(!node(dir,'bootstrap/cli.mjs',['doctor','--json',...releaseArgs]).ok) throw Error('doctor failed');

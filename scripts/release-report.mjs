@@ -4,6 +4,7 @@ import { lstat, readFile, readdir, readlink, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseCheckoutStatus } from "./git-checkout-status.mjs";
 
 const upstreamRef = "refs/heads/main";
 const revisionPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -18,15 +19,23 @@ function parseArgs(args) {
   const paths = {
     checkout: fileURLToPath(new URL("../", import.meta.url)),
     home: homedir(),
+    skipUpstream: false,
   };
   const seen = new Set();
-  for (let index = 0; index < args.length; index += 2) {
-    const key = args[index].slice(2);
-    if (!["--checkout", "--home"].includes(args[index]) || seen.has(key) || !isAbsolute(args[index + 1] ?? "")) {
-      throw new Error("Use --checkout ABS and --home ABS at most once each.");
+  for (let index = 0; index < args.length;) {
+    const argument=args[index++];
+    if (argument === "--skip-upstream") {
+      if (seen.has(argument)) throw new Error("Use --skip-upstream at most once.");
+      seen.add(argument);
+      paths.skipUpstream=true;
+      continue;
+    }
+    const key = argument.slice(2);
+    if (!["--checkout", "--home"].includes(argument) || seen.has(key) || !isAbsolute(args[index] ?? "")) {
+      throw new Error("Use --checkout ABS, --home ABS and --skip-upstream at most once each.");
     }
     seen.add(key);
-    paths[key] = resolve(args[index + 1]);
+    paths[key] = resolve(args[index++]);
   }
   return paths;
 }
@@ -54,11 +63,12 @@ async function inspectCheckout(directory) {
     const root = await realpath(directory);
     const top = git(root, ["rev-parse", "--show-toplevel"]);
     if (top.code !== 0 || await realpath(top.output) !== root) return null;
-    const head = git(root, ["rev-parse", "--verify", "HEAD^{commit}"]);
-    const branch = git(root, ["symbolic-ref", "-q", "HEAD"]);
-    const status = git(root, ["status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"]);
-    if (head.code !== 0 || !revisionPattern.test(head.output) || ![0, 1].includes(branch.code) || status.code !== 0) return null;
-    return { root, revision: head.output, detached: branch.code === 1, clean: status.output === "" };
+    const status = git(root, ["status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"]);
+    if (status.code !== 0) return null;
+    const parsed=parseCheckoutStatus(status.output);
+    const branch=git(root,["symbolic-ref","-q","HEAD"]);
+    if (!parsed || ![0,1].includes(branch.code) || (branch.code===1 && parsed.branch!=="(detached)")) return null;
+    return { root, revision:parsed.revision, detached: branch.code===1, clean:parsed.clean };
   } catch {
     return null;
   }
@@ -248,12 +258,12 @@ async function releaseReport(paths) {
   const lockedBefore = await lifecycleBusy(home);
   const candidate = await inspectCheckout(paths.checkout);
   let upstream = null;
-  if (candidate) {
+  if (candidate && !paths.skipUpstream) {
     const lookup = git(candidate.root, ["ls-remote", "--exit-code", "origin", upstreamRef]);
     const [revision, ref] = lookup.output.split("\t");
     if (lookup.code === 0 && revisionPattern.test(revision) && ref === upstreamRef) upstream = revision;
   }
-  if (!upstream) add("upstream-unverified", "Check Git, network access and the selected checkout's origin main ref.");
+  if (!upstream && !paths.skipUpstream) add("upstream-unverified", "Check Git, network access and the selected checkout's origin main ref.");
   if (!candidate) add("candidate-unverifiable", "Point --checkout at the root of the intended Agent OS Git checkout.");
   else {
     if (!candidate.clean) add("candidate-dirty", "Preserve local changes before preparing a clean release candidate.");
@@ -297,7 +307,7 @@ async function releaseReport(paths) {
 }
 
 if (process.argv.slice(2).join(" ") === "--help") {
-  console.log("Usage: node scripts/release-report.mjs [--checkout ABS] [--home ABS]");
+  console.log("Usage: node scripts/release-report.mjs [--checkout ABS] [--home ABS] [--skip-upstream]");
 } else {
   try {
     const paths = parseArgs(process.argv.slice(2));
