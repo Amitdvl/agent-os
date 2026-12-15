@@ -1,0 +1,71 @@
+# Cloud publication runner
+
+Use only the owner’s existing signed-in browser and matching task tab. Never launch a separate profile, copy browser data or close the owner’s tab. The CLI uses the owner's scoped extension for preview and publication. Only verification of a separate fresh task requires a supplied page adapter. Unattended enrollment is pending live qualification.
+
+Run node --test *.test.mjs in this directory before staging. Use extension/prepare.mjs with the absolute private configuration path and a fresh private bridge directory. Register the generated host.json for the current user only and load the generated extension in the intended Chrome profile. Keep the existing task open. An extension code update requires an extension reload and a refresh of the idle task tab. Confirm protocol 5 in status.json before submitting work. Never queue a publication to test connectivity.
+
+Set bridge to the absolute private bridge directory. Its sibling evidence directory must be the configured evidence path. Use ordinary directories and a regular current-release.json file. For a changed Start, the publisher checks the single pending edit before applying it to the existing task. It checks the applied text again before updating the saved entry. If the runtime rotates its host key, hold SSH and verify the new fingerprint independently through the authenticated task before changing the scoped pin. Retain the previous pin. Never automatically trust a newly presented key.
+
+Keep configuration and receipts outside Git. Provision the official
+SSH connection for the exact existing Edit task, and verify its host key using
+the Codex SSH instructions. The runner uses the existing `ssh` client and the
+configured alias without prompting.
+
+The JSON configuration has `evidence`, `enrollment` and `checkout`
+as absolute paths. Set `sshConfig` to the absolute path of the owner-controlled
+private OpenSSH configuration outside Git. Bind its alias to the exact Edit
+runtime with a verified host key. Recheck the binding if the runtime changes.
+Run `node scripts/cloud-publication/publish.mjs connection ABSOLUTE_CONFIG`
+to check the clean previous checkout without fetching or publishing. This
+diagnostic gives no release approval or published-version evidence.
+The enrollment is the existing private verified-main
+promotion configuration. The checkout is the clean detached release source.
+Supply full `revision` and `previous` shas, the already verified existing
+`editUrl`, its `setupSshAlias`, the saved `sourceConfig` ID and its
+`priorVersion`. Keep IDs and profile data private.
+
+Pass preview mode with the exact existing Edit tab to inspect the Start text without publishing.
+
+Before `publish`, the release coordinator must supply the original independent
+review as `<revision>-review.json` and maintain `current-release.json` in the
+private evidence directory. The latter is a local trust boundary. Only the
+coordinator should write it. Set `decision` to `GO` only after accepting that
+review, pin `revision`, `previous`, `sourceConfig`, `priorVersion`, and `editUrl`
+and also bind bridge and setupSshAlias from the reviewed plan. Require private and safeToUpdate true, repository Amitdvl/agent-os, branch main, expires as an epoch millisecond value within 15 minutes with more than 550 seconds remaining before staging and 330 seconds before the publication attempt, plus lowercase hex SHA256 digests of the exact review
+and SSH config files as `reviewSha256` and `sshSha256`. Replace the decision
+atomically with a hold on revocation. The runner checks the binding and
+freshness, not the substantive verdict inside the independent review.
+
+Invoke the adapter with `publish` for an approved release. It fast-forwards
+the existing setup checkout when clean, compares the whole Start text, and
+publishes through the product control. One durable attempt record is exclusive
+per revision. If a write is uncertain, inspect the product before retrying.
+The UI receipt means Cloud verification is pending.
+
+For verification, start a separate ordinary task from that saved environment
+and retain primary runtime status, untouched source snapshots with command
+exits, and fresh shell help/trials receipts using the existing release
+evidence procedure. Run `bash --noprofile --norc
+scripts/cloud-publication/capture-restoration.sh FULL_SHA` from the new task.
+It stops on a stale or dirty source before running the trials. Save the
+original runtime status calls before and after that command as
+`environment_status.json` and `after.environment_status.json` in the receipt
+directory. Supply `freshUrl` and the private `restoration` receipt
+directory. The `verify` mode checks the new version binding, the checkout
+and the trials and reads the full Start text from that fresh task's Environment
+panel. Retain the original receipts and run the normal fleet rollout checker.
+
+This runner requires a qualified authenticated checkout and browser lane
+before enrolling unattended operation. Keep the rollout pending if the
+browser profile, SSH binding, expected controls or fresh-task readback fail.
+The publisher runs a strict fresh SSH shell after the save. To repeat that
+read-only check without publishing, use
+`node scripts/cloud-publication/publish.mjs shell ABSOLUTE_CONFIG`.
+It verifies the origin, clean work branch and revision before and after
+checking the checkout CLI, Node, help and all eight synthetic trial arms.
+Store the private receipt with the release evidence. It does not prove a new
+task restored this version. Never retry publication because SSH failed.
+
+Before updating, the control must be enabled for agent-os and Apply must be
+disabled. The footer must say “Started from agent-os” or “No pending edits”.
+After a changed Start is applied, only “No pending edits” is accepted.
