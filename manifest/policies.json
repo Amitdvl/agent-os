@@ -13,10 +13,11 @@
   "topics": [
     {
       "id": "implementation",
-      "reviewed": "c5a008e7a95297978ece28268cc886477bf533e684c12d242f55c41536ebc8db",
+      "reviewed": "a4191e847b1e22a8216c0364b1f338582ec58fe7e9ad0d19b1b796393b648e2d",
       "when": "Before coding, planning a new repository, assigning tests, reporting checks or delivering a change.",
       "always": [
         "Choose test ownership before substantive implementation or suite expansion and revisit when scope grows. Actually assign one bounded cover-project worker for material independent coverage unless constrained. Require independent review for consequential security, persisted-data or release changes. Report unavailable review.",
+        "For actionable work use agent-os execution status, create or resume a contract, reconcile proof and run finish. Honor stops and authority. Direct answers are exempt.",
         "Deliver and verify the full agreed outcome. For new repositories and prompts, use a durable clean directory, isolated dependencies and generated files, private GitHub by default and upstream tracking during setup. Commit small verified changes to owned files only.",
         "Apply `trunk-finish` after verification. Merge and push the default branch and confirm local and GitHub revisions match. Respect explicit draft, PR-only, local-only and no-push limits. No publishing for read-only work. Follow required PR, review and CI steps. Never bypass protections or force-push. Report blockers as unfinished.",
         "Reuse suitable verification workflows. Assign a bounded worker for warranted new ones when available. Report source state, commands, exit status, skips, evidence and relevant runtime and inputs. Recheck freshness before reuse."
@@ -32,6 +33,7 @@
           "- For implementation, verify in proportion",
           "- When reporting verification, record what",
           "- During project implementation, assess whether",
+          "- For actionable work run agent-os execution",
           "- When implementation is requested, deliver",
           "- When giving the user an",
           "- For every new implementation project,",

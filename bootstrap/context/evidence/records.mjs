@@ -26,7 +26,7 @@ function gateProjection(gate, caseName) {
 
 const failureFirst = items => [...items.filter(item => item.state === 'failed' || item.state === 'missing' || item.pass === false), ...items.filter(item => !(item.state === 'failed' || item.state === 'missing' || item.pass === false))];
 
-async function usable(store, record, ancestors = new Set()) {
+export async function usable(store, record, ancestors = new Set()) {
   if (ancestors.has(record.id) || ancestors.size > 20) fail('Receipt dependency cycle/depth limit');
   const lineage = new Set([...ancestors, record.id]);
   if (record.kind === 'capture') await verifyCapture(store, record);

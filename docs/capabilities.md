@@ -133,6 +133,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 | --- | --- | --- |
 | [context](../.agent-context.json) | Follow the evidence, evaluation or host-specific document only when using that interface. | `agent-os context project --route context` |
 | [efficiency](../.agent-context.json) | Use finite windows only. Keep all measurements private. Standard equivalents cannot establish account usage. | `agent-os context project --route efficiency` |
+| [execution](../.agent-context.json) | Keep operational evidence private and verify current inputs before accepting completion. | `agent-os context project --route execution` |
 | [guide](../.agent-context.json) | Change the owning source. Run npm run guide:build to refresh the generated map. Use the installed catalog for live availability. Keep exact host contracts intact. | `agent-os context project --route guide` |
 | [templates](../.agent-context.json) | Adopt versioned workflows with local configuration, promote general improvements through independent evidence, and verify eligible enrolled updates. | `agent-os context project --route templates` |
 | [verification](../.agent-context.json) | npm test always returns compact evidence with full stdout/stderr paths and the exact exit status in a unique private store outside Git. Use npm run test:full to stream the same Node and Python suite; CI uses this… | `agent-os context project --route verification` |
@@ -187,6 +188,7 @@ These are source templates. Configure a host only through its authorized setup f
 | [commit-push-watcher](../templates/hooks/commit-push-watcher/README.md) | This template demonstrates an optional macOS LaunchAgent flow for prompting before commit/push actions inferred from Codex session output. | Source guidance |
 | [context-efficiency](../templates/hooks/context-efficiency/status.mjs) | context efficiency hook template. Review its source before configuring it on a host. | Source guidance |
 | [ctx7-guard](../templates/hooks/ctx7-guard/README.md) | ctx7guard.py is a Codex PreToolUse-style guard that blocks new dependency installs or external imports until the agent has fetched fresh documentation with the ctx7 CLI. | Source guidance |
+| [execution-supervisor](../templates/hooks/execution-supervisor/README.md) | Review these SessionStart, Stop and Interrupt handlers to resume open work, bound retries and respect human pauses. The execution guide covers setup, trust, verification and rollback. The template renders definitions… | Source guidance |
 
 ## Guides
 
@@ -209,6 +211,7 @@ These are source templates. Configure a host only through its authorized setup f
 | [context-hosts](../docs/context-hosts.md) | The primary interface is the shared read-only stdio MCP server: node bootstrap/cli.mjs context serve --root <dedicated-project-directory>. It exposes the one projectview tool. Registering it in one client does not… | Source guidance |
 | [coverage-workflow-evaluation](../docs/coverage-workflow-evaluation.md) | The default $cover-project skill is distributed in the core pack. It remains self-contained and normally eligible for automatic invocation. Core policy routes substantive testing gaps to it, including bounded… | Source guidance |
 | [design-kits](../docs/design-kits.md) | For kit development and adoption, use the engineering practice guide: shared source, registered starting points, editor controls, retained snapshots and actual output have distinct acceptance boundaries. This does not… | Source guidance |
+| [execution](../docs/execution.md) | Use agent-os execution status in the owning thread. Direct questions need no registration. For actionable tasks, the lead creates a private contract before work and reconciles it on resume. Always respect changes of… | Source guidance |
 | [fresh-mac-walkthrough](../docs/fresh-mac-walkthrough.md) | This is the recommended first-day setup for a nontechnical friend. Each command is local and reviewable; no command in this guide copies data from another Mac. | Source guidance |
 | [host-contracts](../docs/host-contracts.md) | A source repository can contain more capabilities and profiles than one owner has selected. An exact host contract declares that intended subset, reviewed entrypoint/version variants, instruction body/suffix and… | Source guidance |
 | [inventory](../docs/inventory.md) | The manifest is the source of truth for the portable inventory: | Source guidance |
