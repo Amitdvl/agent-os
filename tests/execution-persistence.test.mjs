@@ -141,6 +141,21 @@ test('target or ownership changes during rendering abort publication without del
   assert.equal(readdirSync(root).filter(name => name.endsWith('.tmp')).length, 0);
 });
 
+test('automatic snapshot waits for journal publication but rejects a persistent second link', t => {
+  const {root,run,rows}=fixture(t);
+  run(`begin('one',contract); await refreshDashboard();`);
+  const dir = join(root,readdirSync(root).find(name=>/^[a-f0-9]{64}$/.test(name)));
+  const transient = join(dir,'fixture.tmp');
+  linkSync(join(dir,'000000000001.json'),transient);
+  const auto = `import {refreshPrivateDashboard} from ${JSON.stringify(writerModule)};
+    await refreshPrivateDashboard(${JSON.stringify(root)});`;
+  assert.match(run(auto,1).stderr,/without links/);
+  run(`import {unlinkSync} from 'node:fs';
+    setTimeout(()=>unlinkSync(${JSON.stringify(transient)}),50);
+    ${auto}`);
+  assert.equal(rows().length,1);
+});
+
 test('concurrent processes serialize publication and converge on the newest journals', async t => {
   const { root, run, parallel, rows } = fixture(t);
   run(`await refreshDashboard();`);

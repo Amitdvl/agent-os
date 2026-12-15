@@ -72,6 +72,17 @@ async function lock(root) {
   throw new Error('Dashboard is busy or has an abandoned lock; inspect .dashboard.lock before retrying');
 }
 
+// publish() links a complete journal generation before unlinking its temporary
+// name. Wait briefly for that second link to retire, never read through it.
+async function generation(path) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const info = await stat(path);
+    if (!info?.isFile() || info.nlink !== 2) break;
+    await delay(10);
+  }
+  return inspect(path);
+}
+
 // Read the newest immutable generations under the dashboard lock, without hashing evidence.
 async function snapshot(root) {
   const result = [];
@@ -80,7 +91,7 @@ async function snapshot(root) {
     if (!(await lstat(dir)).isDirectory()) throw new Error('Invalid execution directory');
     const files = (await readdir(dir)).filter(name => /^[0-9]{12}\.json$/.test(name)).sort();
     if (!files.length) continue;
-    const record = await inspect(join(dir, files.at(-1)));
+    const record = await generation(join(dir, files.at(-1)));
     if (!record) throw new Error('Execution journal disappeared');
     const row = JSON.parse(record.data);
     if (row.version !== files.length || Number(files.at(-1).slice(0, 12)) !== files.length ||
