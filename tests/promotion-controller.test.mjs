@@ -9,7 +9,7 @@ function fixture(config = policy) {
   const state={quarantine:{}};
   let active='old',saved;
 
-  const io={ liveRoot:()=>'/previous',stopped:()=>false,current:()=>active,head:()=>'new',stage:()=>({}),authorize:()=>({url:'ci',attempt:1,sequence:2}),
+  const io={ liveRoot:()=>'/previous',stopped:()=>false,current:()=>active,head:()=>'new',freshHead:()=>'new',stage:()=>({}),authorize:()=>({url:'ci',attempt:1,sequence:2}),
     preview:()=>plan,
     save:s=>{saved=structuredClone(s);},apply:()=>{assert.ok(saved.pending); active='new';},
     verify:r=>assert.equal(active,r),recover:()=>{active='old';}};
@@ -42,6 +42,29 @@ test('success and offline catch-up do not repeat installation',async()=>{
   f.io.apply=()=>assert.fail();
   assert.equal(await f.run(),'current');
 });
+test('a main advance after fresh proof prevents journaling or applying stale content',async()=>{
+  const f=fixture();
+  let applied=false;
+  f.io.freshHead=()=>'newer';
+  f.io.apply=()=>{applied=true;};
+  assert.equal(await f.run(),'stale');
+  assert.equal(applied,false);
+  assert.equal(f.state.pending,undefined);
+});
+test('local release drift during the main lookup is checked before current or quarantine returns',async()=>{
+  const current=fixture();
+  current.io.head=()=>{current.io.current=()=>{throw Error('live drift');};return 'old';};
+  await assert.rejects(current.run,/live drift/);
+  const quarantined=fixture();
+  quarantined.state.quarantine.new='prior-attempt';
+  quarantined.io.head=()=>{quarantined.io.current=()=>{throw Error('live drift');};return 'new';};
+  await assert.rejects(quarantined.run,/live drift/);
+});
+test('a stop raised during the main lookup pauses after the local release readback',async()=>{
+  const f=fixture();
+  f.io.head=()=>{f.io.stopped=()=>true;return 'old';};
+  assert.equal(await f.run(),'paused');
+});
 test('crash recovery before networking or pause, do not lose conflict',async()=>{
   const f=fixture();
   f.state.pending={id:'tx',revision:'new',previous:'old'};
@@ -61,6 +84,7 @@ test('failed readback restores, quarantine survives until a new head',async()=>{
   assert.equal(f.io.current(),'old');
   assert.equal(await f.run(),'quarantined');
   f.io.head=()=> 'fixed';
+  f.io.freshHead=()=> 'fixed';
   f.io.verify=r=>assert.equal(r,'fixed');
   assert.equal(await f.run(),'promoted');
 });

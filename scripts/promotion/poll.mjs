@@ -64,7 +64,10 @@ async function main() {
     const start=new Date().toISOString();
     let result;
     try {
-      result={start,status:await tick(io,state,cfg),revision:active()};
+      const status=await tick(io,state,cfg);
+      const revision=['stale','promoted','restored'].includes(status)?io.readbackRevision():io.observedRevision();
+      if (['promoted','restored'].includes(status) && revision!==state.expected) throw Error('failed final readback');
+      result={start,status,revision};
     } catch(error) {
       const prior=existsSync(join(base,'last.json'))?load('last.json'):{};
       const code=error.code || error.message;

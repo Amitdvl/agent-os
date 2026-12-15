@@ -172,6 +172,11 @@ test("release preview performs no installation and only its exact digest can pro
   const report = run(process.execPath, [join(candidate, "scripts", "release-report.mjs"), "--checkout", candidate, "--home", home], candidate);
   const inspected = JSON.parse(report.stdout);
   assert.equal(inspected.ledger.receipt.status, "verified", report.stdout);
+  const localReport = run(process.execPath, [join(candidate, "scripts", "release-report.mjs"), "--checkout", candidate, "--home", home, "--skip-upstream"], candidate);
+  assert.equal(localReport.status, 0, localReport.stderr);
+  const localInspection = JSON.parse(localReport.stdout);
+  assert.equal(localInspection.upstream.revision, null);
+  assert.ok(!localInspection.issues.some(issue => issue.code === "upstream-unverified"));
   const cutover = join(home, ".agent-os", "live-cutover-state.json");
   const preservedCutover = '{"status":"applied","links":{}}';
   await writeFile(cutover, preservedCutover);
