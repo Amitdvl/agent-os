@@ -6,10 +6,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 
+// Hosted Windows runners have timed out while launching these fixtures.
+// Bound the outer harness separately from the command deadlines under test.
+const hostedWindows = process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true';
 const script = resolve('bootstrap/context/evidence/index.mjs');
 function call(args, env = process.env) {
   const cleanEnv = { ...env }; delete cleanEnv.NODE_TEST_CONTEXT;
-  const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: cleanEnv, timeout: 15000 });
+  const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: cleanEnv, timeout: hostedWindows ? 60_000 : 15_000 });
   assert.ifError(result.error);
   return { status: result.status, data: JSON.parse(result.stdout) };
 }

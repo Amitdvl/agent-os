@@ -10,6 +10,9 @@ import { canonical, freshness } from '../bootstrap/context/evidence/common.mjs';
 import { assessNodeTests } from '../bootstrap/context/evidence/node-tap.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// Hosted Windows runners have timed out while launching these fixtures.
+// Bound the outer harness separately from the command deadlines under test.
+const hostedWindows = process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true';
 const script = join(root, 'bootstrap/context/evidence/index.mjs');
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 
@@ -18,7 +21,7 @@ function cli(args) {
   // These fixtures launch an independent test process; inheriting the current
   // runner's child marker would suppress the nested Node test invocation.
   delete env.NODE_TEST_CONTEXT;
-  const processResult = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024, timeout: 15000, env });
+  const processResult = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024, timeout: hostedWindows ? 60_000 : 15_000, env });
   assert.ifError(processResult.error);
   assert.equal(processResult.signal, null, processResult.stderr);
   let json;
@@ -294,7 +297,7 @@ test('action aliases bind physical existing/absent targets without changing lite
 test('Windows 8.3 and long paths share exact physical action/preflight identity', async t => {
   if (process.platform !== 'win32') return;
   const f = await fixture(t);
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:AGENT_OS_TEST_DIRECTORY).ShortPath'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, AGENT_OS_TEST_DIRECTORY: f.store }, timeout: 10000 });
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:AGENT_OS_TEST_DIRECTORY).ShortPath'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, AGENT_OS_TEST_DIRECTORY: f.store }, timeout: hostedWindows ? 60_000 : 10_000 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   const shortStore = result.stdout.trim();
