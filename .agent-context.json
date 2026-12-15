@@ -1,6 +1,12 @@
 {
   "version": 1,
   "routes": {
+    "cloud-publication": {
+      "instructions": ["docs/releases.md", "scripts/cloud-publication/unattended/README.md"],
+      "commands": ["node scripts/cloud-publication/unattended/cli.mjs status PRIVATE_CONFIG", "node --test tests/cloud-unattended.test.mjs"],
+      "inputs": ["scripts/cloud-publication", "scripts/promotion/trust.mjs", "tests/cloud-unattended.test.mjs"],
+      "rules": ["Use the existing private entry and owner browser. Require independent exact-source review and a single attributable snapshot plus pristine fresh restoration. Keep private configuration, journals, host pins and original captures outside Git."]
+    },
     "execution": {
       "instructions": ["docs/execution.md"],
       "commands": ["node bootstrap/cli.mjs execution help", "node scripts/execution-trials.mjs"],

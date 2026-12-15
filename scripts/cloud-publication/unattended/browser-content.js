@@ -1,0 +1,199 @@
+// This content script requests ownership before inspecting any page content.
+(() => {
+  const CAP = 2 * 1024 * 1024;
+  const RESPONSE = '[data-final-response="true"][data-completed-response-item][data-response-annotation-conversation][data-response-annotation-turn]';
+  const INNER = '[data-markdown-text-style="assistant-message"]';
+  let port, assignment, active, stopped = false, assignmentAttempts = 0;
+  const size = value => new TextEncoder().encode(JSON.stringify(value)).length;
+  const send = m => { if (size(m)>CAP) throw Error('browser response exceeds message cap'); port.postMessage(m); };
+  const stop = reason => {
+    stopped = true;
+    if (active) {
+      const current = active; active = undefined;
+      for (const pending of current.permissions.values()) pending.reject(Error(reason));
+      current.cleanup?.();
+      try { send({type:'result',id:current.id,ok:false,pending:true,error:reason}); } catch {}
+    }
+  };
+  const connect = () => {
+    port = chrome.runtime.connect({name:'agent-os-unattended'});
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      // A newly created tab can boot before tabs.create resolves in the worker.
+      // Retry ownership only; no operation, DOM read or prompt has begun.
+      if (!assignment && !active && ++assignmentAttempts < 10) { setTimeout(connect, 250); return; }
+      stop('assigned connection lost');
+    });
+    port.onMessage.addListener(async m => {
+      if (m.type === 'assignment') { assignment=m; return; }
+      if (!assignment || size(m)>CAP) return;
+      if (m.type === 'cancel') { if (m.id===active?.id) stop('native cancellation'); return; }
+      if (m.type === 'authorization') {
+        const pending = active?.permissions.get(m.requestId);
+        if (pending && m.id===active.id && m.phase===pending.phase) {
+          active.permissions.delete(m.requestId);
+          m.allowed===true ? pending.resolve() : pending.reject(Error('native authorization denied'));
+        }
+        return;
+      }
+      if (m.type!=='request' || active || stopped) return;
+      const current = active = {id:m.id,permissions:new Map(),expiry:m.expiry,sequence:0};
+      const initialURL = location.href;
+      let permanentURL = null, intermediateURL = null, ownInsertion = false, sent = false;
+      const permanent = value => /^https:\/\/chatgpt\.com\/local\/[a-f0-9-]{36}$/.test(value);
+      const intermediate = value => /^https:\/\/chatgpt\.com\/local\/client-new-thread:[a-f0-9-]{36}$/.test(value);
+      const guard = () => {
+        if (active!==current || stopped || Date.now()>=current.expiry) throw Error('operation interrupted or expired');
+        if (m.operation==='verify-fresh') {
+          if (location.href===initialURL && (intermediateURL||permanentURL)) throw Error('fresh task returned to launch page');
+          if (location.href!==initialURL) {
+            if (!permanentURL && sent && intermediate(location.href)) {
+              if (!intermediateURL) intermediateURL=location.href;
+              if (location.href!==intermediateURL) throw Error('fresh intermediate task changed');
+            } else if (!permanentURL && sent && permanent(location.href) && location.href!==m.plan.task) permanentURL=location.href;
+            if (location.href!==permanentURL && !(sent && !permanentURL && location.href===intermediateURL)) throw Error('owned fresh task navigated');
+          }
+        } else if (location.href!==initialURL) throw Error('setup navigated');
+      };
+      const activity = e => { if(e.isTrusted && !(ownInsertion && e.type==='beforeinput')) stop('user activity interrupted operation'); };
+      const pagehide = () => stop('page navigation interrupted operation');
+      // setup.js installs its own insertion-aware trusted-input guard.
+      const events=['probe','verify-fresh'].includes(m.operation)?['pointerdown','keydown','paste','beforeinput']:[];
+      events.forEach(name=>document.addEventListener(name,activity,true));
+      addEventListener('pagehide',pagehide);
+      current.cleanup=()=>{events.forEach(name=>document.removeEventListener(name,activity,true));removeEventListener('pagehide',pagehide);};
+      const wait = async (probe, timeout=120000) => {
+        const deadline=Math.min(Date.now()+timeout,current.expiry);
+        while(Date.now()<deadline) { guard(); const value=await probe(); if(value)return value; await new Promise(r=>setTimeout(r,150)); }
+        throw Error('browser transition timed out');
+      };
+      const authorize = async phase => {
+        guard();
+        const requestId=current.id+':'+(++current.sequence);
+        await new Promise((resolve,reject)=>{
+          current.permissions.set(requestId,{resolve,reject,phase});
+          send({type:'authorize',id:current.id,requestId,phase});
+          setTimeout(()=>{if(current.permissions.delete(requestId))reject(Error('authorization timed out'));},Math.min(30000, current.expiry-Date.now()));
+        });
+        guard();
+      };
+      const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility!=='hidden' && getComputedStyle(el).display!=='none';
+      const all = (selector,root=document)=>[...root.querySelectorAll(selector)].filter(visible);
+      const label = el => (el.getAttribute('aria-label') || el.innerText || el.textContent || '').replace(/\s+/g,' ').trim();
+      const one = (items,name)=>{if(items.length!==1)throw Error('missing or ambiguous '+name);return items[0];};
+      const control = (role,name)=>one(all(role==='button'?'button':'[role="'+role+'"]').filter(el=>label(el)===name),name);
+      const disabled = el=>el.disabled===true || el.getAttribute('aria-disabled')==='true';
+      const click = el=>{guard();if(!visible(el)||disabled(el))throw Error('disabled control');el.click();};
+      const idle = () => {
+        if(all('button').some(el=>/^(Stop|Stop generating)$/.test(label(el)) && !disabled(el)))throw Error('active turn');
+        if(all('[role="dialog"]').length)throw Error('unexpected open dialog');
+        if(all('button').some(el=>label(el)==='Apply to this chat'&&!disabled(el)))throw Error('pending configuration edits');
+      };
+      try {
+        if(!Number.isSafeInteger(m.expiry)||m.expiry<=Date.now()||m.plan?.expiry!==m.expiry)throw Error('invalid command expiry');
+        let result;
+        if(['inspect','apply-start','publish'].includes(m.operation)) {
+          if(assignment.role!=='setup' || m.plan.task!==assignment.task)throw Error('wrong setup assignment');
+          const {setupOperation}=await import(chrome.runtime.getURL('setup.js'));
+          result=await setupOperation(document,{operation:m.operation,plan:m.plan,authorize,cancelled:()=>active!==current||stopped,wait});
+        } else if(['probe','verify-fresh'].includes(m.operation)) {
+          const fresh=m.operation==='verify-fresh', p=m.plan;
+          if((fresh&&assignment.role!=='fresh')||(!fresh&&assignment.role!=='setup'))throw Error('wrong composer ownership');
+          if(!/^[a-f0-9]{32,64}$/.test(p.nonce)||typeof p.prompt!=='string'||p.prompt.length>65536||!/^[a-f0-9]{64}$/.test(p.promptHash))throw Error('invalid probe plan');
+          const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.prompt)))].map(n=>n.toString(16).padStart(2,'0')).join('');
+          if(digest!==p.promptHash || !p.prompt.includes('BEGIN_AGENT_OS_'+p.nonce)||!p.prompt.includes('END_AGENT_OS_'+p.nonce))throw Error('prompt binding mismatch');
+          const logical = value=>String(value).replace(/\r\n?/g,'\n').replace(/\n$/,'');
+          const hashText = async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(n=>n.toString(16).padStart(2,'0')).join('');
+          if(fresh && (typeof p.text!=='string' || !/^[a-f0-9]{64}$/.test(p.hash) || await hashText(logical(p.text))!==p.hash))throw Error('invalid fresh Start binding');
+          idle();
+          if(fresh) {
+            if(location.href!=='https://chatgpt.com/')throw Error('fresh launch not root');
+            await authorize('select-environment'); idle(); click(control('button','Location'));
+            const cloud=await wait(()=>all('[role="menuitem"]').find(el=>label(el)==='Cloud agent-os'));
+            guard(); cloud.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+            cloud.focus(); cloud.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',code:'ArrowRight',bubbles:true}));
+            const entry=await wait(()=>{const matches=all('[role="menuitem"]').filter(el=>label(el)==='agent-os');return matches.length===1?matches[0]:null;});
+            click(entry);
+          }
+          const compose=()=>one(all('[role="textbox"],textarea').filter(el=>label(el)===(fresh?'Do anything':'Ask for follow-up changes') || el.getAttribute('placeholder')===(fresh?'Do anything':'Ask for follow-up changes')), 'owned composer');
+          idle(); const field=compose();
+          const content=el=>typeof el.value==='string'?el.value:el.innerText;
+          if(content(field).trim())throw Error('nonempty composer');
+          const existing=new Set(all(RESPONSE));
+          await authorize(fresh?'send-verification':'send-probe'); idle();
+          if(compose()!==field||content(field).trim())throw Error('composer changed during authorization');
+          field.focus(); ownInsertion=true;
+          try { if(!document.execCommand('insertText',false,p.prompt))throw Error('prompt insertion failed'); }
+          finally {ownInsertion=false;}
+          if(content(field).replace(/\r\n/g,'\n')!==p.prompt.replace(/\r\n/g,'\n'))throw Error('prompt insertion mismatch');
+          const sendButton=control('button','Send'); guard(); sent=true; click(sendButton);
+          const response=await wait(()=>{
+            if(fresh&&!permanent(location.href))return null;
+            const uuid=new URL(location.href).pathname.split('/').at(-1);
+            const candidates=all(RESPONSE).filter(el=>!existing.has(el)&&el.getAttribute('data-response-annotation-conversation')===uuid);
+            const found=candidates.filter(el=>all(INNER,el).some(inner=>(inner.innerText||'').includes('BEGIN_AGENT_OS_'+p.nonce)));
+            if(found.length>1)throw Error('multiple matching own responses');
+            return found.length===1?found[0]:null;
+          },p.timeoutMs||600000);
+          const inner=one(all(INNER,response),'assistant response');
+          const rawResponse=inner.innerText;
+          const begin='BEGIN_AGENT_OS_'+p.nonce,end='END_AGENT_OS_'+p.nonce;
+          if(rawResponse.split(begin).length!==2||rawResponse.split(end).length!==2)throw Error('ambiguous response sentinel');
+          const text=rawResponse.split(begin)[1].split(end)[0].trim().replace(/^```(?:json)?\s*\n/,'').replace(/\n```$/,'');
+          const payload=JSON.parse(text);
+          if(payload.nonce!==p.nonce)throw Error('response nonce mismatch');
+          guard();
+          result={rawResponse,payload,taskUrl:location.href,responseId:response.id||response.getAttribute('data-completed-response-item'),task:response.getAttribute('data-response-annotation-conversation'),turn:response.getAttribute('data-response-annotation-turn')};
+          if(!result.responseId||!result.turn)throw Error('missing response identity');
+          if(fresh) {
+            // Read the restored panel directly, independently of model output.
+            // Never close a preexisting modal or apply an existing draft.
+            idle();
+            const panelSelector='[role="tabpanel"][aria-label="Cloud environment"]';
+            if(!all(panelSelector).length)click(control('button','agent-os'));
+            const panel=await wait(()=>{const panels=all(panelSelector);if(panels.length>1)throw Error('ambiguous fresh panel');return panels[0];});
+            const panelButton=name=>one(all('button',panel).filter(el=>label(el)===name),name);
+            const panelState=()=>{
+              guard();
+              const repos=all('button[aria-label^="Remove "]',panel);
+              if(repos.length!==1||label(repos[0])!=='Remove Amitdvl/agent-os')throw Error('fresh repository mismatch');
+              const apply=panelButton('Apply to this chat');
+              const bar=apply.parentElement?.parentElement?.parentElement;
+              if(!bar||!panel.contains(bar)||bar.children.length!==2||!bar.lastElementChild.contains(apply)||label(bar.firstElementChild)!=='Started from agent-os'||!disabled(apply))throw Error('fresh restored footer or Apply mismatch');
+              return {startedFrom:'agent-os',applyDisabled:true};
+            };
+            panelState();click(panelButton('Start skill'));
+            const dialog=await wait(()=>{const dialogs=all('[role="dialog"]');if(dialogs.length>1)throw Error('ambiguous Start modal');return dialogs[0];});
+            let closed=false,identified=false;
+            try {
+              if(label(dialog)!=='Start skill' && !String(dialog.innerText||'').includes('Start skill'))throw Error('unexpected fresh modal');
+              identified=true;
+              const editors=()=>[dialog,...all('diffs-container',dialog).map(el=>el.shadowRoot).filter(Boolean)].flatMap(root=>all('[role="textbox"][aria-label="Start skill"]',root));
+              if(!editors().length)click(one(all('button',dialog).filter(el=>label(el)==='Edit'),'Start Edit'));
+              const editor=one(editors(),'fresh Start editor');
+              const lines=[...editor.children].map(el=>el.textContent);
+              if(!lines.length||lines.some(line=>/[\r\n]/.test(line)))throw Error('unexpected fresh Start layout');
+              const startText=logical(lines.join('\n')),startHash=await hashText(startText);
+              guard();
+              if(startHash!==p.hash||startText!==logical(p.text))throw Error('fresh Start mismatch');
+              Object.assign(result,{startHash,startText,...panelState()});
+              click(one(all('button',dialog).filter(el=>label(el)==='Cancel'),'Start Cancel'));
+              closed=true;await wait(()=>!dialog.isConnected);panelState();
+            } finally {
+              // Cancel only the exact modal opened above, and only while ownership
+              // is still current. User activity leaves the user's state intact.
+              if(identified&&!closed&&active===current&&!stopped&&dialog.isConnected) {
+                const cancel=all('button',dialog).filter(el=>label(el)==='Cancel');
+                if(cancel.length===1)click(cancel[0]);
+              }
+            }
+          }
+        } else throw Error('unsupported browser operation');
+        guard(); send({type:'result',id:current.id,ok:true,result});
+      } catch(error) {
+        if(active===current) { try {send({type:'result',id:current.id,ok:false,pending:true,error:String(error.message||error)});}catch{} }
+      } finally {current.cleanup(); if(active===current)active=undefined;}
+    });
+  };
+  connect();
+})();

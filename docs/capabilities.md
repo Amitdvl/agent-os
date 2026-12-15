@@ -131,6 +131,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 
 | Capability | Purpose | Invocation or scope |
 | --- | --- | --- |
+| [cloud-publication](../.agent-context.json) | Use the existing private entry and owner browser. Require independent exact-source review and a single attributable snapshot plus pristine fresh restoration. Keep private configuration, journals, host pins and original… | `agent-os context project --route cloud-publication` |
 | [context](../.agent-context.json) | Follow the evidence, evaluation or host-specific document only when using that interface. | `agent-os context project --route context` |
 | [efficiency](../.agent-context.json) | Use finite windows only. Keep all measurements private. Standard equivalents cannot establish account usage. | `agent-os context project --route efficiency` |
 | [execution](../.agent-context.json) | Keep operational evidence private and verify current inputs before accepting completion. | `agent-os context project --route execution` |

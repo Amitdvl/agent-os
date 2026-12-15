@@ -1,0 +1,69 @@
+# Unattended private Cloud publication
+
+This successor uses the dedicated setup task's **Save for future chats** operation.
+It preserves the historical ordinary **Update environment** failures and their hold.
+The components require independent source review and live qualification before activation.
+
+The native driver verifies the owner repository, exact main, pinned workflow, both hosted
+jobs and an independently produced review packet for the exact revision and tree. It
+stages a clean descendant over strict SSH. The scoped extension checks complete Start
+text and visible settings, applies only a declared Start change, and saves one snapshot.
+A separate owned fresh task supplies supported primary runtime status and original
+pristine checkout/startup receipts. The extension independently reads that task's full
+Start text. A new saved version alone cannot satisfy the acceptance gate.
+
+## Model use and operating conditions
+
+The scheduler, discovery, SSH, browser navigation, publication and receipt validation are
+deterministic programs. They do not require a parent Codex conversation to navigate the UI.
+The supported product does not expose every required primary Cloud field through a public
+local CLI. Bounded automatic Cloud turns provide those fields and the fresh restoration
+capture. The adapter caches unchanged primary observations for at most five minutes and
+invalidates that cache after Apply. Same-release native polls start no model task.
+
+Count the complete run, including probes, verification, failures and recovery, before
+reporting efficiency. Tool and turn counts are operational measures. Subscription quota
+or credit savings need account evidence and must not be inferred from test counts.
+
+Windows and the owner's existing signed-in Chrome profile must be available. Browser
+downtime waits without starting a publication journal or model task. Authentication and
+unknown runtime/host-key changes require the existing authorized exception lane. No
+cookie, token, browser-storage or private-key extraction is used. SSH host checking stays
+strict and pins a complete public key independently obtained from authenticated runtime
+tools. The publisher never trusts a new network scan as a replacement pin.
+
+## Private enrollment and evidence
+
+Keep configuration, complete tool responses, host pins, native bridge, review packets,
+journals and captures outside Git. Enrollment binds the same private configuration,
+dedicated setup URL, runtime identity, exact host public key, settings and reviewer.
+The existing source review producer writes each accepted packet independently. The
+publisher consumes that packet and its hash and cannot manufacture independent review.
+
+An exclusive writer spans staging through restoration. Every phase writes a flushed,
+immutable journal generation. The snapshot-attempt marker is durable before the only
+save call. Timeout, disconnect, revoked authority or unexpected state leaves a retained
+pending operation. Starting the program again cannot repeat an uncertain publication.
+Inspect the supported product and originals before a reviewed recovery. A later manual
+correction must have a separate attempt and cannot validate an earlier failure.
+
+`node cli.mjs status ABSOLUTE_CONFIG` reports the private journal. `pause` creates STOP,
+which every external phase rechecks. `resume` removes that pause only. It does not clear
+an uncertain journal. Retire the owned native scheduler and restore the exact backed-up
+extension/native files after confirming there is no active writer. Preserve all evidence.
+
+## Installation and qualification
+
+`prepare.mjs` produces an inspectable package with the existing installed extension key.
+It uses native messaging and the existing ChatGPT origin. Page content is inspected only
+after background ownership assignment. Existing user tabs and drafts are preserved.
+The worker opens the exact setup only when absent and creates its own verification tab.
+Native admission binds every job to the independent review and immediate STOP state.
+
+Before activation, independently review the full source, installer plan, private scope,
+rollback and authority inputs. Run the normal full Agent OS checks and configured twin
+audit. Live qualification must execute the installed deterministic pipeline through real
+snapshot publication and an untouched task, including a changed Start when applicable.
+Retain the source/runtime/revision, original browser and SSH receipts, all failures, exact
+new version, actual trial arms and model/tool usage. Validate the configured fleet with
+`scripts/rollout-check.mjs` before claiming complete deployment.

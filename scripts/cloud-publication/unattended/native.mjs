@@ -1,0 +1,100 @@
+import {readFileSync,writeFileSync,renameSync,lstatSync,existsSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const home=fileURLToPath(new URL('.',import.meta.url));
+const read=path=>{
+  const info=lstatSync(path);
+  if(!info.isFile()||info.isSymbolicLink()||info.size>2_097_152)throw Error('file');
+  return readFileSync(path);
+};
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const binding=JSON.parse(read(join(home,'binding.json')));
+if(process.argv[2]!==binding.origin)process.exit(2);
+const operations=new Set(['inspect','probe','apply-start','publish','verify-fresh']);
+let input=Buffer.alloc(0),ready=false,current=null,lastHeartbeat=0;
+
+// Native messaging uses framed stdout exclusively. Evidence stays in the private bridge.
+function send(value){
+  const bytes=Buffer.from(JSON.stringify(value)),header=Buffer.alloc(4);
+  if(bytes.length>2_097_152)throw Error('message');
+  header.writeUInt32LE(bytes.length);
+  process.stdout.write(Buffer.concat([header,bytes]));
+}
+
+// Each phase rechecks the independently admitted job and immediate revocation state.
+function permitted(job){
+  try{
+    if(existsSync(binding.stopPath))return false;
+    const admissionBytes=read(join(home,job.id+'.admission.json'));
+    const a=JSON.parse(admissionBytes);
+    const review=read(a.reviewFile);
+    const accepted=JSON.parse(review);
+    return a.decision==='GO'&&a.id===job.id&&a.expires>=job.expiry&&job.expiry>Date.now()&&
+      a.setupUrl===binding.task&&a.revision===job.plan.revision&&
+      a.sourceConfig===binding.sourceConfig&&
+      a.planSha256===hash(Buffer.from(JSON.stringify(job)))&&
+      hash(review)===a.reviewSha256&&accepted.decision==='ACCEPT'&&
+      accepted.independent===true&&accepted.reviewer===binding.reviewer&&
+      accepted.tree===a.tree&&typeof accepted.receipt==='string'&&!!accepted.receipt;
+  }catch{return false;}
+}
+
+// Atomically consume one request so a disconnected browser cannot cause a duplicate save.
+function tick(){
+  if(ready&&Date.now()-lastHeartbeat>10000){
+    lastHeartbeat=Date.now();
+    writeFileSync(join(home,'status.json'),JSON.stringify({protocol:6,status:'ready',
+      at:new Date().toISOString(),busy:current?.id??null}));
+  }
+  if(!ready||current)return;
+  const from=join(home,'job.json'),to=join(home,'consumed-'+process.pid+'-'+Date.now()+'.json');
+  try{renameSync(from,to);}catch(e){if(e.code==='ENOENT')return;throw e;}
+  const job=JSON.parse(read(to));
+  if(!/^[a-f0-9-]{36}$/.test(job.id)||!operations.has(job.operation)||
+    !Number.isSafeInteger(job.expiry)||job.expiry>Date.now()+1_800_000||
+    !job.plan||job.plan.task!==binding.task||!permitted(job)){
+    if(/^[a-f0-9-]{36}$/.test(job.id??''))writeFileSync(join(home,job.id+'.result'),
+      JSON.stringify({type:'result',id:job.id,ok:false,pending:true,error:'admission'}),{flag:'wx'});
+    return;
+  }
+  writeFileSync(join(home,job.id+'.spent'),hash(Buffer.from(JSON.stringify(job))),{flag:'wx'});
+  current=job;
+  send(job);
+}
+
+// Only the extension bound by the native host origin can deliver phase or result packets.
+function accept(message){
+  if(!ready){
+    if(message.type!=='hello'||message.url!==binding.task||message.protocol!==6)process.exit(3);
+    ready=true;
+    writeFileSync(join(home,'status.json'),JSON.stringify({protocol:6,status:'ready',at:new Date().toISOString()}));
+    tick();return;
+  }
+  if(!current||message.id!==current.id)process.exit(3);
+  if(message.type==='authorize'){
+    if(typeof message.requestId!=='string'||typeof message.phase!=='string'||message.phase.length>80)process.exit(3);
+    send({type:'authorization',id:message.id,requestId:message.requestId,phase:message.phase,
+      allowed:permitted(current)});
+    return;
+  }
+  if(message.type!=='result'||typeof message.ok!=='boolean')process.exit(3);
+  writeFileSync(join(home,current.id+'.result'),JSON.stringify(message),{flag:'wx',mode:0o600});
+  current=null;
+  tick();
+}
+
+process.stdin.on('data',chunk=>{
+  input=Buffer.concat([input,chunk]);
+  while(input.length>=4){
+    const size=input.readUInt32LE();
+    if(!size||size>2_097_152)process.exit(4);
+    if(input.length<size+4)return;
+    const message=JSON.parse(input.subarray(4,size+4));
+    input=input.subarray(size+4);
+    accept(message);
+  }
+});
+setInterval(tick,1500).unref();
+process.stdin.on('end',()=>process.exit(0));

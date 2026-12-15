@@ -1,0 +1,203 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {webcrypto,createHash} from 'node:crypto';
+const worker=readFileSync(new URL('./browser-worker.js',import.meta.url),'utf8');
+const content=readFileSync(new URL('./browser-content.js',import.meta.url),'utf8');
+const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
+const event=()=>{const listeners=[];return {addListener(fn){listeners.push(fn);},fire(...args){return Promise.all(listeners.map(fn=>fn(...args)));}};};
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function router({existing=[],manualTimers=false,hostPermission=true}={}) {
+  const channels=[],created=[],timers=[];
+  const makeNative=()=>({onMessage:event(),onDisconnect:event(),messages:[],postMessage(m){this.messages.push(m);}});
+  const chrome={runtime:{id:'extension',onConnect:event(),connectNative:()=>{const native=makeNative();channels.push(native);return native;}},tabs:{onRemoved:event(),onUpdated:event(),async query(query){assert.equal(query.url,task);return existing;},async create(options){created.push(options);return {id:99};}}};
+  chrome.permissions={async contains(){return hostPermission;}};
+  runInNewContext(worker,{task,importScripts(){},chrome,TextEncoder,Date,setTimeout:(fn,ms)=>{if(manualTimers){const timer={fn,ms};timers.push(timer);return timer;}return setTimeout(fn,ms).unref();},clearTimeout});
+  const connect=(id,url=task,extra={})=>{
+    const p={name:'agent-os-unattended',sender:{id:'extension',frameId:0,url,tab:{id,url},...extra},onDisconnect:event(),onMessage:event(),messages:[],postMessage(m){this.messages.push(m);},disconnect(){this.disconnected=true;}};
+    chrome.runtime.onConnect.fire(p);return p;
+  };
+  const request=(id,operation='probe')=>channels.at(-1).onMessage.fire({id,operation,plan:{task},expiry:Date.now()+10000});
+  return {get native(){return channels.at(-1);},chrome,connect,request,created,timers,channels};
+}
+test('router rejects other tasks and subframes before assignment',()=>{
+ const r=router();
+ assert.equal(r.connect(2,'https://chatgpt.com/local/22222222-2222-2222-2222-222222222222').disconnected,true);
+ assert.equal(r.connect(3,task,{frameId:1}).disconnected,true);
+ const p=r.connect(1);assert.equal(p.messages[0].role,'setup');
+ assert.equal(r.native.messages[0].url,task);
+});
+test('router binds authorization and results to active owned tab and rejects replay',async()=>{
+ const r=router(),p=r.connect(1); await r.request('one');
+ await p.onMessage.fire({type:'authorize',id:'one',requestId:'one:1',phase:'send-probe'});
+ await r.native.onMessage.fire({type:'authorization',id:'other',requestId:'one:1',phase:'send-probe',allowed:true});
+ assert.equal(p.messages.filter(m=>m.type==='authorization').length,0);
+ await r.native.onMessage.fire({type:'authorization',id:'one',requestId:'one:1',phase:'send-probe',allowed:true});
+ assert.equal(p.messages.at(-1).allowed,true);
+ await p.onMessage.fire({type:'result',id:'one',ok:true,result:{rawResponse:'original'}});
+ await r.request('one');assert.match(r.native.messages.at(-1).error,/replayed/);
+});
+test('fresh root tab is assigned only after owned creation; navigation and disconnect become pending',async()=>{
+ const r=router();assert.equal(r.connect(98,'https://chatgpt.com/').disconnected,true);
+ await r.request('fresh','verify-fresh');const p=r.connect(99,'https://chatgpt.com/');
+ assert.equal(p.messages[0].role,'fresh');
+ await r.chrome.tabs.onUpdated.fire(99,{url:task});
+ await r.chrome.tabs.onUpdated.fire(99,{url:'https://chatgpt.com/settings'});
+ assert.equal(r.native.messages.at(-1).pending,true);
+ const r2=router(),p2=r2.connect(1);await r2.request('disconnected');await p2.onDisconnect.fire();
+ assert.match(r2.native.messages.at(-1).error,/disconnected/);
+});
+const nonce='a'.repeat(32);
+async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,existing=false,activeTurn=false,nonempty=false,wrongHash=false,navigate=false}={}) {
+ const results=[],listeners=new Map();let reads=0,inserts=0,sends=0;
+ const elem=(label,extra={})=>({innerText:label,textContent:label,getClientRects:()=>[{}],getAttribute:n=>n==='aria-label'?label:null,...extra});
+ const field=elem(nonempty?'user draft':'',{getAttribute:n=>n==='aria-label'?'Ask for follow-up changes':null,focus(){}});
+ const raw='BEGIN_AGENT_OS_'+nonce+'\n'+JSON.stringify({nonce:wrongNonce?'b'.repeat(32):nonce,original:'retained'})+'\nEND_AGENT_OS_'+nonce;
+ const inner=elem(raw);
+ const response=elem('',{id:'message-1',getAttribute:n=>({'data-response-annotation-conversation':task.split('/').at(-1),'data-response-annotation-turn':'turn-1'})[n],querySelectorAll:()=>[inner]});
+ const location={href:task};
+ const send=elem('Send',{click(){sends++;if(navigate)location.href='https://chatgpt.com/settings';}});
+ const document={addEventListener(n,fn){listeners.set(n,fn);},removeEventListener(n){listeners.delete(n);},
+  querySelectorAll(selector){reads++;if(selector==='button')return activeTurn?[send,elem('Stop')]:[send];if(selector==='[role="textbox"],textarea')return [field];if(selector.startsWith('[data-final-response'))return (existing||sends)?[response]:[];return [];},
+  execCommand(_c,_u,text){inserts++;field.innerText=text;return true;}};
+ const port={onMessage:event(),onDisconnect:event(),postMessage(m){
+  if(m.type==='authorize')queueMicrotask(()=>{if(activity)listeners.get('keydown')?.({isTrusted:true});void port.onMessage.fire({...m,type:'authorization',allowed:!deny});});
+  if(m.type==='result')results.push(m);
+ }};
+ const timers=[];
+ runInNewContext(content,{chrome:{runtime:{connect:()=>port}},document,location,getComputedStyle:()=>({visibility:'visible',display:'block'}),crypto:webcrypto,TextEncoder,URL,Date,Set,Map,JSON,
+  addEventListener(){},removeEventListener(){},setTimeout(fn,ms){const timer=setTimeout(fn,Math.min(ms,5));timer.unref();timers.push(timer);return timer;}});
+ if(assigned)await port.onMessage.fire({type:'assignment',role:'setup',task});
+ const prompt='Return BEGIN_AGENT_OS_'+nonce+' and END_AGENT_OS_'+nonce;
+ const promise=port.onMessage.fire({type:'request',id:'probe',operation:'probe',expiry:Date.now()+80,plan:{task,expiry:0,nonce,prompt,promptHash:createHash('sha256').update(prompt).digest('hex')}});
+ // Expiry is intentionally bound in one immutable request object below.
+ await promise;
+ // The first request must fail its envelope, without composer access.
+ if(assigned)assert.match(results.pop().error,/expiry/);
+ const expiry=Date.now()+80;
+ const pending=port.onMessage.fire({type:'request',id:'probe2',operation:'probe',expiry,plan:{task,expiry,nonce,prompt,promptHash:wrongHash?'0'.repeat(64):createHash('sha256').update(prompt).digest('hex')}});
+ const keepalive=setTimeout(()=>{},150);await pending;clearTimeout(keepalive);timers.forEach(clearTimeout);
+ return {results,reads,inserts,sends};
+}
+test('unassigned content never reads DOM',async()=>{const r=await probe({assigned:false});assert.equal(r.reads,0);assert.equal(r.inserts,0);});
+test('authorized probe returns full original text and task/turn identities',async()=>{
+ const r=await probe();assert.equal(r.sends,1);assert.equal(r.results.at(-1).ok,true);
+ assert.match(r.results.at(-1).result.rawResponse,/retained/);assert.equal(r.results.at(-1).result.turn,'turn-1');
+});
+test('native denial and trusted activity stop before insertion or send',async()=>{
+ for(const args of [{deny:true},{activity:true}]){const r=await probe(args);assert.equal(r.inserts,0);assert.equal(r.sends,0);assert.equal(r.results.at(-1).pending,true);}
+});
+test('wrong nonce and preexisting assistant result cannot qualify',async()=>{
+ for(const args of [{wrongNonce:true},{existing:true}]){const r=await probe(args);assert.equal(r.results.at(-1).ok,false);assert.equal(r.results.at(-1).pending,true);}
+});
+
+test('active turns, user drafts and prompt tampering refuse before insertion',async()=>{
+ for(const args of [{activeTurn:true},{nonempty:true},{wrongHash:true}]){const r=await probe(args);assert.equal(r.inserts,0);assert.equal(r.sends,0);assert.equal(r.results.at(-1).ok,false);}
+});
+test('navigation after a single probe send cannot become success',async()=>{
+ const r=await probe({navigate:true});assert.equal(r.sends,1);assert.equal(r.results.at(-1).ok,false);assert.match(r.results.at(-1).error,/navigated/);
+});
+test('oversized requests and native disconnection fail pending without another dispatch',async()=>{
+ const r=router(),p=r.connect(1);await r.request('lost');
+ await r.native.onDisconnect.fire();assert.equal(r.native.messages.at(-1).pending,true);
+ const r2=router(),p2=r2.connect(1);await r2.request('cap');
+ await r2.native.onMessage.fire({blob:'x'.repeat(2*1024*1024)});
+ assert.equal(r2.native.messages.at(-1).pending,true);assert.equal(p2.messages.filter(m=>m.type==='request').length,1);
+});
+
+async function freshRead({wrongStart=false,enabledApply=false,wrongRepo=false,existingModal=false}={}) {
+ const expiry=Date.now()+1000,results=[],location={href:'https://chatgpt.com/'};
+ let sent=false,panelOpen=false,modal=existingModal,cancels=0,menu=false;
+ const uuid='22222222-2222-2222-2222-222222222222',url='https://chatgpt.com/local/'+uuid;
+ const elem=(label,extra={})=>({innerText:label,textContent:label,getClientRects:()=>[{}],getAttribute:n=>n==='aria-label'?label:null,...extra});
+ const startText='the full\nStart text';
+ const field=elem('',{getAttribute:n=>n==='aria-label'?'Do anything':null,focus(){}});
+ const editor=elem('Start skill',{children:(wrongStart?'wrong':startText).split('\n').map(textContent=>({textContent}))});
+ const cancel=elem('Cancel',{click(){modal=false;cancels++;}});
+ const dialog=elem('Start skill',{get isConnected(){return modal;},querySelectorAll(selector){return selector==='button'?[cancel]:selector.includes('textbox')?[editor]:[];}});
+ Object.defineProperty(dialog,'isConnected',{get:()=>modal});
+ const apply=elem('Apply to this chat',{disabled:!enabledApply});
+ const bar={children:[{},{}],firstElementChild:elem('Started from agent-os'),lastElementChild:{contains:el=>el===apply}};
+ apply.parentElement={parentElement:{parentElement:bar}};
+ const repo=elem(wrongRepo?'Remove other/repo':'Remove Amitdvl/agent-os');
+ const start=elem('Start skill',{click(){modal=true;}});
+ const panel=elem('Cloud environment',{contains:el=>el===bar,querySelectorAll(selector){return selector==='button'?[apply,start,repo]:selector.startsWith('button[aria-label')?[repo]:[];}});
+ const open=elem('agent-os',{click(){panelOpen=true;}});
+ const locationButton=elem('Location',{click(){menu=true;}});
+ const cloud=elem('Cloud agent-os',{focus(){},dispatchEvent(){}});
+ const entry=elem('agent-os',{click(){menu=false;}});
+ const raw='BEGIN_AGENT_OS_'+nonce+'\n'+JSON.stringify({nonce})+'\nEND_AGENT_OS_'+nonce;
+ const response=elem('',{id:'new-response',getAttribute:n=>({'data-response-annotation-conversation':uuid,'data-response-annotation-turn':'fresh-turn'})[n],querySelectorAll:()=>[elem(raw)]});
+ const send=elem('Send',{click(){sent=true;location.href='https://chatgpt.com/local/client-new-thread:'+uuid;queueMicrotask(()=>{location.href=url;});}});
+ const document={addEventListener(){},removeEventListener(){},execCommand(_c,_u,value){field.innerText=value;return true;},querySelectorAll(selector){
+  if(selector==='button')return [send,locationButton,open];
+  if(selector==='[role="menuitem"]')return menu?[cloud,entry]:[];
+  if(selector==='[role="textbox"],textarea')return [field];
+  if(selector==='[role="dialog"]')return modal?[dialog]:[];
+  if(selector.startsWith('[role="tabpanel"]'))return panelOpen?[panel]:[];
+  if(selector.startsWith('[data-final-response'))return sent?[response]:[];
+  return [];
+ }};
+ const port={onMessage:event(),onDisconnect:event(),postMessage(m){if(m.type==='authorize')queueMicrotask(()=>port.onMessage.fire({...m,type:'authorization',allowed:true}));if(m.type==='result')results.push(m);}};
+ const timers=[];
+ runInNewContext(content,{chrome:{runtime:{connect:()=>port}},document,location,getComputedStyle:()=>({visibility:'visible',display:'block'}),crypto:webcrypto,TextEncoder,URL,Date,Set,Map,JSON,MouseEvent:class{},KeyboardEvent:class{},addEventListener(){},removeEventListener(){},setTimeout(fn,ms){const id=setTimeout(fn,Math.min(ms,5));id.unref();timers.push(id);return id;}});
+ await port.onMessage.fire({type:'assignment',role:'fresh'});
+ const prompt='Return BEGIN_AGENT_OS_'+nonce+' and END_AGENT_OS_'+nonce;
+ const pending=port.onMessage.fire({type:'request',id:'fresh-read',operation:'verify-fresh',expiry,plan:{task,expiry,nonce,prompt,promptHash:createHash('sha256').update(prompt).digest('hex'),text:startText,hash:createHash('sha256').update(startText).digest('hex')}});
+ const keep=setTimeout(()=>{},1100);await pending;clearTimeout(keep);timers.forEach(clearTimeout);
+ return {result:results.at(-1),cancels,sent,modal};
+}
+test('fresh verification directly reads full restored Start and cancels its own modal',async()=>{
+ const r=await freshRead();assert.equal(r.result.ok,true,r.result.error);assert.equal(r.result.result.startText,'the full\nStart text');
+ assert.equal(r.result.result.startedFrom,'agent-os');assert.equal(r.result.result.applyDisabled,true);assert.equal(r.cancels,1);
+});
+test('fresh wrong Start, enabled Apply and wrong repository never qualify',async()=>{
+ for(const options of [{wrongStart:true},{enabledApply:true},{wrongRepo:true}]){const r=await freshRead(options);assert.equal(r.result.ok,false);assert.equal(r.result.pending,true);if(options.wrongStart)assert.equal(r.cancels,1);}
+});
+test('an existing modal is preserved without sending a fresh turn',async()=>{
+ const r=await freshRead({existingModal:true});assert.equal(r.result.ok,false);assert.equal(r.sent,false);assert.equal(r.modal,true);assert.equal(r.cancels,0);
+});
+test('owned fresh navigation admits one authorized client intermediate then permanent only',async()=>{
+ const r=router();await r.request('transit','verify-fresh');const p=r.connect(99,'https://chatgpt.com/');
+ await p.onMessage.fire({type:'authorize',id:'transit',requestId:'transit:1',phase:'send-verification'});
+ await r.native.onMessage.fire({type:'authorization',id:'transit',requestId:'transit:1',phase:'send-verification',allowed:true});
+ await r.chrome.tabs.onUpdated.fire(99,{url:'https://chatgpt.com/local/client-new-thread:22222222-2222-2222-2222-222222222222'});
+ assert.equal(r.native.messages.at(-1).type,'authorize');
+ await r.chrome.tabs.onUpdated.fire(99,{url:'https://chatgpt.com/local/22222222-2222-2222-2222-222222222222'});
+ assert.equal(r.native.messages.at(-1).type,'authorize');
+ await r.chrome.tabs.onUpdated.fire(99,{url:'https://chatgpt.com/local/33333333-3333-3333-3333-333333333333'});
+ assert.equal(r.native.messages.at(-1).pending,true);
+});
+test('missing setup tab is created once inactive and waits for assignment',async()=>{
+ const r=router();await r.request('open-setup','inspect');
+ assert.equal(r.created.length,1);assert.equal(r.created[0].url,task);assert.equal(r.created[0].active,false);
+ assert.equal(r.native.messages.some(m=>m.type==='result'),false);
+ await r.chrome.tabs.onUpdated.fire(99,{url:task});
+ const p=r.connect(99);assert.equal(p.messages[0].role,'setup');assert.equal(p.messages[1].id,'open-setup');
+ await r.request('duplicate-while-busy','inspect');assert.equal(r.created.length,1);
+});
+test('one existing loading setup tab is preserved and reused without navigation',async()=>{
+ const r=router({existing:[{id:42,url:task,status:'loading'}]});await r.request('wait-setup','inspect');
+ assert.equal(r.created.length,0);assert.equal(r.native.messages.some(m=>m.type==='result'),false);
+ const p=r.connect(42);assert.equal(p.messages[1].id,'wait-setup');
+});
+test('ambiguous or invisible setup discovery fails pending without creation',async()=>{
+ for(const existing of [[{id:1,url:task,status:'complete'},{id:2,url:task,status:'loading'}],[{id:1,status:'loading'}]]){
+  const r=router({existing});await r.request('discovery','inspect');assert.equal(r.created.length,0);assert.equal(r.native.messages.at(-1).pending,true);
+ }
+});
+test('native reconnect is bounded while idle and never retries interrupted operations',async()=>{
+ const r=router({manualTimers:true});
+ for(let i=0;i<6;i++){
+  await r.native.onDisconnect.fire();const timer=r.timers.filter(t=>t.ms===1000)[i];
+  if(i<5){assert.ok(timer);timer.fn();}else assert.equal(timer,undefined);
+ }
+ assert.equal(r.channels.length,6);
+ const busy=router({manualTimers:true});busy.connect(1);await busy.request('in-flight');await busy.native.onDisconnect.fire();
+ assert.equal(busy.timers.filter(t=>t.ms===1000).length,0);assert.equal(busy.channels.length,1);
+ assert.equal(busy.native.messages.at(-1).pending,true);
+});
+test('missing host visibility fails pending rather than treating query as empty',async()=>{
+ const r=router({hostPermission:false});await r.request('permission','inspect');assert.equal(r.created.length,0);assert.equal(r.native.messages.at(-1).pending,true);assert.match(r.native.messages.at(-1).error,/permission/);
+});

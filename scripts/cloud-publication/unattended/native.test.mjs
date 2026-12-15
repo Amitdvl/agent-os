@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp,writeFile,readFile,copyFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
+
+const hash=x=>createHash('sha256').update(x).digest('hex');
+const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
+const origin='chrome-extension://abcdefghijklmnopabcdefghijklmnop/';
+
+// Exercise actual native framing and on-disk revocation without a browser or account.
+async function fixture(t,overrides={}){
+  const home=await mkdtemp(join(tmpdir(),'cloud-native-'));
+  await copyFile(new URL('native.mjs',import.meta.url),join(home,'native.mjs'));
+  const binding={task,origin,sourceConfig:'cfg',reviewer:'peer',stopPath:join(home,'STOP'),...overrides};
+  await writeFile(join(home,'binding.json'),JSON.stringify(binding));
+  const child=spawn(process.execPath,[join(home,'native.mjs'),origin],{windowsHide:true,stdio:['pipe','pipe','pipe']});
+  let buffered=Buffer.alloc(0),messages=[],waiters=[];
+  child.stdout.on('data',data=>{
+    buffered=Buffer.concat([buffered,data]);
+    while(buffered.length>=4&&buffered.length>=4+buffered.readUInt32LE()){
+      const size=buffered.readUInt32LE(),message=JSON.parse(buffered.subarray(4,4+size));
+      buffered=buffered.subarray(4+size);
+      const waiter=waiters.shift();if(waiter)waiter(message);else messages.push(message);
+    }
+  });
+  const send=value=>{
+    const body=Buffer.from(JSON.stringify(value)),header=Buffer.alloc(4);header.writeUInt32LE(body.length);
+    child.stdin.write(Buffer.concat([header,body]));
+  };
+  const next=()=>messages.length?Promise.resolve(messages.shift()):new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('native fixture timeout')),6000);
+    waiters.push(value=>{clearTimeout(timer);resolve(value);});
+  });
+  t.after(async()=>{child.stdin.end();await new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('exit',resolve);});await rm(home,{recursive:true,force:true});});
+  const job=async({reviewChange,admissionChange}={})=>{
+    const review={decision:'ACCEPT',independent:true,reviewer:'peer',tree:'b'.repeat(40),receipt:'original-review',...reviewChange};
+    const reviewFile=join(home,'review.json'),reviewBytes=JSON.stringify(review);
+    await writeFile(reviewFile,reviewBytes);
+    const request={id:randomUUID(),operation:'publish',expiry:Date.now()+60000,plan:{task,revision:'a'.repeat(40)}};
+    const admission={id:request.id,decision:'GO',expires:request.expiry,setupUrl:task,revision:request.plan.revision,
+      sourceConfig:'cfg',tree:review.tree,reviewFile,reviewSha256:hash(reviewBytes),planSha256:hash(JSON.stringify(request)),...admissionChange};
+    await writeFile(join(home,request.id+'.admission.json'),JSON.stringify(admission));
+    await writeFile(join(home,'job.json'),JSON.stringify(request));
+    return request;
+  };
+  return {home,child,send,next,job,binding};
+}
+
+test('native gate rechecks the original review and STOP at each real phase',async t=>{
+  const f=await fixture(t),j=await f.job();
+  f.send({type:'hello',url:task,protocol:6});
+  assert.equal((await f.next()).id,j.id);
+  f.send({type:'authorize',id:j.id,requestId:'first',phase:'publish'});
+  assert.equal((await f.next()).allowed,true);
+  await writeFile(f.binding.stopPath,'paused');
+  f.send({type:'authorize',id:j.id,requestId:'second',phase:'publish'});
+  const denied=await f.next();assert.equal(denied.allowed,false);assert.equal(denied.phase,'publish');
+  f.send({type:'result',id:j.id,ok:false,pending:true,error:'revoked'});
+  await new Promise(r=>setTimeout(r,100));
+  assert.equal(JSON.parse(await readFile(join(f.home,j.id+'.result'))).pending,true);
+  assert.equal(await readFile(join(f.home,j.id+'.spent'),'utf8'),hash(JSON.stringify(j)));
+});
+
+test('a different reviewer or tampered admission never reaches the browser',async t=>{
+  const f=await fixture(t),j=await f.job({reviewChange:{reviewer:'publisher'}});
+  f.send({type:'hello',url:task,protocol:6});
+  await new Promise(r=>setTimeout(r,100));
+  const result=JSON.parse(await readFile(join(f.home,j.id+'.result')));
+  assert.equal(result.ok,false);assert.equal(result.error,'admission');
+});
+
+test('a mutated original review revokes a previously admitted operation',async t=>{
+  const f=await fixture(t),j=await f.job();f.send({type:'hello',url:task,protocol:6});await f.next();
+  await writeFile(join(f.home,'review.json'),'{}');
+  f.send({type:'authorize',id:j.id,requestId:'changed',phase:'save-start'});
+  assert.equal((await f.next()).allowed,false);
+});
+
+test('a foreign setup URL is rejected before any job dispatch',async t=>{
+  const f=await fixture(t);
+  const exited=new Promise(resolve=>f.child.once('exit',resolve));
+  f.send({type:'hello',url:task+'?other=1',protocol:6});
+  assert.equal(await exited,3);
+});
