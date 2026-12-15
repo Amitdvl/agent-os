@@ -36,11 +36,28 @@ and SSH config files as `reviewSha256` and `sshSha256`. Replace the decision
 atomically with a hold on revocation. The runner checks the binding and
 freshness, not the substantive verdict inside the independent review.
 
+Include a `base` observation in the coordinator decision. Supply `editUrl`,
+`observedAt` (epoch milliseconds) and the nonsecret `structuredContent` status
+fields from the authenticated Edit task. Capture the environment ID, source
+configuration ID, source and latest published version IDs, spec and observed
+spec revisions, connectivity and failure. Both versions must equal the prior
+version. An observation older than five minutes blocks staging or publication.
+Keep exclusive ownership until the immediate version readback is recorded.
+
 Invoke the adapter with `publish` for an approved release. It fast-forwards
 the existing setup checkout when clean, compares the whole Start text, and
 publishes through the product control. One durable attempt record is exclusive
 per revision. If a write is uncertain, inspect the product before retrying.
-The UI receipt means Cloud verification is pending.
+The UI receipt means Cloud verification is pending. The coordinator must
+exclusively create `<revision>-publication.json` before expiry with a new
+observation from the same Edit runtime using the same three fields, plus
+`revision`, `clearance` (decision digest), `editorId` (editor result ID)
+and `exclusive: true` only for an uninterrupted single-writer operation.
+The source must remain on the prior version and latest must advance.
+These observations rely on the coordinator for origin and attribution.
+Never backfill them after another save. A later correction has separate
+evidence and cannot clear the original attempt. Keep unattended operation
+on hold when primary observations or a fresh restored checkout are missing.
 
 For verification, start a separate ordinary task from that saved environment
 and retain primary runtime status, untouched source snapshots with command

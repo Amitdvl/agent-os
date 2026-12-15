@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, realpath, lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { checkBase } from './provenance.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -20,5 +21,6 @@ export async function clearanceFor(config, sshConfig, reserve = 550000) {
       approval.reviewSha256 !== digest(await readFile(resolve(evidence, revision + '-review.json')))) {
     throw new Error('Missing or changed release clearance');
   }
+  checkBase(config, approval.base);
   return digest(data);
 }

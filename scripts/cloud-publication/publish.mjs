@@ -7,6 +7,7 @@ import { isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { proof } from '../promotion/trust.mjs';
 import { clearanceFor } from './clearance.mjs';
+import { checkPublication } from './provenance.mjs';
 
 
 const sha = /^[a-f0-9]{40}$/;
@@ -120,16 +121,17 @@ export async function run(mode, configPath, page) {
     requireThat(git('ls-remote', '--exit-code', 'origin', 'refs/heads/main').split('\t')[0] === revision &&
       ssh('check') === revision, 'Release changed before publication');
     requireThat(await decision(330000) === clearance, 'Release clearance changed');
-    await record('publish-attempt', { clearance, ci: checked.url, sourceConfig: config.sourceConfig,
-      priorVersion: config.priorVersion, startSha256: digest(start), startedAt: new Date().toISOString() });
     const decisionPath = resolve(evidence, 'current-release.json');
     const decisionBytes = await readFile(decisionPath);
     requireThat(digest(decisionBytes) === clearance, 'Release clearance changed');
+    const {base, expires} = JSON.parse(decisionBytes);
+    await record('publish-attempt', { clearance, base, expires, editUrl, ci: checked.url, sourceConfig: config.sourceConfig,
+      priorVersion: config.priorVersion, startSha256: digest(start), startedAt: new Date().toISOString() });
     const result = await requestEditor(config, { clearance, decisionPath, expires: JSON.parse(decisionBytes).expires,
       previousHash: before.hash, hash: digest(start), text: start+'\n',
       branch: 'main', repository: repo, private: true });
     await record('editor-result', result);
-    await record('ui-saved', { ci: checked.url, startSha256: digest(start), savedAt: new Date().toISOString(),
+    await record('ui-saved', { editorId: result.id, ci: checked.url, startSha256: digest(start), savedAt: new Date().toISOString(),
       status: 'pending-independent-version-and-fresh-task-readback' });
     const shell = await freshShell(config);
     console.log(JSON.stringify({ status: 'ui-saved-pending-version-and-restoration', revision, shell }));
@@ -179,13 +181,17 @@ async function verifyRestoration(page, config, start, record) {
   requireThat(saved.revision === revision && saved.startSha256 === digest(start) &&
     attempt.sourceConfig === sourceConfig && attempt.priorVersion === priorVersion &&
     attempt.revision === revision && attempt.startSha256 === saved.startSha256, 'No matching publication receipt');
+  const editor = JSON.parse(await readFile(resolve(evidence, revision + '-editor-result.json'), 'utf8'));
+  const publication = JSON.parse(await readFile(resolve(evidence, revision + '-publication.json'), 'utf8'));
+  checkPublication(config, attempt, saved, editor, publication, version);
   requireThat(await page.url() === freshUrl, 'Fresh task requires browser sign-in');
   await page.getByRole('button', { name: 'Summary', exact: true }).click();
   await page.getByRole('button', { name: 'agent-os', exact: true }).click();
   requireThat(await page.getByText('Started from agent-os', { exact: true }).isVisible() &&
     await readStart(page) === start && await page.getByRole('button', { name: 'Apply to this chat', exact: true }).isDisabled(),
   'Fresh task primary Start readback failed');
-  await record('cloud-verified', { status: 'verified', sourceConfig, version, freshUrl, restoration, startSha256: digest(start) });
+  await record('cloud-verified', { status: 'verified', sourceConfig, version, freshUrl, restoration,
+    clearance: attempt.clearance, editorId: editor.id, startSha256: digest(start) });
   console.log(JSON.stringify({ status: 'verified', revision }));
 }
 

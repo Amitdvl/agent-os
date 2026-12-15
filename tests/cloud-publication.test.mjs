@@ -5,6 +5,28 @@ import '../scripts/cloud-publication/task.test.mjs';
 import {checkShell} from '../scripts/cloud-publication/shell.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {checkPublication} from '../scripts/cloud-publication/provenance.mjs';
+
+test('a manual correction or a later publication cannot qualify a failed browser attempt',()=>{
+  const now=Date.now(), editUrl='edit', revision='b'.repeat(40), clearance='c'.repeat(64);
+  const plan={editUrl,revision,sourceConfig:'cfg',priorVersion:'old'};
+  const status={source_config_id:'cfg',source_config_version_id:'old',latest_published_config_version_id:'old',
+    spec_revision:1,observed_spec_revision:1,connectivity:'connected',failure:null,environment_id:'task'};
+  const base={editUrl,observedAt:now-1000,structuredContent:status};
+  const attempt={editUrl,base,clearance,expires:now+20000,startedAt:new Date(now-900).toISOString()};
+  const saved={editorId:'id',startSha256:'start',savedAt:new Date(now-500).toISOString()};
+  const editor={revision,id:'id',published:true,hash:'start'};
+  const receipt={editUrl,editorId:'id',revision,clearance,observedAt:now,exclusive:true,
+    structuredContent:{...status,latest_published_config_version_id:'new'}};
+  const check=(delta={},version='new',a=attempt)=>checkPublication(plan,a,saved,editor,{...receipt,...delta},version);
+  check();
+  assert.throws(()=>check({},'corrected'));
+  assert.throws(()=>check({},'new',{...attempt,base:undefined}));
+  assert.throws(()=>check({},'new',{...attempt,expires:now}));
+  for(const delta of [{editorId:'other'},{exclusive:false},{observedAt:now-600},{clearance:'wrong'},
+    {structuredContent:status},{structuredContent:{...receipt.structuredContent,environment_id:'other'}}])
+    assert.throws(()=>check(delta));
+});
 
 test('fresh shell requires the pinned checkout, successful help and every trial arm',()=>{
   const revision='a'.repeat(40);
