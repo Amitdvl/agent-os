@@ -2173,6 +2173,7 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
     console.log("Recovery: agent-os recover-release --receipt UUID.json [--apply] [--json]");
     console.log("Find capabilities and policy: agent-os guide --help");
     console.log("Host memory: agent-os memory --help");
+    console.log("Execution supervisor: agent-os execution help");
     console.log("Context tools: agent-os context help");
     console.log("Optional setup/update target: --claude-context-rule installs the shared CLI route in the independent Claude user rules directory.");
     console.log("Vault adapters: agent-os vault bind --kind agent-secrets --root /absolute/path [--helper scripts/agent-secrets] [--apply]; agent-os vault unbind [--apply]");
@@ -2382,6 +2383,11 @@ async function main(options = parseArgs(process.argv.slice(2)), locked = false) 
 }
 
 async function dispatch() {
+  if (process.argv[2] === "execution") {
+    const { execute } = await import("./execution/index.mjs");
+    console.log(JSON.stringify(await execute(process.argv.slice(3))));
+    return;
+  }
   if (process.argv[2] === "memory") {
     const { memory } = await import("./memory.mjs");
     process.exitCode = await memory(process.argv.slice(3));

@@ -1,5 +1,7 @@
 # Agent OS
 
+Use the [execution supervisor](docs/execution.md) to track open objectives, recover unfinished work and check completion in Codex.
+
 Agent OS Templates provides named, versioned workflows. Start with
 agent-os templates list and templates inspect --template autonomous-delivery.
 Read [workflow adoption, improvements and updates](docs/workflow-templates.md)

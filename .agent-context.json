@@ -1,6 +1,12 @@
 {
   "version": 1,
   "routes": {
+    "execution": {
+      "instructions": ["docs/execution.md"],
+      "commands": ["node bootstrap/cli.mjs execution help", "node scripts/execution-trials.mjs"],
+      "inputs": ["bootstrap/execution", "scripts/execution-trials.mjs", "tests"],
+      "rules": ["Keep operational evidence private and verify current inputs before accepting completion."]
+    },
     "templates": {
       "instructions": ["docs/workflow-templates.md"],
       "commands": ["node bootstrap/cli.mjs templates list", "node bootstrap/cli.mjs templates validate", "node --test tests/workflow-templates-acceptance.test.mjs"],

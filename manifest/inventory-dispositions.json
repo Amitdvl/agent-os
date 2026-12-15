@@ -131,6 +131,7 @@
     {"id": "consolidated-development", "disposition": "portable-development-workflow", "skills": ["cloudflare", "agents-sdk", "frontend-testing-debugging", "current-limiting-factor"]}
   ],
   "hooks": [
+    {"id": "execution-supervisor", "path": "templates/hooks/execution-supervisor/definition.mjs", "disposition": "portable-core-optional"},
     {"id": "commit-push-watcher", "path": "templates/hooks/commit-push-watcher/codex_commit_push_watcher.py", "disposition": "strict-portable-optional-disabled"},
     {"id": "commit-push-hook-manager", "path": "templates/hooks/commit-push-watcher/manage_commit_push_hook.sh", "disposition": "strict-portable-template"},
     {"id": "ctx7-guard", "path": "templates/hooks/ctx7-guard/ctx7_guard.py", "disposition": "portable-core-optional", "localAdapter": "ctx7_guard_config.json may declare project-local import aliases through localImportPrefixes; the hook source must otherwise match the portable template."},
