@@ -138,3 +138,12 @@ test("orchestration policy keeps Codex App chat concurrency within its eight-cha
     "Internal subagents that do not create app chats do not consume a chat slot",
   ]) assert.ok(orchestration.includes(phrase), `chat concurrency policy is missing: ${phrase}`);
 });
+
+test("browser preference and exceptions reach Mac, Windows and Cloud", async () => {
+  for (const file of ["policies/core.md", "templates/instructions/windows-suite.md", "templates/instructions/cloud-start.md"]) {
+    const content = await readFile(join(ROOT, file), "utf8");
+    assert.match(content, /prefer the owner's existing browser and the appropriate signed-in profile when available/, file);
+    assert.match(content, /when requested, necessary, or clearly better suited to the task/, file);
+    assert.match(content, /Respect account boundaries and preserve open tabs and unsaved work/, file);
+  }
+});
