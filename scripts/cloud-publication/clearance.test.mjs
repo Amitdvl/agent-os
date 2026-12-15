@@ -19,14 +19,32 @@ test('bind the coordinator decision to the plan, review and exact SSH config', a
   const review = join(evidence, plan.revision + '-review.json');
   const hash = s => createHash('sha256').update(s).digest('hex');
   const read = () => clearanceFor({ ...plan, evidence }, ssh);
+  const base = {editUrl:plan.editUrl, observedAt:Date.now(), structuredContent:{
+    environment_id:'env',spec_revision:1,observed_spec_revision:1,connectivity:'connected',failure:null,
+    source_config_id:'saved',source_config_version_id:'prior',latest_published_config_version_id:'prior'}};
   const decide = delta => writeFile(join(evidence, 'current-release.json'), JSON.stringify({
-    ...plan, decision: 'GO', sshSha256: hash('ssh'), reviewSha256: hash('{}'),
+    ...plan, base, decision: 'GO', sshSha256: hash('ssh'), reviewSha256: hash('{}'),
     safeToUpdate: true, private: true, branch: 'main', repository: 'Amitdvl/agent-os', expires: Date.now()+800000, ...delta }));
   await assert.rejects(read, { code: 'ENOENT' });
   await writeFile(ssh, 'ssh');
   await writeFile(review, '{}');
   await decide({});
   const initial = await read();
+  const live = {...base, structuredContent:{...base.structuredContent,spec_revision:'2',observed_spec_revision:'2'}};
+  await decide({base:live});
+  await read();
+  for (const value of ['',' ', '02','-1','2.0', '1e2',null]) {
+    await decide({base:{...live,structuredContent:{...live.structuredContent,spec_revision:value,observed_spec_revision:value}}});
+    await assert.rejects(read(),/observation/);
+  }
+  await decide({base:{...live,structuredContent:{...live.structuredContent,observed_spec_revision:2}}});
+  await assert.rejects(read(),/observation/);
+  for (const invalid of [null, {...base,observedAt:Date.now()-310000}, {...base,editUrl:'other'},
+    {...base,structuredContent:{...base.structuredContent,source_config_version_id:'older'}},
+    {...base,structuredContent:{...base.structuredContent,latest_published_config_version_id:'newer'}}]) {
+    await decide({base:invalid});
+    await assert.rejects(read(),/observation/);
+  }
   await decide({expires:Date.now()+300000});
   await assert.rejects(read, /clearance/);
   await assert.rejects(clearanceFor({...plan,evidence},ssh,330000), /clearance/);
