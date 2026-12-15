@@ -31,7 +31,7 @@ review as `<revision>-review.json` and maintain `current-release.json` in the
 private evidence directory. The latter is a local trust boundary. Only the
 coordinator should write it. Set `decision` to `GO` only after accepting that
 review, pin `revision`, `previous`, `sourceConfig`, `priorVersion`, and `editUrl`
-and also bind bridge and setupSshAlias from the reviewed plan. Require private and safeToUpdate true, repository Amitdvl/agent-os, branch main, expires as an epoch millisecond value within 15 minutes with at least 310 seconds remaining at queue time, plus lowercase hex SHA256 digests of the exact review
+and also bind bridge and setupSshAlias from the reviewed plan. Require private and safeToUpdate true, repository Amitdvl/agent-os, branch main, expires as an epoch millisecond value within 15 minutes with more than 550 seconds remaining before staging and 330 seconds before the publication attempt, plus lowercase hex SHA256 digests of the exact review
 and SSH config files as `reviewSha256` and `sshSha256`. Replace the decision
 atomically with a hold on revocation. The runner checks the binding and
 freshness, not the substantive verdict inside the independent review.

@@ -6,7 +6,7 @@ import {createHash,webcrypto} from 'node:crypto';
 
 const program=readFileSync(new URL('./extension/task.js',import.meta.url),'utf8');
 const hash=createHash('sha256').update('example').digest('hex');
-async function exercise(label,{publish=false,disabled=false,dirty=false,title='agent-os',deny=false}={}) {
+async function exercise(label,{changed=false,publish=false,disabled=false,dirty=false,title='agent-os',deny=false}={}) {
   const task='https://example.invalid/task';
   let receive,result,clicks=0,open=false;
   const element=(text,extra={})=>({innerText:text,textContent:text,getClientRects:()=>[{}],
@@ -31,16 +31,34 @@ async function exercise(label,{publish=false,disabled=false,dirty=false,title='a
     if(selector==='[role=status]'&&clicks)return [element('Updated agent-os for future chats')];
     return [];
   }};
+  const phases=[];
+  const discard=element('Discard edits');
+  const save=element('Save',{click(){open=false;apply.disabled=false;bar.firstElementChild.innerText='1 change';}});
+  const query=dialog.querySelectorAll;
+  dialog.querySelectorAll=selector=>selector==='button'?[cancel,save]:query(selector);
+  bar.querySelectorAll=()=>apply.disabled?(clicks?[]:[update]):[discard,apply];
+  apply.click=()=>{apply.disabled=true;bar.firstElementChild.innerText='No pending edits';};
+  editor.getRootNode=()=>({activeElement:editor,getSelection:()=>({rangeCount:1,selectAllChildren(){},getRangeAt:()=>({commonAncestorContainer:editor})})});
+  editor.focus=()=>{};
+  editor.contains=e=>e===editor;
+  document.execCommand=(_cmd,_ui,value)=>{editor.children[0].textContent=value.trim();return true;};
   const port={onMessage:{addListener(fn){receive=fn;}},onDisconnect:{addListener(){}},postMessage(m){
+    if(m.type==='authorize')phases.push(m.phase);
     if(m.type==='authorize')queueMicrotask(()=>receive({...m,type:'permission',ok:!deny}));
     else if(m.type!=='ready')result=m;
   }};
   runInNewContext(program,{document,task,location:{href:task},getComputedStyle:()=>({visibility:'visible'}),
     chrome:{runtime:{id:'test',connect:()=>port}},crypto:webcrypto,TextEncoder,setInterval(){},setTimeout,clearTimeout});
   await receive({type:publish?'publish':'inspect',expiry:Date.now()+320000,private:true,repository:'Amitdvl/agent-os',
-    branch:'main',id:'job',previousHash:hash,hash});
-  return {result,clicks,open};
+    branch:'main',id:'job',previousHash:hash,text:'updated',hash:changed?createHash('sha256').update('updated').digest('hex'):hash});
+  return {result,clicks,open,phases};
 }
+test('changed Start must traverse exactly one save and apply before publishing',async()=>{
+  const outcome=await exercise('Started from agent-os',{publish:true,changed:true});
+  assert.equal(outcome.result.published,true);
+  assert.deepEqual(outcome.phases,['edit','save','apply','update']);
+  assert.equal(outcome.clicks,1);
+});
 
 for(const label of ['No pending edits','Started from agent-os']) {
   test('readiness and single publication from '+label,async()=>{

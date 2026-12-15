@@ -1,4 +1,4 @@
-import {freshShell} from './shell.mjs';
+import {freshShell,checkShell} from './shell.mjs';
 import {requestEditor} from './bridge.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -58,7 +58,7 @@ export async function run(mode, configPath, page) {
   requireThat([evidence, enrollment, checkout].every(p => typeof p === 'string' && isAbsolute(p)), 'Use absolute paths');
   await mkdir(evidence, { recursive: true });
   const source = await realpath(checkout);
-  const decision = () => clearanceFor(config, sshConfig);
+  const decision = reserve => clearanceFor(config, sshConfig, reserve);
   for (const basePath of [source, fileURLToPath(new URL('../../', import.meta.url))]) {
     for (const path of [await realpath(evidence), sshConfig]) {
       const lower = path.toLowerCase();
@@ -119,7 +119,7 @@ export async function run(mode, configPath, page) {
     requireThat(ssh('apply') === revision, 'Setup checkout did not reach the release');
     requireThat(git('ls-remote', '--exit-code', 'origin', 'refs/heads/main').split('\t')[0] === revision &&
       ssh('check') === revision, 'Release changed before publication');
-    requireThat(await decision() === clearance, 'Release clearance changed');
+    requireThat(await decision(330000) === clearance, 'Release clearance changed');
     await record('publish-attempt', { clearance, ci: checked.url, sourceConfig: config.sourceConfig,
       priorVersion: config.priorVersion, startSha256: digest(start), startedAt: new Date().toISOString() });
     const decisionPath = resolve(evidence, 'current-release.json');
@@ -139,15 +139,14 @@ export async function run(mode, configPath, page) {
   }
 }
 
-async function verifyRestoration(page, config, start, record) {
-  const { revision, evidence, restoration, freshUrl, sourceConfig, priorVersion } = config;
-  requireThat(/^https:\/\/chatgpt\.com\/local\/[a-f0-9-]{36}$/.test(freshUrl) &&
-    freshUrl !== config.editUrl.split('?')[0] && isAbsolute(restoration ?? ''), 'Use the separate fresh task and original capture directory');
-  const receipt = suffix => readFile(resolve(restoration, suffix), 'utf8');
+export async function verifyCapture(receipt, {revision,sourceConfig,priorVersion}) {
   const status = JSON.parse(await receipt('environment_status.json')).structuredContent;
   const after = JSON.parse(await receipt('after.environment_status.json')).structuredContent;
   const version = status?.source_config_version_id;
-  requireThat(typeof version === 'string' && version.includes('~cecfgver_') && version !== priorVersion &&
+  requireThat(typeof status?.environment_id === 'string' && status.environment_id.trim() &&
+    ((Number.isSafeInteger(status.spec_revision) && status.spec_revision >= 0) ||
+      (typeof status.spec_revision === 'string' && status.spec_revision.trim())) &&
+    typeof version === 'string' && /^[a-f0-9]{64}~cecfgver_[a-f0-9]+$/.test(version) && version !== priorVersion &&
     [status, after].every(value => value?.source_config_id === sourceConfig &&
       value.source_config_version_id === version && value.latest_published_config_version_id === version &&
       value.environment_id === status.environment_id && value.spec_revision === status.spec_revision &&
@@ -159,19 +158,22 @@ async function verifyRestoration(page, config, start, record) {
       (await receipt(`${phase}.status.stdout`)) === '', 'Fresh task checkout is stale or dirty');
   }
   for (const step of ['before.head', 'before.origin', 'before.status', 'after.head', 'after.origin',
-    'after.status', 'help', 'trials', 'resolve']) {
+    'after.status', 'help', 'trials', 'resolve', 'node']) {
     requireThat((await receipt(`${step}.exit`)).trim() === '0', 'Fresh task command failed');
   }
   requireThat((await receipt('resolve.stdout')).trim() === '/workspace/agent-os/bin/agent-os',
     'Fresh shell did not resolve the checkout CLI');
-  const trials = JSON.parse(await receipt('trials.stdout'));
-  const cases = trials.report?.cases;
-  requireThat(Array.isArray(cases) && cases.length === 4 &&
-    ['code', 'research', 'action', 'handoff'].every(id => {
-      const matched = cases.find(item => item.id === id);
-      return ['baseline', 'candidate'].every(arm => matched?.runs?.[arm]?.accepted === true &&
-        matched.runs[arm].failures?.length === 0);
-    }), 'Cloud startup trial arms did not pass');
+  checkShell([revision, (await receipt('resolve.stdout')).trim(), (await receipt('node.stdout')).trim(),
+    'help=0', await receipt('trials.stdout'), revision].join('\n'),revision);
+  return version;
+}
+
+async function verifyRestoration(page, config, start, record) {
+  const { revision, evidence, restoration, freshUrl, sourceConfig, priorVersion } = config;
+  requireThat(/^https:\/\/chatgpt\.com\/local\/[a-f0-9-]{36}$/.test(freshUrl) &&
+    freshUrl !== config.editUrl.split('?')[0] && isAbsolute(restoration ?? ''), 'Use the separate fresh task and original capture directory');
+  const receipt = suffix => readFile(resolve(restoration, suffix), 'utf8');
+  const version = await verifyCapture(receipt, config);
   const saved = JSON.parse(await readFile(resolve(evidence, `${revision}-ui-saved.json`), 'utf8'));
   const attempt = JSON.parse(await readFile(resolve(evidence, `${revision}-publish-attempt.json`), 'utf8'));
   requireThat(saved.revision === revision && saved.startSha256 === digest(start) &&

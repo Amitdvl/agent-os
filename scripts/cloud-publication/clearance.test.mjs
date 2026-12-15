@@ -21,12 +21,16 @@ test('bind the coordinator decision to the plan, review and exact SSH config', a
   const read = () => clearanceFor({ ...plan, evidence }, ssh);
   const decide = delta => writeFile(join(evidence, 'current-release.json'), JSON.stringify({
     ...plan, decision: 'GO', sshSha256: hash('ssh'), reviewSha256: hash('{}'),
-    safeToUpdate: true, private: true, branch: 'main', repository: 'Amitdvl/agent-os', expires: Date.now()+300000, ...delta }));
+    safeToUpdate: true, private: true, branch: 'main', repository: 'Amitdvl/agent-os', expires: Date.now()+800000, ...delta }));
   await assert.rejects(read, { code: 'ENOENT' });
   await writeFile(ssh, 'ssh');
   await writeFile(review, '{}');
   await decide({});
   const initial = await read();
+  await decide({expires:Date.now()+300000});
+  await assert.rejects(read, /clearance/);
+  await assert.rejects(clearanceFor({...plan,evidence},ssh,330000), /clearance/);
+  await decide({});
   const other = join(root, 'other');
   await mkdir(other);
   await writeFile(join(other, 'current-release.json'), '{}');
