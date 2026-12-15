@@ -95,9 +95,10 @@ export async function profile({sessions,archive,from,until,detail=false,objectiv
     if (!bucket.has(id)) bucket.set(id,{id});
     return bucket.get(id);
   }
+  const duplicateFiles = [];
   for (const dir of [sessions,archive].filter(Boolean)) for await (const path of files(dir)) {
     coverage.files++;
-    let meta,ctx={},count=0,since=Infinity,previous,previousCall,lastModel,legacyUsage=false;
+    let meta,headerSeen=false,ctx={},count=0,since=Infinity,previous,previousCall,lastModel,legacyUsage=false;
     const size=(await lstat(path)).size;
     if (!size) {coverage.unsupportedFiles++;continue;}
     const stream=createReadStream(path,{encoding:'utf8',end:size-1});
@@ -107,8 +108,12 @@ export async function profile({sessions,archive,from,until,detail=false,objectiv
         if (!line.trim()) continue;
         const {type,payload:v,timestamp}=JSON.parse(line);
         if (type==='session_meta') {
-          if (meta) throw new Error('duplicate metadata');
-          meta=v;continue;
+          if (headerSeen) {
+            // Never attribute a second stream to the first identity or return partial totals.
+            duplicateFiles.push(coverage.files);
+            break;
+          }
+          headerSeen=true;meta=v;continue;
         }
         if (type==='turn_context') {ctx=v;continue;}
         if (!['response_item','event_msg','compacted','token_usage_record'].includes(type)) continue;
@@ -178,6 +183,9 @@ export async function profile({sessions,archive,from,until,detail=false,objectiv
     if (count) coverage.activeFiles++;
     else if (!meta || legacyUsage) coverage.unsupportedFiles++;
   }
+  if (duplicateFiles.length) {
+    throw new DuplicateMetadataError(duplicateFiles);
+  }
   if (!seen.size) throw new Error('no usage records in window');
   coverage.partialRoots=Array.from(outside).filter(k=>groups.get('root')?.has(k)).length;
   for (const key of links.keys()) if (!groups.get('root')?.has(key)) throw new Error('unknown objective root');
@@ -207,6 +215,13 @@ export async function profile({sessions,archive,from,until,detail=false,objectiv
   }
   return report;
 }
+// Only locally generated ordinal aliases may cross the CLI privacy boundary.
+class DuplicateMetadataError extends Error {
+  constructor(files) {
+    super(`duplicate metadata in ${files.length} file(s), first ordinals ${files.slice(0, 5).join(',')}`);
+  }
+}
+
 export async function profileCommand(args) {
   try {
     const names=['sessions','archive','from','until','ledger'];
@@ -216,6 +231,7 @@ export async function profileCommand(args) {
     return await profile({...values,objectives});
   } catch(e) {
     // Neither file paths nor JSON fragments from private data belong in diagnostics.
+    if (e instanceof DuplicateMetadataError) throw e;
     const known=['duplicate response','unknown objective root','thread mismatch','usage mismatch',
       'invalid outcome evidence','invalid or overlapping root assignment','no usage records in window',
       'expected UTC timestamp','expected finite session window','linked entry in session directory'];

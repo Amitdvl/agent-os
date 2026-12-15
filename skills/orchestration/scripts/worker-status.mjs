@@ -6,7 +6,7 @@
  * budgets throw. Optional messages/diagnostics are omitted whole to fit.
  * Only the documented envelope, turn, and item fields are inspected. Nested tool
  * data, arguments, outputs, reasoning, file changes, and histories are not read.
- * CLI: node worker-status.mjs [--max-chars N] [--max-messages N] [--thread-id ID] [--turn-id ID] FILE|-
+ * CLI: node worker-status.mjs [--max-chars N] [--max-messages N] [--thread-id ID] [--turn-id ID] [--failure-offset N] FILE|-
  */
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -16,6 +16,9 @@ const own = (value, key) => Object.hasOwn(value, key);
 const failing = value => /^(failed|failure|error|cancelled|canceled|interrupted|aborted)$/i.test(value ?? '');
 const statusText = value => typeof value === 'string' ? value : object(value) && typeof value.type === 'string' ? value.type : undefined;
 const length = value => JSON.stringify(value).length + 1;
+const hasError = value => value.error !== undefined && value.error !== null && value.error !== false;
+const badExit = value => value.type === 'commandExecution' && Number.isInteger(value.exitCode) && value.exitCode !== 0;
+const signaled = value => value.type === 'commandExecution' && typeof value.signal === 'string' && /^SIG[A-Z0-9_]{1,30}$/.test(value.signal);
 
 function boundedText(value, limit) {
   if (typeof value !== 'string') return undefined;
@@ -33,7 +36,9 @@ function identifier(target, key, value) {
 
 /** Return bounded triage data, never an acceptance or completion decision. */
 export function workerStatus(result, options = {}) {
-  const { maxChars = 6000, maxMessages = 3, expectedThreadId, expectedTurnId } = options;
+  const { maxChars = 6000, maxMessages = 3, expectedThreadId, expectedTurnId, failureOffset = 0 } = options;
+  if (!Number.isSafeInteger(failureOffset) || failureOffset < 0) throw new RangeError('Invalid failure offset.');
+  let failures = 0;
   if (!Number.isSafeInteger(maxChars) || maxChars < 1) throw new RangeError('maxChars must be a positive safe integer.');
   if (!Number.isSafeInteger(maxMessages) || maxMessages < 0 || maxMessages > 20) throw new RangeError('maxMessages must be an integer from 0 to 20.');
   if (!object(result)) throw new TypeError('Expected a read_thread object or MCP response.');
@@ -66,19 +71,20 @@ export function workerStatus(result, options = {}) {
 
   function addDiagnostic(scope, value, ids = {}, includeStatus = false) {
     const status = statusText(value.status);
-    const hasError = value.error !== undefined && value.error !== null && value.error !== false;
+    const errorPresent = hasError(value);
     const isFailure = failing(status);
-    const badExit = value.type === 'commandExecution' && Number.isInteger(value.exitCode) && value.exitCode !== 0;
+    const nonzero = badExit(value);
     if (isFailure) summary.counts.failedStatuses++;
-    if (hasError) summary.counts.errors++;
-    if (badExit) summary.counts.nonzeroExitCodes++;
-    if (!isFailure && !hasError && !badExit && value.isError !== true && !(includeStatus && status)) return;
+    if (errorPresent) summary.counts.errors++;
+    if (nonzero) summary.counts.nonzeroExitCodes++;
+    if (!isFailure && !errorPresent && !nonzero && !signaled(value) && value.isError !== true && !(includeStatus && status)) return;
     candidateDiagnostics++;
     if (summary.diagnostics.length >= 6) return;
     const diagnostic = { scope, ...ids };
     if (status) diagnostic.status = projectStatus(status);
-    if (hasError || value.isError === true) diagnostic.errorPresent = true;
-    if (badExit) diagnostic.exitCode = value.exitCode;
+    if (errorPresent || value.isError === true) diagnostic.errorPresent = true;
+    if (nonzero) diagnostic.exitCode = value.exitCode;
+    if (signaled(value)) diagnostic.signal = value.signal;
     // Deliberately do not stringify arbitrary error objects or nested causes.
     const error = typeof value.error === 'string' ? value.error : object(value.error) ? value.error.message : undefined;
     const excerpt = boundedText(error, 200);
@@ -96,7 +102,7 @@ export function workerStatus(result, options = {}) {
     return '[status omitted: too long]';
   }
 
-  function readPayload(payload) {
+  function readPayload(payload, blockIndex) {
     if (!object(payload)) throw new TypeError('Expected a read_thread object.');
     const continuation = own(payload, 'items') || own(payload, 'threadId') || own(payload, 'turnId');
     if (continuation && (own(payload, 'thread') || own(payload, 'turns')
@@ -147,7 +153,8 @@ export function workerStatus(result, options = {}) {
 
     const oldestFirst = page.order === 'oldest_first';
     for (let index = 0; index < turns.length; index++) {
-      const turn = turns[oldestFirst ? turns.length - 1 - index : index];
+      const turnIndex = oldestFirst ? turns.length - 1 - index : index;
+      const turn = turns[turnIndex];
       if (!object(turn) || !Array.isArray(turn.items)) throw new TypeError('Invalid turn: expected an object with items array.');
       if (expectedTurnId !== undefined && turn.id !== expectedTurnId) throw new TypeError('Turn identity does not match the requested target.');
       matchedTurn = true;
@@ -171,6 +178,25 @@ export function workerStatus(result, options = {}) {
         if (turnStatus !== undefined) entry.status.latestTurn = projectStatus(turnStatus);
       }
       addDiagnostic('turn', turn, ids);
+      // Select in execution order within each turn before the newest-first
+      // diagnostic cap. Only retain the requested item's evidence coordinates.
+      for (const [itemIndex, item] of turn.items.entries()) {
+        if (!object(item)) throw new TypeError('Invalid turn item: expected an object.');
+        const status = statusText(item.status);
+        if (!failing(status) && !hasError(item) && !badExit(item) && !signaled(item) && item.isError !== true) continue;
+        if (failures++ !== failureOffset) continue;
+        const failure = { ...ids, itemIndex };
+        if (blockIndex !== undefined) failure.blockIndex = blockIndex;
+        if (!continuation) failure.turnIndex = turnIndex;
+        identifier(failure, 'itemId', item.id);
+        if (failing(status)) failure.status = status;
+        if (hasError(item) || item.isError === true) failure.errorPresent = true;
+        if (item.type === 'commandExecution') {
+          failure.exitCode = Number.isSafeInteger(item.exitCode) ? item.exitCode : null;
+          if (signaled(item)) failure.signal = item.signal;
+        }
+        summary.firstFailure = failure;
+      }
       for (let itemIndex = turn.items.length - 1; itemIndex >= 0; itemIndex--) {
         const item = turn.items[itemIndex];
         if (!object(item)) throw new TypeError('Invalid turn item: expected an object.');
@@ -206,7 +232,7 @@ export function workerStatus(result, options = {}) {
     summary.wrapper.isError = result.isError === true;
     addDiagnostic('wrapper', result, {}, true);
     let payloads = 0;
-    for (const block of result.content) {
+    for (const [blockIndex, block] of result.content.entries()) {
       if (object(block)) addDiagnostic('block', block, {}, true);
       if (!object(block) || block.type !== 'text' || typeof block.text !== 'string') {
         summary.wrapper.nonTextBlocks++;
@@ -218,7 +244,7 @@ export function workerStatus(result, options = {}) {
       try { payload = JSON.parse(block.text); }
       catch { summary.wrapper.unparsedTextBlocks++; summary.coverage.historyUnknown = true; continue; }
       if (object(payload) && ['turns', 'thread', 'threadId', 'turnId', 'items'].some(key => own(payload, key))) {
-        readPayload(payload);
+        readPayload(payload, blockIndex);
         payloads++;
       } else if (object(payload) && (own(payload, 'error') || own(payload, 'status') || payload.isError === true)) {
         addDiagnostic('content', payload, {}, true);
@@ -231,6 +257,8 @@ export function workerStatus(result, options = {}) {
     throw new TypeError('Requested identity is unavailable in this response.');
   }
   if (!summary.threads.length) summary.coverage.historyUnknown = true;
+  if (failureOffset && !summary.firstFailure) throw new RangeError('Failure offset exceeds supplied evidence.');
+  if (summary.firstFailure) summary.nextFailureOffset = failures > failureOffset + 1 ? failureOffset + 1 : null;
 
   function omissions() {
     summary.omitted.messages = candidateMessages - summary.latestMessages.length;
@@ -256,10 +284,10 @@ async function main(args) {
   let input;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg === '--max-chars' || arg === '--max-messages') {
+    if (arg === '--max-chars' || arg === '--max-messages' || arg === '--failure-offset') {
       const value = args[++index];
       if (!/^\d+$/.test(value ?? '')) throw new TypeError('Expected an integer option value.');
-      options[arg === '--max-chars' ? 'maxChars' : 'maxMessages'] = Number(value);
+      options[arg === '--max-chars' ? 'maxChars' : arg === '--failure-offset' ? 'failureOffset' : 'maxMessages'] = Number(value);
     } else if (arg === '--thread-id' || arg === '--turn-id') {
       const key = arg === '--thread-id' ? 'expectedThreadId' : 'expectedTurnId';
       if (options[key] !== undefined || !args[index + 1] || args[index + 1].startsWith('--')) throw new TypeError('Specify one exact identity per option.');

@@ -68,7 +68,7 @@
     },
     {
       "id": "coordination",
-      "reviewed": "713825c2b75ac02a16a7e485232a82b348f93724fb2e214e26772087fbe2cb59",
+      "reviewed": "eabf0c9cdbaf976188c8a68bcef54b92636d43f16764783bcd0c124f0b141c3a",
       "when": "Before delegation, model selection, parallel work, deadlines or long runs.",
       "always": [
         "Start routine work alone. Use orchestration for useful independent tracks or consequential review. Isolate writers. Lead owns integration, independent verification and acceptance. Preserve scope and human stops. Give direct handoffs with evidence when another owner must act. Use a supported clock for explicit short deadlines.",

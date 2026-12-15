@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { loadSelection as readSelection, sourcePath as checkedSource, portablePackageFiles } from "../scripts/twin-audit.mjs";
 
 import { applyTransaction, recoverRelease, transactionId, withReleaseLock } from "./recovery.mjs";
+import { automationCatalog } from "./automation-catalog.mjs";
 
 // The process handles one command. Only release can select a different data
 // checkout. JS imports remain relative to this trusted installer.
@@ -1828,7 +1829,13 @@ async function statusReport(context, catalogue = false) {
       codex: await directoryNames(join(context.codexHome, "skills")),
       "claude-code": await directoryNames(join(context.claudeHome, "skills")),
     };
-    report.automations = [...new Set([...(await directoryNames(join(context.stateDir, "automations"))), ...(await directoryNames(join(context.codexHome, "automations"))), ...(await directoryNames(join(context.claudeHome, "automations")))])].sort();
+    report.automationDefinitions = await automationCatalog([
+      { source: "state", path: join(context.stateDir, "automations") },
+      { source: "codex", path: join(context.codexHome, "automations") },
+      { source: "claude-code", path: join(context.claudeHome, "automations") },
+    ]);
+    // Retain the legacy definition-ID list; presence never means a job ran.
+    report.automations = [...new Set(report.automationDefinitions.map((item) => item.id).filter((id) => id !== null))].sort();
     report.plugins = [...new Set([...(await directoryNames(join(context.codexHome, "plugins"))), ...(await directoryNames(join(context.claudeHome, "plugins")))])].sort();
     const toolCommands = [];
     for (const tool of selectedTools(context)) {
@@ -1868,7 +1875,9 @@ async function statusReport(context, catalogue = false) {
       ...toolCommands,
       ...skillCommands,
       ...report.workflows.map((item) => ({ group: "workflows", id: item.id, description: item.description, source: "manifest/packs.json" })),
-      ...report.automations.map((id) => ({ group: "active-automations", id, description: "directory entry", source: "host/state automations directory" })),
+      ...report.automationDefinitions.map((item) => ({ ...item,
+        group: item.status === "active" ? "active-automations" : item.status === "paused" ? "paused-automations" : "automation-definitions",
+        description: "Scheduler definition only; execution and effective model/effort are unverified." })),
       ...tools.map((item) => ({ group: "local-tools", id: item.id, description: item.binary, source: "managed local-tools registry" })),
       ...report.plugins.map((id) => ({ group: "plugins", id, description: "directory entry", source: "host plugins directory" })),
       ...report.skills.map((item) => ({ group: "standalone-skills", id: item.id, description: item.description, source: "manifest/skills.json" })),

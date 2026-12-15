@@ -8,15 +8,15 @@ test('real local trials retain correct decisions and count drill-down work', asy
   assert.equal(report.mode, 'measured');
   assert.equal(report.totals.baseline.accepted, 4);
   assert.equal(report.totals.candidate.accepted, 4);
-  assert.equal(report.totals.candidate.calls, report.totals.baseline.calls + 1);
-  assert.equal(report.totals.candidate.rework, 1);
+  assert.equal(report.totals.candidate.calls, report.totals.baseline.calls);
+  assert.equal(report.totals.candidate.rework, 0);
   assert.ok(inputBytes.records > 1000);
   for (const arm of ['baseline', 'candidate']) {
     assert.equal(traces.find(t => t.case === 'action' && t.arm === arm).rejectedWrong, true);
     assert.equal(traces.find(t => t.case === 'handoff' && t.arm === arm).inspectedLate, true);
     assert.ok(traces.find(t => t.case === 'code' && t.arm === arm).commands.includes('node-synthetic-test'));
   }
-  assert.deepEqual(traces.find(t => t.case === 'handoff' && t.arm === 'candidate').commands, ['context-query', 'context-query']);
+  assert.deepEqual(traces.find(t => t.case === 'handoff' && t.arm === 'candidate').commands, ['context-query']);
 });
 test('provider metadata normalizes cached and uncached tokens without double counting reasoning', () => {
   assert.deepEqual(providerUsage({ provider: 'codex', id: 'c1', usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 30, reasoning_output_tokens: 12 } }), { uncachedInput: 60, cachedInput: 40, output: 30, reasoning: 12 });

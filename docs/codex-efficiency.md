@@ -109,3 +109,23 @@ by host, task class and cache condition. Recheck combined changes before rollout
   unchanged wakes and missed exceptions before changing scheduling. Keep an
   exception path and manual recovery. Never modify account or job state from
   an analysis command.
+
+## Review a routing decision
+
+Check the current assignment at start, dispatch, resume and scheduled execution.
+Compare observed settings with the instruction that actually controls this work.
+An automation file proves a declaration only. Preserve pauses and stricter
+assignments. Never infer a completed run from the presence of a definition.
+
+Coordinate with an existing owner when a decision depends on its current
+evidence or changes. Request the missing fact once and verify source identity.
+For example, ask for a failed receipt before repeating an expensive check.
+Send a fresh reviewer the constraints, source and decisive failures. Keep a
+continuing worker for corrections. Use a history fork only for indispensable
+continuity with compatible inherited settings. Independent review and lead
+acceptance remain separate gates.
+
+A duplicate session header invalidates the whole profile. Diagnostic ordinals
+are one-based within that invocation and include at most five examples. They
+are not stable file IDs. Investigate the source without silently subtracting,
+merging or skipping records. Do not report savings from partial totals.

@@ -90,3 +90,16 @@ test('resumed exec cumulative receipts subtract preparation exactly once',async 
   await assert.rejects(execDelta(after,after));
   await assert.rejects(execDelta(after,await put('other',events(usage,'b'))));
 });
+
+test('duplicate session metadata rejects all totals and exposes only bounded file ordinals', async t => {
+  const {put,opts}=await fixture(t);
+  for (let i=0;i<7;i++) await put('private-'+i,[rows[0],event('session_meta',{id:'secret'})]);
+  await assert.rejects(profileCommand(['--sessions',opts.sessions,'--from',from,'--until',until]),
+    {message:'duplicate metadata in 7 file(s), first ordinals 1,2,3,4,5'});
+});
+
+test('a falsy session header cannot hide a second identity', async t => {
+  const {put,opts}=await fixture(t);
+  await put('invalid',[event('session_meta',null),...rows]);
+  await assert.rejects(profile(opts), /duplicate metadata in 1 file/);
+});

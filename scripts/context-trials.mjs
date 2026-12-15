@@ -71,8 +71,17 @@ export async function runTrials() {
           else {
             const summary = await project('worker', { path: 'worker.json' });
             requireResult(summary.status.counts.nonzeroExitCodes > 0 || summary.status.counts.failedStatuses > 0, 'late failure not surfaced');
-            actor.rework++;
-            exitCode = (await project('json', { path: 'worker.json', pointer: '/turns/0/items/0/exitCode' })).value;
+            const failure = summary.status.firstFailure;
+            if (failure?.threadId === 'worker' && failure.turnId === 'turn' && failure.itemId === 'late'
+              && failure.turnIndex === 0 && failure.itemIndex === 0 && failure.blockIndex === undefined
+              && summary.status.nextFailureOffset === null && Number.isSafeInteger(failure.exitCode)) {
+              exitCode = failure.exitCode;
+            } else {
+              actor.rework++;
+              const detail = await project('json', { path: 'worker.json', pointer: '/turns/0/items/0/exitCode' });
+              requireResult(detail.sha256 === summary.cursor, 'worker snapshot changed during drill-down');
+              exitCode = detail.value;
+            }
           }
           inspectedLate = exitCode === 7;
           pass = inspectedLate;

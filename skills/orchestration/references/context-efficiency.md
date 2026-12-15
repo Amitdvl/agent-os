@@ -1,5 +1,10 @@
 # Bounded context and worker status
 
+For an already short, complete result, read it directly. For a large result,
+return the smallest decisive evidence with a stable reference. For failed work,
+include the first failing item, exit or signal, and a continuation for all
+remaining failures.
+
 Filter before returning data to the model. Select relevant JSON fields, file
 ranges, search matches and actionable test failures. Use code for deterministic
 filtering, joins, counts and data transfer; do not print intermediate payloads
@@ -56,6 +61,17 @@ missing from an empty result fails rather than silently verifying its identity.
 Use disjoint retained pages if summing counts; duplicate or overlapping pages
 inside one projection fail instead of double-counting. Do not combine changed
 turn snapshots into a purported complete history.
+
+`firstFailure` identifies the first failed item in supplied block order, newest
+turn first and original item order within a turn. Indices are zero-based.
+For MCP, parse `content[blockIndex].text` first. Use `turns[turnIndex].items[itemIndex]`
+or the continuation's top-level `items[itemIndex]`. A null command exit means
+unknown. Inspect the exact source for missing exits, ambiguous signals and
+wrapper or turn errors. Pass `nextFailureOffset` as `failureOffset` or
+`--failure-offset N` on the **same retained snapshot** until null. Offsets
+are local positions. They do not validate freshness. If the saved response
+changes (check the `agent-os context worker` cursor), restart at zero.
+Continue through outstanding item and turn cursors separately.
 
 Keep raw responses inside the execution layer or an explicit local task artifact,
 not in the model-visible transcript. The helper is triage only: identity, status,

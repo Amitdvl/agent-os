@@ -17,7 +17,7 @@ Set scope, risks, non-goals and acceptance checks. Assign owners, interfaces and
 
 ## Assignments
 
-Read [delegation.md](references/delegation.md) before dispatch. Give each worker fresh context. Separate confirmed facts from hypotheses and include relevant failed attempts, source state, authority and checks. Workers choose their methods.
+Read [delegation.md](references/delegation.md) before dispatch. Give each worker fresh context by default. Preserve history only for continuity when a bounded assignment would lose decisive facts. Use a separate reviewer without a favored diagnosis for independent judgment. Never count an author’s self-review or a primed fork as independent review. Separate confirmed facts from hypotheses and include relevant failed attempts, source state, authority and checks. Workers choose their methods.
 
 ## Coordination Rules
 
