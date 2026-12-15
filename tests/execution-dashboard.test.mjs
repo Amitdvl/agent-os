@@ -45,3 +45,23 @@ test('dashboard supports empty and cross-project snapshots without changing inpu
   assert.match(html, /\/another/);
   assert.deepEqual(rows, original);
 });
+
+test('long requests, evidence and dependency labels remain inert and complete', () => {
+  const row = sample();
+  const hostile = '</script><svg onload=alert(1)> & " אבג ' + 'long'.repeat(4096);
+  row.state.request = 'Build report\n' + hostile;
+  row.state.tasks[0].title = hostile;
+  row.state.tasks[0].evidence.summary = hostile;
+  row.state.tasks[1].hold.reason = hostile;
+  row.state.requirements[0].outcome = hostile;
+  row.state.tasks[1].hold.proof = 'private hold proof';
+  const html = dashboard([row]);
+  assert.doesNotMatch(html, /<svg onload|private hold proof|innerHTML|outerHTML|document\.write/);
+  assert.equal(html.match(/<script\b/g).length, 2);
+  const [run] = JSON.parse(html.match(/type="application\/json">([^]*?)<\/script>/)[1]);
+  assert.equal(run.request, row.state.request);
+  assert.equal(run.tasks[0].title, hostile);
+  assert.equal(run.tasks[0].evidence, hostile);
+  assert.ok(run.tasks[1].blocker.includes(hostile));
+  assert.equal(run.requirements[0].outcome, hostile);
+});

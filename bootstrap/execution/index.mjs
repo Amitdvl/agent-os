@@ -1,14 +1,14 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { acknowledge } from './registration.mjs';
 import { parseArgs } from 'node:util';
 import { change, evaluate } from './graph.mjs';
-import { accepted, begin, digest, evidence, publish, read, reconcile, rows, save, store } from './store.mjs';
+import { accepted, begin, digest, evidence, refreshDashboard, read, reconcile, rows, save, store } from './store.mjs';
 import { install, runHook } from './hooks.mjs';
-import { dashboard } from './dashboard.mjs';
+
 
 const help = {
-  start:'create --input <JSON file or ->. Use CODEX_THREAD_ID or --session ID. Direct answers need no record.',
+  start:'create --input <JSON file or ->. Use CODEX_THREAD_ID or --session ID. For conversation only, use direct --ticket HASH when prompted. Never exempt actionable work.',
   input:{ request:'Original authorized request without secrets', tier:'tracked', owner:'lead',
     requirements:[{id:'R1',outcome:'Observable result'}],
     tasks:[{id:'T1',title:'Implement and verify',owner:'lead',requires:['R1'],deps:[]}] },
@@ -57,19 +57,16 @@ function history(row) {
 
 export async function execute([action='help',...args]) {
   const {values:opts} = parseArgs({args,options:Object.fromEntries(
-    ['session','version','input','apply'].map(name=>[name,{type:'string'}]))});
+    ['session','version','input','apply','ticket'].map(name=>[name,{type:'string'}]))});
   if (action==='help') return help;
   if (action==='hook') return runHook();
   if (action==='install-hooks') return install(opts.apply);
   if (action==='list') return (await rows()).map(concise);
-  if (action==='dashboard') {
-    const data = await rows();
-    const path = join(store(true),'dashboard-'+randomUUID()+'.html');
-    publish(path,dashboard(data));
-    return {path,open:data.length};
-  }
+  if (action==='dashboard') return refreshDashboard();
   const session = opts.session ?? process.env.CODEX_THREAD_ID;
   const current = read(session);
+  if (action==='direct') return acknowledge(session,opts.ticket,current);
+  if (action==='confirm') return acknowledge(session,opts.ticket,current,opts.version ?? '');
   if (action==='create') return concise(await reconcile(begin(session,input(opts.input),current)));
   if (!current) {
     if (action==='status') return {status:'untracked'};

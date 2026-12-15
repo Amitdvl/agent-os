@@ -1,6 +1,6 @@
 # Agent OS
 
-Use the [execution supervisor](docs/execution.md) to track open objectives, recover unfinished work and check completion in Codex.
+Use the [execution supervisor](docs/execution.md) to track open objectives, recover unfinished work and check completion in Codex. Bookmark the private file returned by `agent-os execution dashboard` for ongoing updates.
 
 Agent OS Templates provides named, versioned workflows. Start with
 agent-os templates list and templates inspect --template autonomous-delivery.
