@@ -69,6 +69,9 @@ test('duplicate, malformed and unsupported definitions reject instead of choosin
 });
 
 test('only safe model identifiers and enumerated effort can leave the reader', () => {
+  for (const effort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']) {
+    assert.equal(parseAutomationDefinition(`reasoning_effort = "${effort}"`).declaredEffort, effort);
+  }
   for (const model of ['private@example.com', 'private directory', '{{model}}', 'private-secret-token']) {
     const parsed = parseAutomationDefinition(`status = "PAUSED"\nmodel = ${JSON.stringify(model)}\nreasoning_effort = "private-effort"`);
     assert.equal(parsed.declaredModel, null);

@@ -200,7 +200,7 @@ async function project(root, options) {
   return { source: manifest, route: options.route, workflow };
 }
 
-const allowed = { file: ['path','offset','limit','at'], lines: ['path','from','limit','at'], json: ['path','pointer','key','id','fields'], git: ['path','mode','offset','limit','base','at'], worker: ['path','after','threadId','turnId'], project: ['route','path'] };
+const allowed = { file: ['path','offset','limit','at'], lines: ['path','from','limit','at'], json: ['path','pointer','key','id','fields'], git: ['path','mode','offset','limit','base','at'], worker: ['path','after','threadId','turnId','failureOffset','at'], project: ['route','path'] };
 export async function query(root, view, options = {}) {
   if (!views.includes(view)) throw new Error('Unknown view');
   if (options === null || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => !allowed[view].includes(key))) throw new Error('Unknown option for ' + view);
@@ -218,8 +218,13 @@ export async function query(root, view, options = {}) {
       const value = JSON.parse(raw.replace(/^\uFEFF/u, ''));
       if (view === 'json') data = { value: projectJson(value, options), sha256: digest(raw) };
       else {
-        const status = workerStatus(value, { expectedThreadId: options.threadId, expectedTurnId: options.turnId });
+        // Polling suppresses unchanged data. Paging needs that same data to select the next failure.
+        if (options.after !== undefined && (options.failureOffset !== undefined || options.at !== undefined)) {
+          throw new Error('Use --after for polling separately from failure paging and --at');
+        }
         const cursor = digest(raw);
+        if (options.at !== undefined && options.at !== cursor) throw new Error('Worker snapshot changed. Restart at failure offset zero.');
+        const status = workerStatus(value, { expectedThreadId: options.threadId, expectedTurnId: options.turnId, failureOffset: options.failureOffset });
         data = options.after === cursor ? { cursor, changed: false } : { cursor, changed: true, status };
       }
     }
