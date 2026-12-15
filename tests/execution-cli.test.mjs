@@ -85,6 +85,15 @@ test('installer previews, rejects a stale plan and preserves foreign hook defini
   assert.match(run('install-hooks --apply bad',undefined,1),/mismatch/);
   assert.equal(run('install-hooks --apply '+plan).configured,true);
   assert.equal(run('install-hooks').configured,true);
+  const installed=JSON.parse(readFileSync(path,'utf8'));
+  assert.ok(installed.hooks.UserPromptSubmit);
+  delete installed.hooks.UserPromptSubmit;
+  writeFileSync(path,JSON.stringify(installed,null,2)+'\n');
+  const upgrade=run('install-hooks');
+  assert.notEqual(upgrade.plan,plan);
+  assert.match(run('install-hooks --apply '+plan,undefined,1),/mismatch/);
+  assert.equal(run('install-hooks --apply '+upgrade.plan).configured,true);
+  assert.ok(JSON.parse(readFileSync(path,'utf8')).hooks.UserPromptSubmit);
   writeFileSync(path,'{}');
   assert.match(run('install-hooks',undefined,1),/preserved/);
   assert.equal(readFileSync(path,'utf8'),'{}');
@@ -132,4 +141,39 @@ test('cycling through the same failure cannot reset the continuation allowance',
     } else assert.ok(result.systemMessage);
   }
   assert.equal(run('status').complete,false);
+});
+
+test('registration checks each turn, including a missed prompt and previously closed work',t=>{
+  const {run,hook,contract,cwd}=fixture(t);
+  const prompt={turn_id:'initial',prompt:'private fixture'};
+  const first=hook('UserPromptSubmit',prompt).hookSpecificOutput.additionalContext;
+  assert.doesNotMatch(first,/private fixture/);
+  const ticket=first.match(/--ticket ([a-f0-9]{64})/)[1];
+  assert.equal(hook('Stop',prompt).decision,'block');
+  assert.match(run('direct --session other --ticket '+ticket,undefined,1),/gap/);
+  assert.equal(run('direct --ticket '+ticket).kind,'direct');
+  assert.deepEqual(hook('Stop',prompt),{});
+  assert.deepEqual(hook('UserPromptSubmit',{...prompt,agent_id:'sub'}),{});
+  const turn={turn_id:'work'};
+  const context=hook('UserPromptSubmit',turn).hookSpecificOutput.additionalContext;
+  const current=context.match(/--ticket ([a-f0-9]{64})/)[1];
+  assert.equal(hook('Stop',turn).decision,'block');
+  run('create --input -',contract);
+  assert.match(run('direct --ticket '+current,undefined,1),/gap/);
+  writeFileSync(join(cwd,'proof'),'ok');
+  for (const [i,id] of ['a','b'].entries())
+    run('record --version '+(i+1)+' --input -',{type:'verify',id,summary:'ok',exitCode:0,files:['proof']});
+  assert.match(hook('Stop',turn).reason,/finish/);
+  run('finish --version 4');
+  assert.deepEqual(hook('Stop',turn),{});
+  const later={turn_id:'later'};
+  hook('UserPromptSubmit',later);
+  assert.equal(hook('Stop',later).decision,'block');
+  hook('UserPromptSubmit',later);
+  assert.equal(hook('Stop',later).decision,'block');
+  assert.ok(hook('Stop',later).systemMessage);
+  const missed={turn_id:'missed'};
+  assert.equal(hook('Stop',missed).decision,'block');
+  hook('Interrupt',missed);
+  assert.deepEqual(hook('Stop',missed),{});
 });
