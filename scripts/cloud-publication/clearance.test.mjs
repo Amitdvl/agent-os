@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { clearanceFor } from './clearance.mjs';
+
+test('bind the coordinator decision to the plan, review and exact SSH config', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'clearance-'));
+  const evidence = join(root, 'evidence');
+  const bridge = join(root, 'bridge');
+  await mkdir(evidence);
+  await mkdir(bridge);
+  t.after(() => rm(root, { recursive: true }));
+  const plan = { revision: 'a'.repeat(40), previous: 'b'.repeat(40),
+    sourceConfig: 'saved', priorVersion: 'prior', editUrl: 'edit', bridge, setupSshAlias: 'test' };
+  const ssh = join(evidence, 'profile');
+  const review = join(evidence, plan.revision + '-review.json');
+  const hash = s => createHash('sha256').update(s).digest('hex');
+  const read = () => clearanceFor({ ...plan, evidence }, ssh);
+  const decide = delta => writeFile(join(evidence, 'current-release.json'), JSON.stringify({
+    ...plan, decision: 'GO', sshSha256: hash('ssh'), reviewSha256: hash('{}'),
+    safeToUpdate: true, private: true, branch: 'main', repository: 'Amitdvl/agent-os', expires: Date.now()+300000, ...delta }));
+  await assert.rejects(read, { code: 'ENOENT' });
+  await writeFile(ssh, 'ssh');
+  await writeFile(review, '{}');
+  await decide({});
+  const initial = await read();
+  const other = join(root, 'other');
+  await mkdir(other);
+  await writeFile(join(other, 'current-release.json'), '{}');
+  await assert.rejects(clearanceFor({...plan, evidence:other}, ssh), /Different clearance paths/);
+  for (const key of [...Object.keys(plan), 'decision', 'private', 'safeToUpdate', 'repository', 'branch', 'expires']) {
+    await decide({ [key]: 'HOLD' });
+    await assert.rejects(read, /clearance/);
+  }
+  await decide({ generation: 2 });
+  assert.notEqual(await read(), initial);
+  await writeFile(ssh, 'changed');
+  await assert.rejects(read, /clearance/);
+  await writeFile(ssh, 'ssh');
+  await writeFile(review, 'changed');
+  await assert.rejects(read, /clearance/);
+});
