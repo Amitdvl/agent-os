@@ -3,7 +3,8 @@ function current(status, plan) {
   return status?.source_config_id === plan.sourceConfig &&
     status.source_config_version_id === plan.priorVersion &&
     typeof status.environment_id === 'string' && status.environment_id.trim() &&
-    Number.isSafeInteger(status.spec_revision) && status.spec_revision >= 0 &&
+    ((Number.isSafeInteger(status.spec_revision) && status.spec_revision >= 0) ||
+     (typeof status.spec_revision === 'string' && /^(0|[1-9][0-9]*)$/.test(status.spec_revision))) &&
     status.observed_spec_revision === status.spec_revision &&
     status.connectivity === 'connected' && status.failure === null;
 }
