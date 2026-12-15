@@ -48,7 +48,7 @@
       "path": "commands/trashness/SKILL.md",
       "disposition": "portable-core",
       "selectedByDefault": true,
-      "purpose": "Use /trashness to scan disposable Mac files, review the exact manifest, delete authorized targets, and verify recovered space. When a storage target falls short, rank out-of-scope options by category and estimated savings for human review.",
+      "purpose": "Use /trashness for Windows and macOS storage analysis, growth and recovery goals. Rank caches, apps, games, worktrees, virtual devices, models and duplicates. Verify exact authorized cleanup.",
       "invocation": "/trashness"
     },
     {

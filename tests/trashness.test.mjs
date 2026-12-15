@@ -45,16 +45,78 @@ test("trashness shortfalls preserve the read-only review and exact-action approv
   assert.match(review, /fresh exact manifest/);
 });
 
-test("portable monthly trashness automation is paused and follows scoped authorization", async () => {
-  const content = await readFile(join(ROOT, "templates", "automations", "trashness-monthly", "automation.toml"), "utf8");
-
+test("scheduled reviews stay read-only and both hosts document the survey", async () => {
+  const content = await readFile(join(ROOT, "templates/automations/trashness-monthly/automation.toml"), "utf8");
   assert.match(content, /status = "PAUSED"/);
   assert.match(content, /rrule = "\{\{rrule\}\}"/);
-  assert.match(content, /Once authorized, continue/);
-  assert.match(content, /explicit Codex or other AI agent deletion request/);
-  assert.match(content, /needs no separate human approval/);
-  assert.match(content, /Honor explicit scan-only or wait-for-human-approval instructions/);
-  assert.match(content, /If required human approval never arrives, delete nothing/);
+  assert.match(content, /Never delete automatically\. Stop after reporting/);
   assert.match(content, /Enforce the machine-local Trashness protected-name list/);
-  assert.doesNotMatch(content, /ideation\.mp4/i);
+  for (const base of ["commands", "templates/host-contracts/windows/commands"]) {
+    const skill = await readFile(join(ROOT, base, "trashness/SKILL.md"), "utf8");
+    for (const phrase of ["scripts/trashness.py", "--before", "Never delete automatically",
+      "manifest SHA-256", "every identity", "git worktree list", "reparse points",
+      "protected-names", "shared blobs", "Never infer", "Skip a whole"]) {
+      assert.ok(skill.includes(phrase), phrase);
+    }
+    if (base.startsWith("templates")) {
+      assert.match(skill, /Approval is mandatory/);
+      assert.doesNotMatch(skill, /without separate human approval/);
+    }
+  }
+});
+
+import { spawnSync } from "node:child_process";
+import { rename, link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+
+test("survey counts links once and rejects protected, partial and replaced roots", async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "storage-survey-")));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const root = join(home, "survey");
+  const names = join(home, ".config", "trashness");
+  const before = join(home, "before.json");
+  await mkdir(names, {recursive: true});
+  await mkdir(root);
+  await writeFile(join(names, "protected-names"), "# keep\nHidden\n");
+  await writeFile(join(root, "one"), "abcd");
+  await link(join(root, "one"), join(root, "two"));
+  function run(path, ...args) {
+    return spawnSync(process.platform === "win32" ? "python" : "python3",
+      ["-I", "-B", join(ROOT, "scripts/trashness.py"), path, ...args],
+      {encoding: "utf8", env: {...process.env, HOME: home, USERPROFILE: home}});
+  }
+  function report(...args) {
+    const result = run(root, ...args);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  assert.equal(report().logical, 4);
+  assert.equal(report().skipped.alias, 1);
+  assert.equal(report("--limit", "1").skipped.limit, 1);
+  await writeFile(before, JSON.stringify(report()));
+  await writeFile(join(root, "three"), "xyz");
+  assert.equal(report("--before", before).delta.logical, 3);
+  assert.notEqual(run(home).status, 0);
+  assert.notEqual(run(names, "--before", before).status, 0);
+  const a = join(root, "a.msi"), b = join(root, "b.msi");
+  await writeFile(a, Buffer.alloc(1048576));
+  await writeFile(b, Buffer.alloc(1048576));
+  assert.equal(report("--duplicates").sameSize[0].count, 2);
+  assert.equal(report("--compare", a, b).equal, true);
+  await writeFile(b, Buffer.alloc(1048576, 1));
+  assert.equal(report("--compare", a, b).equal, false);
+  assert.notEqual(run(root, "--compare", a, a).status, 0);
+  assert.notEqual(run(root, "--compare", a, join(root, "one")).status, 0);
+  assert.notEqual(run(process.platform === "win32" ? process.env.SystemRoot : "/System").status, 0);
+  await mkdir(join(root, "hidden"));
+  assert.equal(report().protected.length, 1);
+  assert.notEqual(run(root, "--before", before).status, 0);
+  assert.notEqual(run(join(root, "hidden")).status, 0);
+  await symlink(names, join(root, "alias"), process.platform === "win32" ? "junction" : "dir");
+  assert.equal(report().skipped["indirect or mount"], 1);
+  assert.notEqual(run(join(root, "alias")).status, 0);
+  const old = join(home, "old");
+  await rename(join(home, ".config"), old);
+  await symlink(old, join(home, ".config"), process.platform === "win32" ? "junction" : "dir");
+  assert.notEqual(run(root).status, 0);
 });

@@ -65,15 +65,17 @@ content.
 ## Portable workflow templates
 
 Agent OS includes paused, parameterized templates for a read-only Skill Cleaner
-audit, reusable-tooling harvest, and a monthly Trashness cleanup with explicit authorization.
+audit, reusable-tooling harvest, and a monthly read-only Trashness storage review for Windows and macOS.
 Its portable core policy and Trashness command also require build-artifact
 hygiene: put non-deployed macOS app bundles under ignored `.noindex` roots,
 inventory generated bundles, preserve active apps and unrelated worktrees,
 remove task-created disposable products before completion, and use a fresh
 exact manifest before deleting stale pre-existing outputs. Explicit Codex or
 other AI agent deletion requests need no separate human approval; other runs
-require exact human approval. The same authorization contract applies to the
-Trashness monthly template; explicit wait-for-human instructions still prevail.
+require exact human approval. Windows cleanup and interactive follow-up to
+scheduled reviews always require exact human approval. The paused template
+only reports. The read-only survey helper lives in `scripts/trashness.py`
+in the active Agent OS checkout. It writes JSON to stdout and stores nothing.
 It also carries optional portable sources for
 the ctx7 freshness guard, commit/push watcher/manager, and no-verify guard.
 These are source contracts only: schedules, LaunchAgents, hook state, logs,

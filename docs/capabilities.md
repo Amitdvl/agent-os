@@ -124,7 +124,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 | [ground](../commands/ground/SKILL.md) | Turn supplied sources with study, retention, or reuse intent into separate concise, source-linked OS Library material pages using V.A.L.U.E.; semantic intent activates it, so /ground, “Ground these,” and “Save this to… | `/ground` |
 | [pre-publication](../commands/pre-publication/SKILL.md) | Audit and harden one identified GitHub project, then make it public only after a complete release gate. | `/pre-publication` |
 | [teach](../commands/teach/SKILL.md) | Run a Socratic teaching loop over a declared topic or source. | `/teach` |
-| [trashness](../commands/trashness/SKILL.md) | Use /trashness to scan disposable Mac files, review the exact manifest, delete authorized targets, and verify recovered space. When a storage target falls short, rank out-of-scope options by category and estimated… | `/trashness` |
+| [trashness](../commands/trashness/SKILL.md) | Use /trashness for Windows and macOS storage analysis, growth and recovery goals. Rank caches, apps, games, worktrees, virtual devices, models and duplicates. Verify exact authorized cleanup. | `/trashness` |
 | [trunk-finish](../commands/trunk-finish/SKILL.md) | $trunk-finish: mandatory completion for repository implementation work: verify, commit intended changes, merge into the default branch, and push; respect explicit scope exceptions and required reviews. Standalone… | `$trunk-finish` |
 
 ## Repository Workflows
@@ -175,7 +175,7 @@ These are paused templates. Listing one here does not create a schedule.
 | [local-tool-updater](../templates/automations/local-tool-updater/automation.toml) | Local Tool Updater | Source guidance |
 | [reusable-agent-tooling](../templates/automations/reusable-agent-tooling/automation.toml) | Reusable agent tooling harvest | Source guidance |
 | [skill-cleaner-audit](../templates/automations/skill-cleaner-audit/automation.toml) | Skill cleaner audit | Source guidance |
-| [trashness-monthly](../templates/automations/trashness-monthly/automation.toml) | Monthly Trashness cleanup | Source guidance |
+| [trashness-monthly](../templates/automations/trashness-monthly/automation.toml) | Monthly Trashness storage review | Source guidance |
 
 ## Hook Templates
 
