@@ -79,20 +79,20 @@ test('only safe model identifiers and enumerated effort can leave the reader', (
 test('catalog preserves source identity, missing and invalid records while withholding private content', async () => {
   await mkdir(SANDBOX, { recursive: true });
   const root = await mkdtemp(join(SANDBOX, 'reader-'));
-  const secret = 'PRIVATE_CONTENT_MUST_NOT_ESCAPE';
+  const privateMarker = 'PRIVATE_CONTENT_MUST_NOT_ESCAPE';
   const roots = [{ source: 'state', path: join(root, 'state') }, { source: 'codex', path: join(root, 'codex') }, { source: 'claude-code', path: join(root, 'absent') }];
   const fixture = async (source, id, text) => {
     const dir = join(roots.find(item => item.source === source).path, id);
     await mkdir(dir, { recursive: true });
     if (text !== null) await writeFile(join(dir, 'automation.toml'), text);
   };
-  await fixture('state', 'same-id', `status = "ACTIVE"\nmodel = "gpt-6.2-sol"\nreasoning_effort = "high"\nprompt = "${secret}"`);
+  await fixture('state', 'same-id', `status = "ACTIVE"\nmodel = "gpt-6.2-sol"\nreasoning_effort = "high"\nprompt = "${privateMarker}"`);
   await fixture('codex', 'same-id', 'status = "PAUSED"\nmodel = "gpt-6.3-astra"\nreasoning_effort = "low"');
   await fixture('codex', 'missing', null);
-  await fixture('codex', 'duplicate', `status = "ACTIVE"\nstatus = "PAUSED"\nprompt = "${secret}"`);
+  await fixture('codex', 'duplicate', `status = "ACTIVE"\nstatus = "PAUSED"\nprompt = "${privateMarker}"`);
   await fixture('codex', 'oversized', `status = "ACTIVE"\nprompt = "${'x'.repeat(256 * 1024)}"`);
   await fixture('codex', 'invalid-utf8', Buffer.from([0xff]));
-  await writeFile(join(roots[1].path, 'not-directory'), secret);
+  await writeFile(join(roots[1].path, 'not-directory'), privateMarker);
   const rows = await automationCatalog(roots);
   assert.equal(rows.filter(row => row.id === 'same-id').length, 2);
   assert.equal(rows.find(row => row.id === 'same-id' && row.source === 'state').status, 'active');
@@ -105,7 +105,7 @@ test('catalog preserves source identity, missing and invalid records while withh
     assert.equal(row.definition, 'unreadable-or-unsupported');
   }
   assert.ok(rows.every(row => row.execution === 'unknown' && row.assignmentVerification === 'not-checked'));
-  assert.ok(!JSON.stringify(rows).includes(secret));
+  assert.ok(!JSON.stringify(rows).includes(privateMarker));
   assert.ok(!JSON.stringify(rows).includes(root));
 });
 
