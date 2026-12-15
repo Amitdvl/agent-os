@@ -100,6 +100,14 @@ use export options `expectedThreadId`/`expectedTurnId` or CLI options
 identity options for saved responses. The `--after` digest there detects changes
 to the saved file, not native pagination or freshness of the original query.
 
+To inspect another failed item in the saved response, use the returned
+`status.nextFailureOffset` and `cursor` together. For example, if the next
+offset is 1, run `agent-os context worker --path task-response.json --failure-offset 1 --at CURSOR`.
+The query and MCP `project_view` equivalents are numeric `failureOffset` and
+string `at`. Without `at`, the offset applies to whatever file is present.
+Restart at zero if the file changes. Stop at a null or absent next offset.
+Use `--after` separately to poll for changes.
+
 Use supported notifications and cursor-aware waits for changed status. Codex
 App `read_thread` has separate older-turn and older-item paging cursors.
 `itemLimit` (1–100) bounds items per requested turn; `maxOutputCharsPerItem`

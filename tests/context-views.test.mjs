@@ -190,3 +190,42 @@ test('context worker reads direct and wrapped item continuations, preserves fail
   assert.equal(missing.status, 1);
   assert.match(JSON.parse(missing.stderr).error, /unavailable/);
 });
+
+test('worker failure pages agree across CLI, query and MCP and reject a changed snapshot', async t => {
+  const dir = await fixture(t), path = 'worker.json';
+  const items = [7, 9].map(exitCode => ({ type: 'commandExecution', exitCode, output: 'PRIVATE' }));
+  const page = { threadId: 'w', turnId: 't', items, nextItemCursor: null };
+  await writeFile(join(dir, path), JSON.stringify(page));
+  const run = (...args) => spawnSync(process.execPath, [cli, 'context', 'worker', '--root', dir, '--path', path, ...args], { encoding: 'utf8' });
+  const first = JSON.parse(run().stdout);
+  assert.equal(first.status.firstFailure.exitCode, 7);
+  const failureOffset = first.status.nextFailureOffset;
+  assert.equal(failureOffset, 1);
+  const options = { path, failureOffset, at: first.cursor, threadId: 'w', turnId: 't' };
+  const second = await query(dir, 'worker', options);
+  assert.equal(second.cursor, first.cursor);
+  assert.equal(second.status.firstFailure.exitCode, 9);
+  assert.equal(second.status.nextFailureOffset, null);
+  const args = ['--failure-offset', String(failureOffset), '--thread-id', 'w', '--turn-id', 't'];
+  assert.deepEqual(JSON.parse(run(...args).stdout), second);
+  assert.deepEqual(JSON.parse(run(...args, '--at', first.cursor).stdout), second);
+  for (const invalid of ['-1', '1.5', '1e0', '', '9007199254740992', '2']) {
+    assert.equal(run('--failure-offset', invalid).status, 1, invalid);
+  }
+  await assert.rejects(query(dir, 'worker', { ...options, threadId: 'other' }), /identity/);
+  await assert.rejects(query(dir, 'worker', { path, failureOffset, after: first.cursor }), /after/);
+  const request = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params });
+  const call = (id, offset) => request(id, 'tools/call', { name: 'project_view', arguments: { view: 'worker', ...options, failureOffset: offset } });
+  const input = [request(1, 'initialize', {}), request(2, 'tools/list'), call(3, failureOffset), call(4, '1')].join('\n') + '\n';
+  const server = spawnSync(process.execPath, [cli, 'context', 'serve', '--root', dir], { encoding: 'utf8', input });
+  assert.equal(server.status, 0, server.stderr);
+  const [, list, good, bad] = server.stdout.trim().split('\n').map(JSON.parse);
+  assert.equal(list.result.tools[0].inputSchema.properties.failureOffset.type, 'integer');
+  assert.deepEqual(JSON.parse(good.result.content[0].text), second);
+  assert.equal(bad.result.isError, true);
+  assert.doesNotMatch(server.stdout, /PRIVATE/);
+  await writeFile(join(dir, path), JSON.stringify({ ...page, items: items.slice(1) }));
+  const stale = run(...args, '--at', first.cursor);
+  assert.equal(stale.status, 1);
+  assert.match(JSON.parse(stale.stderr).error, /changed/);
+});

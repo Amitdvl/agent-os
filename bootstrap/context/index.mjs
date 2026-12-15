@@ -12,15 +12,20 @@ const evidenceHelp = {
   action: '--store DIR --manifest ACTION.json [--execute]  (Guarded actions)',
 };
 
+const optionKeys = new Map([['--thread-id', 'threadId'], ['--turn-id', 'turnId'], ['--failure-offset', 'failureOffset']]);
+
 function flags(args) {
   const out = Object.create(null);
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i];
     if (!name.startsWith('--') || i + 1 >= args.length) throw new Error('Expected --option value');
-    const key = name === '--thread-id' ? 'threadId' : name === '--turn-id' ? 'turnId' : name.slice(2);
+    const key = optionKeys.get(name) ?? name.slice(2);
     if (name === '--field') (out.fields ??= []).push(args[i + 1]);
     else if (Object.hasOwn(out, key)) throw new Error('Duplicate option ' + name);
-    else out[key] = args[i + 1];
+    else if (name === '--failure-offset') {
+      if (!/^\d+$/.test(args[i + 1])) throw new Error('Expected a nonnegative integer failure offset');
+      out[key] = Number(args[i + 1]);
+    } else out[key] = args[i + 1];
   }
   return out;
 }
@@ -39,7 +44,7 @@ export async function context(args) {
       'agent-os context file|lines --path FILE [--offset BYTE | --from LINE] [--limit N] [--at SNAPSHOT] (file: 4–8192 bytes; lines: 1–200)',
       'agent-os context json --path FILE [--pointer /array --key /id --id JSON] [--field /name ...]',
       'agent-os context git [--mode files|status|changes] [--path PATH] [--base COMMIT] [--offset N --limit N --at DIGEST]',
-      'agent-os context worker --path RESPONSE [--after CURSOR] [--thread-id ID] [--turn-id ID]',
+      'agent-os context worker --path RESPONSE [--after CURSOR | --failure-offset N [--at CURSOR]] [--thread-id ID] [--turn-id ID]',
       'agent-os context capture|accept|inspect|reuse|reconcile|search|preflight|action ... (see docs/context-evidence.md)',
       'agent-os context checkpoint show|save --store DIR --id ID [--after N] [--input FILE]',
       'agent-os context serve --root DIR (read-only stdio MCP)',
