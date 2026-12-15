@@ -35,10 +35,14 @@ export async function tick(io, state, policy) {
     return 'restored';
   }
   if (state.pending) return restore(state.pending);
-  if (io.stopped()) return 'paused';
-  const previous = await io.current();
-  if (state.expected && previous !== state.expected) throw Error('baseline changed, review enrollment');
+  if (io.stopped()) {
+    await io.current();
+    return 'paused';
+  }
   const revision = await io.head();
+  const previous = await io.current();
+  if (io.stopped()) return 'paused';
+  if (state.expected && previous !== state.expected) throw Error('baseline changed, review enrollment');
   if (revision === previous) return 'current';
   if (state.quarantine[revision]) return 'quarantined';
   const candidate = await io.stage(revision);
@@ -48,7 +52,7 @@ export async function tick(io, state, policy) {
   const job = { id: randomUUID(), previousRoot:io.liveRoot(), previous, revision, digest:plan.planDigest };
   const fresh = await io.authorize(candidate, previous);
   if (fresh.url !== evidence.url || fresh.attempt !== evidence.attempt ||
-      await io.head() !== revision || await io.current() !== previous || io.stopped()) return 'stale';
+      await io.freshHead() !== revision || await io.current() !== previous || io.stopped()) return 'stale';
   state.pending = job;
   await io.save(state);
   try {
