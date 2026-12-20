@@ -396,5 +396,5 @@ test('consumed receivers see reassignment, closure and correction after their cu
   const result = await run('update', '--version', '2.1.0', '--apply', '--plan-digest', plan.planDigest);
   assert.equal(result.applied, true);
   assert.equal((await readAdoption(root, project)).templateVersion, '2.1.0');
-  assert.equal(await readFile(join(project, '.agents/workflows/autonomous-delivery/workflow.md'), 'utf8'), await readFile(join(root, 'templates/workflows/autonomous-delivery/2.1.0/workflow.md'), 'utf8'));
+  assert.equal(await readFile(join(project, '.agents/workflows/autonomous-delivery/workflow.md'), 'utf8'), (await readFile(join(root, 'templates/workflows/autonomous-delivery/2.1.0/workflow.md'), 'utf8')).replaceAll('{{projectName}}', 'this project'));
 });
