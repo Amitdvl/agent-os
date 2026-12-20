@@ -288,3 +288,22 @@ symlinks, traversal and redirected ancestors. Writes use atomic replacement,
 revision checks, explicit configuration backups, and readback. Existing batch
 data, live resource reservations, host goals, explicit human stops and unrelated
 project files are preserved.
+
+## Batch handoffs without waking the integrator
+
+Run `agent-os templates operations inbox --project ABS_PROJECT --by ROLE`
+on resumption or a supported wakeup. Add `--since N` with the last fully
+reviewed journal revision for this project and role. Omit it if uncertain.
+This read-only view groups request, dependency and handoff changes by record.
+Inspect every sequence through `history --type TYPE --id ID` on the same
+project. The current row can have a different receiver or a later result.
+Check current authority, holds and evidence before acting. Keep unresolved
+work in status and the original batch ledger. No cursor is stored for you.
+
+An open request goes to its owner, explicit decision owner and next actor
+(falling back to next). A final disposition returns to the requester and
+owner. Direct submitted work to the actual receiver. Corrections go back to
+the owner. Route urgent failures immediately through a supported channel.
+This view never sends messages, verifies receipt, assigns capacity or replaces
+a live stop. Use one parent relay if direct delivery is unsupported and the
+recipient cannot consume the shared record. Check delivery before resending.

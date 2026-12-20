@@ -4,6 +4,9 @@ Read when orchestration starts. Host and project rules control activation,
 models, authority and completion. This reference grants no external-write or
 chat-creation authority.
 
+Read [communication.md](communication.md) before routing a handoff. Use the
+existing receiver queue, preserve urgent exceptions and avoid routine relays.
+
 ## Useful parallel work
 
 Derive workstreams from remaining acceptance outcomes and critical uncertainties.

@@ -70,10 +70,10 @@
     },
     {
       "id": "coordination",
-      "reviewed": "eabf0c9cdbaf976188c8a68bcef54b92636d43f16764783bcd0c124f0b141c3a",
+      "reviewed": "fa7466e92aedda3bb1169b6d23ab66e8f33f4a53138ee88c467f96b964af6365",
       "when": "Before delegation, model selection, parallel work, deadlines or long runs.",
       "always": [
-        "Start routine work alone. Use orchestration for useful independent tracks or consequential review. Isolate writers. Lead owns integration, independent verification and acceptance. Preserve scope and human stops. Give direct handoffs with evidence when another owner must act. Use a supported clock for explicit short deadlines.",
+        "Start routine work alone. Use orchestration for useful independent tracks or consequential review. Isolate writers. Lead owns integration, independent verification and acceptance. Preserve scope and human stops. Own checks and peer corrections. Use verified receiver queues or one direct handoff per changed decision. Batch lead reviews. Escalate urgent failures immediately. Skip routine lead relays. Use a supported clock for explicit short deadlines.",
         "Check active counts before opening chats. Never exceed eight active Codex App chats across the app. Unknown count means reuse or wait. Internal agents without app chats do not count. Require authority and lifecycle benefit for separate chats. Report actual capacity.",
         "All Mikmak work stays on GPT-6.1 Sol (gpt-6.1-sol) High unless explicitly changed by the human. Otherwise honor assignments and choose by task fit between GPT-6.3 Astra (gpt-6.3-astra) Medium (Low for routine) and Sol High. Keep batch return conditions. Verify effective settings. Report unavailable choices without substitution. Never use Ultra or dispatch GPT-5.6."
       ],
@@ -85,6 +85,9 @@
           "- Never create or launch more",
           "- For a broad outcome the",
           "- Give production workers high-level domain",
+          "- Own the authorized outcome through",
+          "- Route findings directly to the",
+          "- Immediately alert affected owners to",
           "- When delegated work requires another",
           "- For an explicit short deadline,",
           "- At each integration handoff and",

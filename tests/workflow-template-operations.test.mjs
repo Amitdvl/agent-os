@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { operations, validateDelivery } from '../scripts/workflow-templates/operations.mjs';
+import { operations, validateDelivery, inbox } from '../scripts/workflow-templates/operations.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -286,3 +286,76 @@ test('existing assignment context can receive its initial goal without creating 
   await assert.rejects(f.record('dispatch', { ...intent, capability: 'other-host' }, 'lead'), /same host/);
   await f.record('dispatch', intent, 'lead');
 }));
+
+
+test('inbox uses configured roles, real journal revisions and read-only cursors', async () => fixture(async f => {
+  const view = who => f.call('inbox', '--by', who);
+  await f.record('request', { ...f.base('fix'), objective: 'domain-feature', from: 'lead',
+    description: 'Fix actual behavior', status: 'accepted', dependencies: [], nextActor: 'peer' });
+  const first = await view('peer');
+  assert.deepEqual(first.batches.map(b => b.id), ['fix']);
+  assert.equal((await view('lead')).batches.length, 0);
+  await f.transition('request', 'fix', { decisionOwner: 'lead', note: 'Urgent shared design conflict' });
+  assert.equal((await view('lead')).batches[0].current.note, 'Urgent shared design conflict');
+  const changed = await f.call('inbox', '--by', 'peer', '--since', String(first.revision));
+  assert.equal(changed.batches[0].events.length, 1);
+  assert.equal((await view('peer')).revision, changed.revision);
+  await assert.rejects(view('unknown'), /Unknown configured role/);
+  for (const invalid of ['-1', '1.1', '7e2', '999999']) {
+    await assert.rejects(f.call('inbox', '--by', 'peer', '--since', invalid), /cursor/);
+  }
+  await assert.rejects(f.call('inbox', '--by', 'peer', '--apply'), /Read-only/);
+}));
+
+test('repeated matched relay scenarios retain failures, decisions, corrections and final submissions', () => {
+  for (const size of [1, 3, 7]) {
+    const state = { revision: 0, journal: [], records: { request: {}, handoff: {}, dependency: {} } };
+    const put = (type, id, fields) => {
+      const record = { id, owner: 'maker', ...fields };
+      state.records[type][id] = record;
+      state.journal.push({ sequence: ++state.revision, type, id, record });
+    };
+    const read = (role, cursor = 0) => inbox(state, role, cursor);
+    let relays = 0;
+    for (let i = 0; i < size; i++) {
+      for (const note of ['review accepted', 'review accepted', 'parse failure', 'caller mismatch', 'corrected']) {
+        put('request', 'review-' + i, { nextActor: 'peer', status: 'accepted', note });
+        relays++;
+      }
+      put('dependency', 'slot-' + i, { status: 'open', producer: 'custodian', consumer: 'maker' });
+      put('handoff', 'patch-' + i, { status: 'correction', receiver: 'peer', correction: 'Recheck inputs' });
+    }
+    const lead = read('lead');
+    assert.ok(lead.batches.length <= relays * 0.25);
+    const peer = read('peer');
+    assert.equal(peer.batches.length, size);
+    assert.deepEqual(peer.batches.flatMap(b => b.events.map(e => state.journal[e.sequence - 1].record.note)),
+      Array(size).fill(['review accepted', 'review accepted', 'parse failure', 'caller mismatch', 'corrected']).flat());
+    assert.equal(read('peer', peer.revision).batches.length, 0);
+    assert.equal(read('maker').batches.length, 3 * size);
+    assert.equal(read('custodian').batches.length, size);
+    put('request', 'stop', { decisionOwner: 'lead', status: 'accepted', note: 'Urgent stop' });
+    const urgent = read('lead', lead.revision);
+    assert.deepEqual(urgent.batches.map(b => b.id), ['stop']);
+    for (let i = 0; i < size; i++) put('handoff', 'patch-' + i, { receiver: 'lead', status: 'submitted' });
+    const final = read('lead', urgent.revision);
+    assert.equal(final.batches.length, size);
+    assert.ok(final.batches.every(b => b.current.status === 'submitted'));
+    assert.equal(final.sendsNotification, false);
+  }
+});
+
+test('bootstrap profiles and the new handbook preserve the same delivery rules', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const files = ['policies/orchestration.md', 'templates/instructions/compact-coordination.md',
+    'templates/instructions/windows-suite.md', 'templates/instructions/cloud-start.md',
+    'templates/workflows/autonomous-delivery/2.1.0/workflow.md',
+    'skills/orchestration/references/communication.md'];
+  const rules = await Promise.all(files.map(async file => {
+    const text = await readFile(new URL('../' + file, import.meta.url), 'utf8');
+    const block = text.replaceAll('\r\n', '\n').match(/^- Own the authorized outcome.*\n- Route findings.*\n- Immediately alert.*/m)?.[0];
+    assert.ok(block?.includes('Immediately alert affected owners') && block.includes('Confirm delivery'), file);
+    return block;
+  }));
+  assert.equal(new Set(rules).size, 1);
+});
