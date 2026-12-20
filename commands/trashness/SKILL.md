@@ -106,6 +106,22 @@ flags. Keep account details, private filenames and raw reports local.
   propose them per group. Show newest retained and oldest removed examples,
   rebuild route and cost. Never infer disuse from age alone.
 
+## Project storage lifecycle
+
+For repeated worktree, dependency or fixture growth, use the read-only
+`scripts/storage-stewardship.py` helper from the active verified Agent OS source.
+Follow [the project storage lifecycle](../../docs/storage-lifecycle.md) for its
+explicit project/evidence arguments, before/snapshot/handoff stages and exits.
+Keep admission and retirement in the existing project workflow. Review reuse,
+actual storage plans, consumer graphs, raw-byte/EOL recovery and independent
+evidence before an exact project-managed action. A locator prefix or unclassified
+store is not proof of physical consumption, necessity or disposability.
+
+The helper only writes private inspection evidence. It does not create worktrees
+or snapshots, remove project data, compress files or grant action authority, and
+does not change the source exclusions below. Keep private project adapters and frozen
+cohorts local. Deduct recovery and report artifacts when reporting net savings.
+
 ## Operating Principle
 
 Use two phases in one task:

@@ -76,6 +76,11 @@ require exact human approval. Windows cleanup and interactive follow-up to
 scheduled reviews always require exact human approval. The paused template
 only reports. The read-only survey helper lives in `scripts/trashness.py`
 in the active Agent OS checkout. It writes JSON to stdout and stores nothing.
+The separate read-only `scripts/storage-stewardship.py` reports project capacity,
+same-revision reuse and handoff holds with private captured evidence. Its
+[storage lifecycle contract](storage-lifecycle.md) grants no creation, retirement,
+compression or scheduling authority. Project path bindings, frozen legacy
+adapters, custody, leases and evidence remain explicitly local.
 It also carries optional portable sources for
 the ctx7 freshness guard, commit/push watcher/manager, and no-verify guard.
 These are source contracts only: schedules, LaunchAgents, hook state, logs,
