@@ -359,3 +359,42 @@ test('bootstrap profiles and the new handbook preserve the same delivery rules',
   }));
   assert.equal(new Set(rules).size, 1);
 });
+
+
+test('consumed receivers see reassignment, closure and correction after their cursor', () => {
+  const state = { revision: 1, journal: [], records: { request: {} } };
+  const put = (sequence, fields) => {
+    const record = { id: 'fix', owner: 'maker', from: 'lead', status: 'accepted', ...fields };
+    state.revision = sequence; state.records.request.fix = record;
+    state.journal.push({ sequence, type: 'request', id: 'fix', record });
+  };
+  put(1, { nextActor: 'peer-a' });
+  put(2, { nextActor: 'peer-b', note: 'Reassigned' });
+  assert.equal(inbox(state, 'peer-a', 1).batches[0].events[0].sequence, 2);
+  put(3, { nextActor: 'peer-b', note: 'Failed correction' });
+  assert.equal(inbox(state, 'peer-b', 2).batches[0].current.note, 'Failed correction');
+  put(4, { status: 'fulfilled', outcome: 'Corrected and submitted' });
+  assert.equal(inbox(state, 'peer-b', 3).batches[0].events[0].sequence, 4);
+  assert.equal(inbox(state, 'unrelated', 0).batches.length, 0);
+});
+
+ test('released 2.0 core requires exact reviewed explicit update to 2.1', async t => {
+  const { lifecycle, readAdoption } = await import('../scripts/workflow-templates/lifecycle.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const project = await mkdtemp(join(tmpdir(), 'delivery-migration-'));
+  t.after(() => rm(project, {recursive:true, force:true}));
+  const run = (verb, ...args) => lifecycle(root, [verb, '--project', project, '--template', 'autonomous-delivery', ...args]);
+  const adopt = await run('adopt', '--version', '2.0.0', '--channel', 'compatible');
+  await run('adopt', '--version', '2.0.0', '--channel', 'compatible', '--apply', '--plan-digest', adopt.planDigest);
+  const held = await run('sync');
+  assert.ok(held.conflicts.some(s => s.includes('Semantic contract')));
+  const plan = await run('update', '--version', '2.1.0');
+  assert.equal(plan.migration.explicitReviewRequired, true);
+  await assert.rejects(run('update', '--version', '2.1.0', '--apply', '--plan-digest', 'wrong'), /digest/);
+  const result = await run('update', '--version', '2.1.0', '--apply', '--plan-digest', plan.planDigest);
+  assert.equal(result.applied, true);
+  assert.equal((await readAdoption(root, project)).templateVersion, '2.1.0');
+  assert.equal(await readFile(join(project, '.agents/workflows/autonomous-delivery/workflow.md'), 'utf8'), await readFile(join(root, 'templates/workflows/autonomous-delivery/2.1.0/workflow.md'), 'utf8'));
+});

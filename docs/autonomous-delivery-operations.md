@@ -307,3 +307,10 @@ the owner. Route urgent failures immediately through a supported channel.
 This view never sends messages, verifies receipt, assigns capacity or replaces
 a live stop. Use one parent relay if direct delivery is unsupported and the
 recipient cannot consume the shared record. Check delivery before resending.
+
+A changed record is also visible to its immediately preceding receivers, so
+reassignment and closure can retire stale local obligations. Read current
+responsibility before acting on an older transition. The 2.1.0 handbook changes
+a declared semantic source. Existing adopters require an independently reviewed
+explicit update preview and its exact digest. Automatic sync holds that update.
+All existing owner holds still apply.

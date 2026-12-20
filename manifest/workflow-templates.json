@@ -411,7 +411,7 @@
             }
           ],
           "releaseNotes": "Route authorized outcomes directly and coalesce receiver handoffs while preserving urgent exceptions.",
-          "migration": "Compatible handbook update. Preserve owner holds, local overrides and existing controllers. No dispatch or profile activation.",
+          "migration": "Explicit independently reviewed semantic handbook update required. Automatic sync holds this boundary. Preview update with exact plan digest. Preserve selected components, owner holds, overrides and historical controllers. No dispatch or profile activation.",
           "semanticContract": {
             "version": 2,
             "facets": [

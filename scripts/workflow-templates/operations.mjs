@@ -576,8 +576,9 @@ async function complete(config, state, project, target, actor) {
 export function inbox(state, reader, since) {
   assert(Number.isSafeInteger(since) && since >= 0 && since <= state.revision, 'Invalid inbox cursor');
   const batches = new Map();
+  const priorRecipients = new Map();
   for (const { sequence, type, id, record } of state.journal) {
-    if (sequence <= since || !['request', 'handoff', 'dependency'].includes(type)) continue;
+    if (!['request', 'handoff', 'dependency'].includes(type)) continue;
     const { status, owner } = record;
     let recipients;
     if (type === 'request') {
@@ -588,8 +589,10 @@ export function inbox(state, reader, since) {
     } else {
       recipients = [record.producer, record.consumer, record.next];
     }
-    if (!recipients.includes(reader)) continue;
     const key = type + '/' + id;
+    const previous = priorRecipients.get(key) ?? [];
+    priorRecipients.set(key, recipients);
+    if (sequence <= since || ![...recipients, ...previous].includes(reader)) continue;
     if (!batches.has(key)) batches.set(key, { type, id, events: [] });
     const batch = batches.get(key);
     batch.events.push({ sequence, status });
