@@ -102,6 +102,18 @@ test('fixed prompts bind nonce and expected assertions while embedding helper ou
   assert.ok(fresh.includes('mtime=0'));
 });
 
+test('source-carried helper reduces prompt bytes while requiring exact bytes before copying', () => {
+  const embedded = buildFreshVerification(plan,nonce);
+  const compact = buildFreshVerification({...plan,helperInSource:true},nonce);
+  const helper = readFileSync(new URL('./verify-runtime.sh',import.meta.url),'utf8').replace(/\r/g,'');
+  assert.ok(Buffer.byteLength(embedded)-Buffer.byteLength(compact)>2000);
+  assert.ok(compact.includes(sha(helper)));
+  assert.ok(compact.includes('sha256sum -c - || exit 1\ncp '));
+  assert.ok(!compact.includes(helper));
+  assert.ok(compact.includes('untouched.head/origin/branch/status'));
+  assert.ok(compact.includes('Do not fetch'));
+});
+
 test('probe retains full primary objects and independently verifies complete public key', () => {
   const original = probe(); const result = validateProbe(original,plan);
   assert.deepEqual(result.status,original.status); assert.deepEqual(result.rawDraft,original.draft);

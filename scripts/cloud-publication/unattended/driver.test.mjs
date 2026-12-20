@@ -116,10 +116,54 @@ test('a retained process lock is never retired based on PID or age', async t => 
   assert.equal(await readFile(resolve(f.config.stateDirectory, 'writer.lock'), 'utf8'), '{"pid":0,"nonce":"old"}');
 });
 
-test('unchanged source is not passed off as a new publication', async t => {
+test('same revision with a different saved baseline Start remains a genuine pending failure', async t => {
   const f = await fixture(t, { previousRevision: revision });
   assert.equal((await runLifecycle(f.config, f.adapters)).status, 'pending');
   assert.equal(f.calls.includes('inspect'), false);
+});
+
+test('a qualified first idle baseline creates no publication journal and a later exact successor still completes', async t => {
+  const f = await fixture(t, { revision: undefined });
+  const successor = structuredClone(f.discovery);
+  Object.assign(f.discovery, { revision: previous, start: 'Previous Start', startHash: previousStartHash });
+  f.discovery.checkout.revision = previous;
+  f.discovery.main.revision = previous;
+  f.discovery.ci.revision = previous;
+  f.discovery.review.revision = previous;
+  for (let idlePoll = 0; idlePoll < 2; idlePoll++) {
+    f.calls.length = 0;
+    const current = await runLifecycle(f.config, f.adapters);
+    assert.deepEqual(current, { status: 'current', phase: 'idle', revision: previous, idempotent: true,
+      evidencePath: 'owner-main-ci.json' });
+    assert.deepEqual(f.calls, ['discover']);
+    assert.deepEqual(await readdir(f.config.stateDirectory), []);
+  }
+  Object.assign(f.discovery, successor);
+  f.calls.length = 0;
+  const published = await runLifecycle(f.config, f.adapters);
+  assert.equal(published.status, 'verified');
+  assert.equal(published.publicationVersion, 'v2');
+  assert.equal(f.calls.filter(name => name === 'snapshot').length, 1);
+  assert.equal(f.calls.filter(name => name === 'verifyFresh').length, 1);
+  assert.equal((await f.journal()).predecessor, undefined);
+});
+
+test('an unqualified idle baseline remains pending and cannot silently unblock when main later advances', async t => {
+  const f = await fixture(t, { revision: undefined });
+  const successor = structuredClone(f.discovery);
+  Object.assign(f.discovery, { revision: previous, start: 'Previous Start', startHash: previousStartHash });
+  f.discovery.checkout.revision = previous;
+  f.discovery.main.revision = previous;
+  f.discovery.ci.revision = previous;
+  f.discovery.review.revision = previous;
+  f.discovery.review.decision = 'HOLD';
+  assert.equal((await runLifecycle(f.config, f.adapters)).status, 'pending');
+  const pendingBytes = await readFile(resolve(f.config.stateDirectory, 'journal.json'));
+  Object.assign(f.discovery, successor);
+  f.calls.length = 0;
+  assert.equal((await runLifecycle(f.config, f.adapters)).status, 'pending');
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(await readFile(resolve(f.config.stateDirectory, 'journal.json')), pendingBytes);
 });
 
 for (const [name, corrupt] of [

@@ -260,6 +260,13 @@ export async function runLifecycle(input, adapters) {
     await assertActive();
     initialDiscovery = await adapters.discover();
     const discovery = checkDiscovery(initialDiscovery, config);
+    // An independently qualified current baseline needs no publication attempt or journal.
+    if (!journal && discovery.revision === config.previousRevision) {
+      requireThat(discovery.startHash === config.previousStartHash, 'Current baseline Start differs from the declared saved baseline');
+      await assertActive();
+      return { status: 'current', phase: 'idle', revision: discovery.revision, idempotent: true,
+        evidencePath: discovery.ci.receipt };
+    }
     if (journal?.status === 'verified' && discovery.revision === journal.plan.revision) {
       requireThat(discovery.tree === journal.plan.tree && discovery.startHash === journal.plan.startHash &&
         discovery.reviewSha256 === journal.plan.reviewSha256, 'Accepted release inputs changed');

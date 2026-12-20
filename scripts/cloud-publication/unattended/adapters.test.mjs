@@ -66,6 +66,7 @@ async function fixture(t) {
       }
       if (argv[0] === 'ls-remote') return ok(state.main + '\trefs/heads/main\n');
       if (argv.includes('status')) return ok('');
+      if (argv[0] === 'ls-tree') return ok(''); // This predecessor predates the portable helper.
       if (argv[0] === 'show') return argv[1].endsWith(':scripts/cloud-publication/stage.sh')
         ? ok('set -euo pipefail\n# exact reviewed fixture helper\nprintf "%s\\n" "$1"\n')
         : ok((argv[1].startsWith(previous + ':') ? oldStart : start) + '\n');

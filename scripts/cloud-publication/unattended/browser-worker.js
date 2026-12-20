@@ -131,4 +131,3 @@ importScripts('target.js');
   };
   connect();
 })();
-

@@ -9,6 +9,7 @@ if($digest -ne $PlanDigest){throw 'Backup plan digest differs'}
 $plan=[Text.Encoding]::UTF8.GetString($planBytes)|ConvertFrom-Json
 $bridge=[IO.Path]::GetFullPath($plan.bridge)
 if((Get-Item -LiteralPath $bridge).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected bridge'}
+if((Get-FileHash -LiteralPath $plan.config).Hash -ne $plan.configHash){throw 'Configuration changed after installation'}
 $config=Get-Content -LiteralPath $plan.config -Raw|ConvertFrom-Json
 $writer=Join-Path $config.stateDirectory 'writer.lock'
 if(Test-Path -LiteralPath $writer){throw 'Active lifecycle or installer must retire'}
@@ -28,8 +29,16 @@ if(Test-Path -LiteralPath $scheduled){
 }
 if(-not $Apply){@{ready=$true;digest=$digest;retainedNewFiles=$true}|ConvertTo-Json;return}
 $lock=[IO.File]::Open($writer,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+$nonce=[guid]::NewGuid().ToString()
+$lockBytes=[Text.Encoding]::UTF8.GetBytes((@{nonce=$nonce;role='restore';pid=$PID}|ConvertTo-Json -Compress))
+$lock.Write($lockBytes,0,$lockBytes.Length);$lock.Flush($true)
 try{
-  if(Test-Path -LiteralPath $scheduled){Disable-ScheduledTask -TaskName $plan.task|Out-Null}
+  if(Test-Path -LiteralPath $scheduled){
+    # Freshness belongs inside the shared lock; an outside preview cannot authorize a changed task.
+    if((Export-ScheduledTask -TaskName $plan.task).Trim() -cne $expected.Trim()){throw 'Scheduler changed before restore'}
+    Disable-ScheduledTask -TaskName $plan.task|Out-Null
+    $disabledXml=(Export-ScheduledTask -TaskName $plan.task).Trim()
+  }
   foreach($entry in $plan.entries){
     if(-not $entry.oldHash){continue}
     $target=Join-Path $bridge $entry.path
@@ -41,6 +50,9 @@ try{
     if((Get-FileHash -LiteralPath $target).Hash -ne $entry.oldHash -or (Get-Acl -LiteralPath $target).Sddl -ne $entry.sddl){throw 'Restore readback failed'}
   }
   # The generated newer files remain as unreferenced recovery material. Nothing private is deleted.
-  if(Test-Path -LiteralPath $scheduled){Unregister-ScheduledTask -TaskName $plan.task -Confirm:$false}
+  if(Test-Path -LiteralPath $scheduled){
+    if((Export-ScheduledTask -TaskName $plan.task).Trim() -cne $disabledXml){throw 'Scheduler changed during restore; preserve it disabled or as found'}
+    Unregister-ScheduledTask -TaskName $plan.task -Confirm:$false
+  }
   @{ok=$true;digest=$digest;next='Reload the existing extension to resume its prior reviewed binding.'}|ConvertTo-Json
-}finally{$lock.Dispose();Remove-Item -LiteralPath $writer}
+}finally{$lock.Dispose();if((Get-Content -LiteralPath $writer -Raw|ConvertFrom-Json).nonce -eq $nonce){Remove-Item -LiteralPath $writer}}

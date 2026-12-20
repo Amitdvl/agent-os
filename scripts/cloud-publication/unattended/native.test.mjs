@@ -36,10 +36,10 @@ async function fixture(t,overrides={}){
   });
   t.after(async()=>{child.stdin.end();await new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('exit',resolve);});await rm(home,{recursive:true,force:true});});
   const job=async({reviewChange,admissionChange}={})=>{
-    const review={decision:'ACCEPT',independent:true,reviewer:'peer',tree:'b'.repeat(40),receipt:'original-review',...reviewChange};
+    const review={decision:'ACCEPT',independent:true,reviewer:'peer',revision:'a'.repeat(40),tree:'b'.repeat(40),receipt:'original-review',...reviewChange};
     const reviewFile=join(home,'review.json'),reviewBytes=JSON.stringify(review);
     await writeFile(reviewFile,reviewBytes);
-    const request={id:randomUUID(),operation:'publish',expiry:Date.now()+60000,plan:{task,revision:'a'.repeat(40)}};
+    const request={id:randomUUID(),operation:'publish',expiry:Date.now()+60000,plan:{task,revision:'a'.repeat(40),tree:'b'.repeat(40)}};
     const admission={id:request.id,decision:'GO',expires:request.expiry,setupUrl:task,revision:request.plan.revision,
       sourceConfig:'cfg',tree:review.tree,reviewFile,reviewSha256:hash(reviewBytes),planSha256:hash(JSON.stringify(request)),...admissionChange};
     await writeFile(join(home,request.id+'.admission.json'),JSON.stringify(admission));
@@ -84,4 +84,12 @@ test('a foreign setup URL is rejected before any job dispatch',async t=>{
   const exited=new Promise(resolve=>f.child.once('exit',resolve));
   f.send({type:'hello',url:task+'?other=1',protocol:6});
   assert.equal(await exited,3);
+});
+
+test('an accepted unrelated revision/tree cannot admit or authorize a publication',async t=>{
+  const f=await fixture(t),j=await f.job({reviewChange:{revision:'c'.repeat(40),tree:'d'.repeat(40)}});
+  f.send({type:'hello',url:task,protocol:6});
+  await new Promise(r=>setTimeout(r,100));
+  const result=JSON.parse(await readFile(join(f.home,j.id+'.result')));
+  assert.equal(result.ok,false);assert.equal(result.error,'admission');
 });

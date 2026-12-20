@@ -14,7 +14,9 @@ export async function requestBrowser(config,operation,plan,{assertActive=async()
   const id=randomUUID(),expiry=Date.now()+Math.min(config.browserTimeoutMs??720000,850000);
   const job={id,operation,plan:{...plan,task:config.setupUrl,expiry},expiry};
   const reviewBytes=await readFile(config.reviewFile),review=JSON.parse(reviewBytes);
-  if(review.decision!=='ACCEPT'||review.independent!==true||review.reviewer!==binding.reviewer)throw Error('independent review');
+  if(review.decision!=='ACCEPT'||review.independent!==true||review.reviewer!==binding.reviewer||
+    !/^[a-f0-9]{40}$/.test(plan.revision??'')||!/^[a-f0-9]{40}$/.test(plan.tree??'')||
+    review.revision!==plan.revision||review.tree!==plan.tree)throw Error('independent exact revision/tree review');
   const body=JSON.stringify(job);
   const admission={id,decision:'GO',expires:expiry,setupUrl:config.setupUrl,
     sourceConfig:config.sourceConfig,revision:plan.revision,tree:review.tree,

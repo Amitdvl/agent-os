@@ -124,14 +124,18 @@ export function buildFreshVerification(plan, nonce) {
   const shell = readFileSync(new URL('./verify-runtime.sh', import.meta.url), 'utf8').replace(/\r/g, '');
   const delimiter = 'AGENT_OS_HELPER_' + nonce.replace(/-/g, '_');
   requireThat(!shell.split('\n').includes(delimiter), 'Unsafe helper delimiter');
+  // Qualified releases carry this exact helper. Reuse its hash-checked bytes
+  // instead of sending the full program through every model context again.
+  const materialize = plan.helperInSource === true
+    ? `printf '%s  %s\\n' '${hash(shell)}' '/workspace/agent-os/scripts/cloud-publication/unattended/verify-runtime.sh' | sha256sum -c - || exit 1\ncp /workspace/agent-os/scripts/cloud-publication/unattended/verify-runtime.sh "$PRIVATE_HELPER"`
+    : `cat > "$PRIVATE_HELPER" <<'${delimiter}'\n${shell}${shell.endsWith('\n') ? '' : '\n'}${delimiter}`;
   return `Perform ONE bounded fresh restoration verification in this new task, exclusively for attempt ${nonce}. Do not fetch, pull, checkout, reset, edit the repository, install, publish, Apply, rerun Start, repair failures or retry checks. This is a tool verification task, with no zero-quota claim. Keep every original supported response/command/exit in this task.
 FIRST call supported environment_status and retain FULL original nonsecret structuredContent. Before executing any helper, capture four separate original read-only commands from /workspace/agent-os into untouched.head/origin/branch/status .stdout/.stderr/.exit: git --no-replace-objects rev-parse HEAD; git --no-replace-objects remote get-url origin; git --no-replace-objects symbolic-ref --short HEAD; git --no-replace-objects --no-optional-locks status --porcelain --untracked-files=all --ignored=traditional. Require exact ${plan.revision}, work, ${ORIGIN}, empty porcelain and exits0. Require connected/current sourceConfig ${JSON.stringify(plan.sourceConfig)}, equal source/latest versions different from ${JSON.stringify(plan.previousVersion)}${plan.publishedVersion ? ' and exactly ' + JSON.stringify(plan.publishedVersion) : ''}. Report actual mismatches and preserve failure; do not substitute expected strings. If this pristine gate fails, STOP and return failure originals, never mutate the checkout.
 Only after that gate passes, create one private directory outside the repository with umask077, write this exact reviewed helper to a file there, and run bash --noprofile --norc that temporary file ${plan.revision} ${nonce}. Preserve the helper invocation stdout/stderr/exit. The helper prints its receipt directory immediately; retain it even on failure. Execute this wrapper once:
 umask 077
 helper_dir=$(mktemp -d /tmp/agent-os-helper.XXXXXXXX)
 PRIVATE_HELPER="$helper_dir/verify-runtime.sh"
-cat > "$PRIVATE_HELPER" <<'${delimiter}'
-${shell}${shell.endsWith('\n') ? '' : '\n'}${delimiter}
+${materialize}
 helper_exit=0
 bash --noprofile --norc "$PRIVATE_HELPER" ${plan.revision} ${nonce} >"$helper_dir/helper.stdout" 2>"$helper_dir/helper.stderr" || helper_exit=$?
 printf '%s\\n' "$helper_exit" >"$helper_dir/helper.exit"

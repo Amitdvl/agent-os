@@ -246,6 +246,11 @@ export function createAdapters(input, dependencies = {}) {
     const proofReceipt = await record('trust-proof', { proof, reviewFile, reviewSha256: hash(reviewBytes) });
     const start = logical(await git(candidate, 'show', revision + ':templates/instructions/cloud-start.md'));
     const oldStart = logical(await git(candidate, 'show', config.previousRevision + ':templates/instructions/cloud-start.md'));
+    const helperPath = 'scripts/cloud-publication/unattended/verify-runtime.sh';
+    const helperPresent = (await git(candidate, 'ls-tree', revision, '--', helperPath)).trim();
+    const helperInSource = !!helperPresent &&
+      (await git(candidate, 'show', revision + ':' + helperPath)).replace(/\r/g, '') ===
+      (await readRegular(fileURLToPath(new URL('./verify-runtime.sh', import.meta.url)))).toString().replace(/\r/g, '');
     check(hash(oldStart) === config.previousStartHash, 'Previous committed Start differs from the declared baseline');
     stageScript = (await git(candidate, 'show', revision + ':scripts/cloud-publication/stage.sh')).replace(/\r\n/g, '\n');
     check(stageScript.startsWith('set -euo pipefail\n'), 'Reviewed staging helper is unavailable');
@@ -254,7 +259,7 @@ export function createAdapters(input, dependencies = {}) {
       main: { repository: REPO, branch: 'main', revision },
       ci: { revision, conclusion: 'success', ownerVerified: true, workflowVerified: true, receipt: proofReceipt,
         jobs: [{ platform: 'windows', conclusion: 'success' }, { platform: 'macos', conclusion: 'success' }] },
-      review, reviewSha256: hash(reviewBytes), start, startHash: hash(start), previousStartHash: hash(oldStart) };
+      review, reviewSha256: hash(reviewBytes), start, startHash: hash(start), previousStartHash: hash(oldStart), helperInSource };
     return clone(discovery);
   };
 
@@ -327,7 +332,7 @@ export function createAdapters(input, dependencies = {}) {
       saved.witness.applyDisabled === true, 'Dedicated snapshot publication is uncertain');
     primaryCache = undefined;
     const nonce = hash(plan.nonce + ':fresh').slice(0, 48);
-    const freshPlan = { ...plan, nonce };
+    const freshPlan = { ...plan, nonce, helperInSource: discovery.helperInSource };
     const prompt = freshBuilder(freshPlan, nonce);
     const response = await browser('verify-fresh', { ...uiPlan(freshPlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 720000 }, control);
     checkEnvelope(response, nonce, true);

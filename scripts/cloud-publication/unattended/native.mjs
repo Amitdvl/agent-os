@@ -37,6 +37,8 @@ function permitted(job){
       a.planSha256===hash(Buffer.from(JSON.stringify(job)))&&
       hash(review)===a.reviewSha256&&accepted.decision==='ACCEPT'&&
       accepted.independent===true&&accepted.reviewer===binding.reviewer&&
+      /^[a-f0-9]{40}$/.test(job.plan.revision??'')&&/^[a-f0-9]{40}$/.test(job.plan.tree??'')&&
+      accepted.revision===job.plan.revision&&accepted.tree===job.plan.tree&&
       accepted.tree===a.tree&&typeof accepted.receipt==='string'&&!!accepted.receipt;
   }catch{return false;}
 }

@@ -8,6 +8,34 @@ param(
 
 # Apply only the digest-bound package to the already registered, owner-scoped bridge.
 $ErrorActionPreference = 'Stop'
+# Compare task XML under the same writer lock used by lifecycle and installation.
+function Get-TaskXml {
+  $existing=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+  if($existing){return (Export-ScheduledTask -TaskName $name).Trim()}
+  return $null
+}
+# Refuse redirected private inputs, including redirected parent directories.
+function Assert-Regular([string]$Path){
+  $item=Get-Item -Force -LiteralPath $Path
+  if($item.PSIsContainer){throw 'Regular scheduler input required'}
+  while($item){
+    if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected scheduler input'}
+    $parent=Split-Path -Parent $item.FullName
+    if(-not $parent -or $parent -eq $item.FullName){break}
+    $item=Get-Item -Force -LiteralPath $parent
+  }
+}
+# Resolve registered executable shims to their actual file before binding its bytes and runtime PATH.
+function Resolve-Executable([string]$Path){
+  $item=Get-Item -Force -LiteralPath $Path
+  if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){
+    $target=$item.ResolveLinkTarget($true)
+    if(-not $target){throw 'Executable link cannot be resolved'}
+    $Path=$target.FullName
+  }
+  Assert-Regular $Path
+  return [IO.Path]::GetFullPath($Path)
+}
 $settings = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
 $bridge = [IO.Path]::GetFullPath($settings.bridge)
 $packageRoot = [IO.Path]::GetFullPath($Package)
@@ -26,9 +54,43 @@ if ($binding.task -ne $settings.setupUrl -or $binding.sourceConfig -ne $settings
 $name = 'Agent OS Cloud Publication'
 $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 if ($Schedule -and $task) { throw 'An existing scheduler needs a separately reviewed update plan' }
-$node = (Get-Command node.exe).Source
+$priorTaskXml=Get-TaskXml
+$node = Resolve-Executable (Get-Command node.exe).Source
 $cli = Join-Path $PSScriptRoot 'cli.mjs'
 foreach ($path in @($node,$cli,$Config)) { if ($path -match '["\r\n]') { throw 'Unsupported scheduler path' } }
+$scheduler=$null
+if($Schedule){
+  $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+  $guard=Join-Path $PSScriptRoot 'scheduler-guard.mjs'
+  $git=Resolve-Executable (Get-Command git.exe).Source
+  $powershell=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+  $gh=Resolve-Executable (Get-Command gh.exe).Source
+  $ssh=Resolve-Executable (Get-Command ssh.exe).Source
+  $keygen=Resolve-Executable (Get-Command ssh-keygen.exe).Source
+  foreach($path in @($node,$guard,$Config,$git,$powershell,$gh,$ssh,$keygen)){Assert-Regular $path}
+  $captured=& $node $guard capture $source ([IO.Path]::GetFullPath($Config)) $node $git $powershell $gh $ssh $keygen
+  if($LASTEXITCODE -ne 0){throw 'Exact clean detached scheduler source required'}
+  $binding=$captured|ConvertFrom-Json
+  $inputBytes=[Text.Encoding]::UTF8.GetBytes(($binding|ConvertTo-Json -Depth 12 -Compress))
+  $inputHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inputBytes)).ToLowerInvariant()
+  $inputPath=Join-Path $stateRoot ('scheduler-'+$inputHash+'.json')
+  $guardHash=(Get-FileHash -LiteralPath $guard).Hash
+  # The scheduled command itself authenticates the mutable guard and input before executing Node.
+  $quoted=@($inputPath,$inputHash,$node,$binding.tools.node.hash,$guard,$guardHash)|ForEach-Object{"'"+$_.Replace("'","''")+"'"}
+  $bootstrap='$ErrorActionPreference=''Stop'';$p=@('+($quoted -join ',')+');foreach($pair in @(@($p[0],$p[1]),@($p[2],$p[3]),@($p[4],$p[5]))){$i=Get-Item -Force -LiteralPath $pair[0];if($i.PSIsContainer -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($pair[0])))).Replace(''-'','''') -ne $pair[1]){throw ''Scheduler bootstrap drift''}};Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue;Remove-Item Env:NODE_PATH -ErrorAction SilentlyContinue;& $p[2] $p[4] $p[0] $p[1];exit $LASTEXITCODE'
+  $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($bootstrap))
+  $privateAcl=New-Object Security.AccessControl.FileSecurity
+  $privateAcl.SetAccessRuleProtection($true,$false)
+  $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+  $privateAcl.SetOwner($identity.User)
+  foreach($sid in @($identity.User,(New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'))){
+    $privateAcl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid,'FullControl','Allow')))
+  }
+  $privateSddl=$privateAcl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::All)
+  $scheduler=[ordered]@{binding=$binding;input=$inputPath;inputHash=$inputHash;inputSddl=$privateSddl;
+    executable=$powershell;arguments=('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+$encoded);
+    workingDirectory=$source;guardHash=$guardHash}
+}
 $files = @('native.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js')
 if(Test-Path -LiteralPath (Join-Path $packageRoot 'tunnel.json')) { $files += @('tunnel-proxy.mjs','tunnel.json','setup.ssh') }
 $entries = foreach ($relative in $files) {
@@ -46,7 +108,7 @@ $entries = foreach ($relative in $files) {
 }
 $plan = [ordered]@{version=1;bridge=$bridge;package=$packageRoot;config=[IO.Path]::GetFullPath($Config);
   configHash=(Get-FileHash -LiteralPath $Config).Hash;entries=@($entries);schedule=[bool]$Schedule;
-  task=$name;node=$node;cli=$cli;intervalMinutes=30;runLevel='Limited';user=[Security.Principal.WindowsIdentity]::GetCurrent().Name}
+  task=$name;node=$node;cli=$cli;scheduler=$scheduler;priorTaskXml=$priorTaskXml;intervalMinutes=30;runLevel='Limited';user=[Security.Principal.WindowsIdentity]::GetCurrent().Name}
 $bytes = [Text.Encoding]::UTF8.GetBytes(($plan | ConvertTo-Json -Depth 12 -Compress))
 $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 if (-not $Apply) { [ordered]@{plan=$plan;digest=$digest}|ConvertTo-Json -Depth 14; return }
@@ -63,6 +125,17 @@ $lockBytes = [Text.Encoding]::UTF8.GetBytes((@{nonce=$lockIdentity;role='install
 $mutex.Write($lockBytes,0,$lockBytes.Length)
 $mutex.Flush($true)
 try {
+  if((Get-TaskXml) -cne $priorTaskXml){throw 'Scheduler changed before installation'}
+  if((Get-FileHash -LiteralPath $Config).Hash -ne $plan.configHash){throw 'Configuration changed before installation'}
+  if($Schedule){
+    # Rebuild the entire binding under the writer lock, including source and executable byte identities.
+    $fresh=& $node $guard capture $source ([IO.Path]::GetFullPath($Config)) $node $git $powershell $gh $ssh $keygen
+    if($LASTEXITCODE -ne 0 -or (($fresh|ConvertFrom-Json|ConvertTo-Json -Depth 12 -Compress) -cne ($binding|ConvertTo-Json -Depth 12 -Compress))){throw 'Scheduler binding changed before installation'}
+    if(Test-Path -LiteralPath $inputPath){throw 'Private scheduler input already exists'}
+    [IO.File]::WriteAllBytes($inputPath,$inputBytes)
+    Set-Acl -LiteralPath $inputPath -AclObject $privateAcl
+    if((Get-FileHash -LiteralPath $inputPath).Hash.ToLowerInvariant() -ne $inputHash -or (Get-Acl -LiteralPath $inputPath).Sddl -ne $privateSddl){throw 'Private scheduler input readback failed'}
+  }
   foreach ($entry in $entries) {
     $source=Join-Path $packageRoot $entry.path
     $target=Join-Path $bridge $entry.path
@@ -79,15 +152,18 @@ try {
     if ((Get-FileHash -LiteralPath $target).Hash -ne $entry.newHash -or ($entry.sddl -and (Get-Acl -LiteralPath $target).Sddl -ne $entry.sddl)) { throw 'Installation readback failed' }
   }
   if ($Schedule) {
+    if((Get-TaskXml) -cne $priorTaskXml){throw 'Scheduler changed during installation'}
     $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
     $logon=New-ScheduledTaskTrigger -AtLogOn -User $user
     $timer=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 30)
-    $action=New-ScheduledTaskAction -Execute $node -Argument ('"'+$cli+'" run "'+[IO.Path]::GetFullPath($Config)+'"') -WorkingDirectory $PSScriptRoot
+    $action=New-ScheduledTaskAction -Execute $scheduler.executable -Argument $scheduler.arguments -WorkingDirectory $scheduler.workingDirectory
     $options=New-ScheduledTaskSettingsSet -Hidden -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
     $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $name -Action $action -Trigger @($logon,$timer) -Settings $options -Principal $principal | Out-Null
     $readback=Get-ScheduledTask -TaskName $name
-    if ($readback.Actions.Execute -ne $node -or $readback.Principal.RunLevel -ne 'Limited') { throw 'Scheduler readback failed' }
+    if ($readback.Actions.Count -ne 1 -or $readback.Actions.Execute -ne $scheduler.executable -or
+      $readback.Actions.Arguments -cne $scheduler.arguments -or $readback.Actions.WorkingDirectory -ne $scheduler.workingDirectory -or
+      $readback.Principal.RunLevel -ne 'Limited') { throw 'Scheduler readback failed' }
     Export-ScheduledTask -TaskName $name|Out-File (Join-Path $backup 'scheduled-task.xml') -Encoding utf8NoBOM
   }
   [ordered]@{ok=$true;digest=$digest;backup=$backup;scheduled=[bool]$Schedule;next='Reload the existing extension once, then qualify the installed pipeline.'}|ConvertTo-Json
