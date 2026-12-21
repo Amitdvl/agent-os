@@ -256,7 +256,6 @@ export async function setupOperation(document, {
         if (disabled(f.apply)) throw Error('Start Apply unavailable');
         if ((await readStart()).hash !== plan.hash) throw Error('pending Start drift');
       });
-      current = await state(['1 change']);
       if (disabled(current.apply)) throw Error('Start Apply unavailable');
       click(current.apply);
       await transition(async () => {

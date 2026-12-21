@@ -332,6 +332,23 @@ test('editor changes during final Save authorization remain unsaved',async()=>{
   assert.deepEqual(f.counts(),{saves:0,applies:0,publications:0});
 });
 
+test('Apply has no asynchronous state inspection after its final authority check',async()=>{
+  const f=fixture({actualShape:true});let authorizations=0,inspectedBeforeApply=false;
+  f.options.authorize=async phase=>{
+    if(phase==='apply-start'&&++authorizations===2){
+      f.document.defaultView.crypto={subtle:{digest:async(...args)=>{
+        const value=await webcrypto.subtle.digest(...args);
+        if(f.counts().applies===0){inspectedBeforeApply=true;f.status.ownText='Environment changed';f.fields.description.value='changed';}
+        return value;
+      }}};
+    }
+    return true;
+  };
+  await f.run('apply-start');
+  assert.equal(inspectedBeforeApply,false);assert.equal(authorizations,2);
+  assert.deepEqual(f.counts(),{saves:1,applies:1,publications:0});
+});
+
 test('same-operation caller plan changes are refused before its pending write', async () => {
   const f = fixture({start:'new'});
   f.options.authorize = async () => { f.plan.expiry += 1000; };
