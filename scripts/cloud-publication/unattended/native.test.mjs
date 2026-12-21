@@ -10,6 +10,16 @@ const hash=x=>createHash('sha256').update(x).digest('hex');
 const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
 const origin='chrome-extension://abcdefghijklmnopabcdefghijklmnop/';
 
+// Wait for the child-owned receipt, rather than assuming process startup fits 100 ms.
+async function resultFile(path){
+  const deadline=Date.now()+6000;
+  while(true){
+    try{return JSON.parse(await readFile(path));}
+    catch(error){if(error.code!=='ENOENT'||Date.now()>=deadline)throw error;}
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+}
+
 // Exercise actual native framing and on-disk revocation without a browser or account.
 async function fixture(t,overrides={}){
   const home=await mkdtemp(join(tmpdir(),'cloud-native-'));
@@ -59,16 +69,14 @@ test('native gate rechecks the original review and STOP at each real phase',asyn
   f.send({type:'authorize',id:j.id,requestId:'second',phase:'publish'});
   const denied=await f.next();assert.equal(denied.allowed,false);assert.equal(denied.phase,'publish');
   f.send({type:'result',id:j.id,ok:false,pending:true,error:'revoked'});
-  await new Promise(r=>setTimeout(r,100));
-  assert.equal(JSON.parse(await readFile(join(f.home,j.id+'.result'))).pending,true);
+  assert.equal((await resultFile(join(f.home,j.id+'.result'))).pending,true);
   assert.equal(await readFile(join(f.home,j.id+'.spent'),'utf8'),hash(JSON.stringify(j)));
 });
 
 test('a different reviewer or tampered admission never reaches the browser',async t=>{
   const f=await fixture(t),j=await f.job({reviewChange:{reviewer:'publisher'}});
   f.send({type:'hello',url:task,protocol:6});
-  await new Promise(r=>setTimeout(r,100));
-  const result=JSON.parse(await readFile(join(f.home,j.id+'.result')));
+  const result=await resultFile(join(f.home,j.id+'.result'));
   assert.equal(result.ok,false);assert.equal(result.error,'admission');
 });
 
@@ -89,7 +97,6 @@ test('a foreign setup URL is rejected before any job dispatch',async t=>{
 test('an accepted unrelated revision/tree cannot admit or authorize a publication',async t=>{
   const f=await fixture(t),j=await f.job({reviewChange:{revision:'c'.repeat(40),tree:'d'.repeat(40)}});
   f.send({type:'hello',url:task,protocol:6});
-  await new Promise(r=>setTimeout(r,100));
-  const result=JSON.parse(await readFile(join(f.home,j.id+'.result')));
+  const result=await resultFile(join(f.home,j.id+'.result'));
   assert.equal(result.ok,false);assert.equal(result.error,'admission');
 });

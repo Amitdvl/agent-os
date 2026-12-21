@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm,copyFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,copyFile,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -44,10 +44,27 @@ test('scheduled preview binds a quiet bootstrap and refuses a mutable or changed
   await writeFile(join(entry,'cli.mjs'),'export async function main(){return {status:"idle"}}\n');
   const git=(...args)=>execFileSync('git',['-c','core.autocrlf=false','-c','commit.gpgsign=false',...args],{cwd:source,encoding:'utf8',windowsHide:true,stdio:['pipe','pipe','pipe']});
   git('init');git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','fixture');git('checkout','--detach');
-  // Only the task-discovery cmdlet is mocked; no scheduler registration or invocation can occur in preview.
+  // All scheduler commands are in-memory mocks; apply exercises real private files and ACLs only.
   const script=join(entry,'install-windows.ps1'),quote=x=>"'"+x.replaceAll("'","''")+"'";
-  const command='function Get-ScheduledTask { return $null }; & '+quote(script)+' -Config '+quote(f.configPath)+' -Package '+quote(f.out)+' -Schedule';
-  const run=()=>execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',command],{encoding:'utf8',windowsHide:true,timeout:60000,maxBuffer:4<<20,stdio:['pipe','pipe','pipe']});
+  const mocks=`
+    $script:fixtureTask=$null;
+    function Save-FixtureTask { $script:fixtureTask|ConvertTo-Json -Depth 8|Set-Content -LiteralPath ${quote(join(f.root,'mock-task.json'))} }
+    function Get-ScheduledTask {
+      if($script:fixtureTask -and $script:fixtureTask.Settings.Enabled -and $global:failEnabledReadback){
+        $wrong=$script:fixtureTask|ConvertTo-Json -Depth 8|ConvertFrom-Json;$wrong.Principal.RunLevel='Highest';return $wrong
+      }
+      return $script:fixtureTask
+    }
+    function Export-ScheduledTask { return ('<Task id="owned-fixture"><Settings><Enabled>'+([bool]$script:fixtureTask.Settings.Enabled).ToString().ToLowerInvariant()+'</Enabled></Settings></Task>') }
+    function New-ScheduledTaskTrigger { return [pscustomobject]@{fixture=$true} }
+    function New-ScheduledTaskSettingsSet { param([switch]$Disable); return [pscustomobject]@{Enabled=(-not $Disable)} }
+    function New-ScheduledTaskAction { param($Execute,$Argument,$WorkingDirectory); return [pscustomobject]@{Execute=$Execute;Arguments=$Argument;WorkingDirectory=$WorkingDirectory} }
+    function New-ScheduledTaskPrincipal { param($UserId,$LogonType,$RunLevel); return [pscustomobject]@{UserId=$UserId;LogonType=$LogonType;RunLevel=$RunLevel} }
+    function Register-ScheduledTask { param($TaskName,$Action,$Trigger,$Settings,$Principal); $script:fixtureTask=[pscustomobject]@{Actions=@($Action);Principal=$Principal;Settings=$Settings};Save-FixtureTask }
+    function Enable-ScheduledTask { $script:fixtureTask.Settings.Enabled=$true;Save-FixtureTask }
+    function Disable-ScheduledTask { $script:fixtureTask.Settings.Enabled=$false;Save-FixtureTask }
+  `;
+  const run=(extra='',input=f,injection='')=>execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',mocks+';'+injection+'; & '+quote(script)+' -Config '+quote(input.configPath)+' -Package '+quote(input.out)+' -Schedule'+extra],{encoding:'utf8',windowsHide:true,timeout:60000,maxBuffer:4<<20,stdio:['pipe','pipe','pipe']});
   const preview=JSON.parse(run()),scheduled=preview.plan.scheduler;
   assert.equal(scheduled.binding.revision,git('rev-parse','HEAD').trim());
   assert.equal(scheduled.binding.leaves.length,3);
@@ -67,10 +84,31 @@ test('scheduled preview binds a quiet bootstrap and refuses a mutable or changed
   assert.throws(launch,/Scheduler bootstrap drift/);
   await writeFile(join(entry,'scheduler-guard.mjs'),originalGuard);
   await writeFile(join(entry,'cli.mjs'),'throw Error("changed source")');
-  assert.throws(run,/clean detached scheduler source required/);
+  assert.throws(()=>run(),/clean detached scheduler source required/);
   git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','changed');
   const changed=JSON.parse(run());assert.notEqual(changed.digest,preview.digest);
-  git('checkout','-b','mutable');assert.throws(run,/clean detached scheduler source required/);
+  git('checkout','-b','mutable');assert.throws(()=>run(),/clean detached scheduler source required/);
+  git('checkout','--detach');
+  // A post-enable assertion failure must retain exact recovery XML and retire the owned task disabled.
+  const failed=await fixture(t),failedPreview=JSON.parse(run('',failed));
+  await writeFile(failed.config.toolReviewFile,JSON.stringify({decision:'ACCEPT',independent:true,reviewer:'peer',planDigest:failedPreview.digest}));
+  assert.throws(()=>run(' -Apply -PlanDigest '+quote(failedPreview.digest),failed,'$global:failEnabledReadback=$true'),/Scheduler readback failed/);
+  assert.equal(JSON.parse(await readFile(join(f.root,'mock-task.json'))).Settings.Enabled,false);
+  const failureBackup=join(failed.stateDirectory,(await readdir(failed.stateDirectory)).find(x=>x.startsWith('installation-')));
+  assert.match(await readFile(join(failureBackup,'scheduled-task.registered.xml'),'utf8'),/<Enabled>false/);
+  assert.match(await readFile(join(failureBackup,'scheduled-task.enabled.xml'),'utf8'),/<Enabled>true/);
+  assert.match(await readFile(join(failureBackup,'scheduled-task.xml'),'utf8'),/<Enabled>false/);
+  assert.equal(JSON.parse(await readFile(join(failureBackup,'scheduler-recovery.json'))).status,'owned-task-disabled');
+  // This reaches the second guard capture under writer.lock after package-entry enumeration.
+  await writeFile(f.config.toolReviewFile,JSON.stringify({decision:'ACCEPT',independent:true,reviewer:'peer',planDigest:changed.digest}));
+  const applied=JSON.parse(run(' -Apply -PlanDigest '+quote(changed.digest)));
+  assert.equal(applied.ok,true);assert.equal(applied.scheduled,true);
+  const savedPlan=JSON.parse(await readFile(join(applied.backup,'plan.json')));
+  assert.equal(savedPlan.scheduler.workingDirectory,source);
+  assert.equal(savedPlan.scheduler.binding.source,source);
+  assert.match(await readFile(join(applied.backup,'scheduled-task.xml'),'utf8'),/<Enabled>true/);
+  assert.equal(await readFile(join(f.bridge,'native.mjs'),'utf8'),await readFile(join(f.out,'native.mjs'),'utf8'));
+  await assert.rejects(readFile(join(f.stateDirectory,'writer.lock')),{code:'ENOENT'});
 });
 
 test('Windows installer previews and applies only reviewed hashes in an owned temporary bridge',{
@@ -96,4 +134,32 @@ test('Windows installer previews and applies only reviewed hashes in an owned te
   assert.equal(restored.ok,true);
   assert.equal(await readFile(join(f.bridge,'native.mjs'),'utf8'),'original native bytes');
   assert.equal(await readFile(join(f.bridge,'binding.json'),'utf8'),'original binding bytes');
+});
+
+test('partial file-copy failure restores changed prior leaves while tolerating only absent new leaves',{
+  skip:process.platform!=='win32'?'Windows ACL APIs are platform-specific':false
+},async t=>{
+  const f=await fixture(t),quote=x=>"'"+x.replaceAll("'","''")+"'";
+  const installer=fileURLToPath(new URL('install-windows.ps1',import.meta.url));
+  const command='& '+quote(installer)+' -Config '+quote(f.configPath)+' -Package '+quote(f.out);
+  const run=code=>execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',code],{encoding:'utf8',windowsHide:true,timeout:60000,maxBuffer:4<<20,stdio:['pipe','pipe','pipe']});
+  const preview=JSON.parse(run(command));
+  await writeFile(f.config.toolReviewFile,JSON.stringify({decision:'ACCEPT',independent:true,reviewer:'peer',planDigest:preview.digest}));
+  const injection="function Copy-Item { param($LiteralPath,$Destination); if($Destination -match '[\\\\/]extension[\\\\/]target\\.js$'){throw 'Injected target copy failure'}; Microsoft.PowerShell.Management\\Copy-Item -LiteralPath $LiteralPath -Destination $Destination }; ";
+  assert.throws(()=>run(injection+command+' -Apply -PlanDigest '+quote(preview.digest)),/Injected target copy failure/);
+  const backup=join(f.stateDirectory,(await readdir(f.stateDirectory)).find(x=>x.startsWith('installation-')));
+  assert.equal(await readFile(join(f.bridge,'native.mjs'),'utf8'),await readFile(join(f.out,'native.mjs'),'utf8'));
+  assert.equal(await readFile(join(f.bridge,'binding.json'),'utf8'),await readFile(join(f.out,'binding.json'),'utf8'));
+  const missing=join(f.bridge,'extension','target.js');await assert.rejects(readFile(missing),{code:'ENOENT'});
+  const restore=fileURLToPath(new URL('restore-windows.ps1',import.meta.url));
+  const restoreCommand='& '+quote(restore)+' -Backup '+quote(backup)+' -PlanDigest '+quote(preview.digest)+' -Apply';
+  await writeFile(missing,'unknown third value');
+  assert.throws(()=>run(restoreCommand),/Unknown live value must be preserved/);
+  assert.equal(await readFile(missing,'utf8'),'unknown third value');
+  await rm(missing);
+  assert.equal(JSON.parse(run(restoreCommand)).ok,true);
+  assert.equal(await readFile(join(f.bridge,'native.mjs'),'utf8'),'original native bytes');
+  assert.equal(await readFile(join(f.bridge,'binding.json'),'utf8'),'original binding bytes');
+  await assert.rejects(readFile(missing),{code:'ENOENT'});
+  await assert.rejects(readFile(join(f.stateDirectory,'writer.lock')),{code:'ENOENT'});
 });

@@ -106,6 +106,13 @@
           const hashText = async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(n=>n.toString(16).padStart(2,'0')).join('');
           if(fresh && (typeof p.text!=='string' || !/^[a-f0-9]{64}$/.test(p.hash) || await hashText(logical(p.text))!==p.hash))throw Error('invalid fresh Start binding');
           idle();
+          // Narrow owner windows can hide the composer behind the setup panel.
+          // Close only this owned task's unchanged panel before sending a probe.
+          if(!fresh && all('[role="tabpanel"][aria-label="Cloud environment"]').length) {
+            await authorize('show-composer'); idle();
+            click(control('button','Close panel'));
+            await wait(()=>!all('[role="tabpanel"][aria-label="Cloud environment"]').length);
+          }
           if(fresh) {
             if(location.href!=='https://chatgpt.com/')throw Error('fresh launch not root');
             await authorize('select-environment'); idle(); click(control('button','Location'));
@@ -117,8 +124,20 @@
           }
           const compose=()=>one(all('[role="textbox"],textarea').filter(el=>label(el)===(fresh?'Do anything':'Ask for follow-up changes') || el.getAttribute('placeholder')===(fresh?'Do anything':'Ask for follow-up changes')), 'owned composer');
           idle(); const field=compose();
-          const content=el=>typeof el.value==='string'?el.value:el.innerText;
+          const content=el=>{
+            if(typeof el.value==='string')return el.value;
+            // The product renders a suggested follow-up inside an otherwise
+            // empty editor as an inert, aria-hidden widget. It is not a draft.
+            const ghost='[data-cumberbatch][inert][aria-hidden="true"][contenteditable="false"]';
+            if(el.querySelector?.(ghost)&&el.querySelectorAll('[data-empty-paragraph="true"]').length===1){
+              const copy=el.cloneNode(true);copy.querySelectorAll(ghost).forEach(node=>node.remove());
+              if(!copy.textContent.trim())return '';
+            }
+            return el.innerText;
+          };
           if(content(field).trim())throw Error('nonempty composer');
+          const modelAssignment=label(one(all('button').filter(el=>/^GPT-/.test(label(el))),'model assignment'));
+          if(modelAssignment!=='GPT-6.3 Astra Medium')throw Error('unsupported model assignment; retain pending');
           const existing=new Set(all(RESPONSE));
           await authorize(fresh?'send-verification':'send-probe'); idle();
           if(compose()!==field||content(field).trim())throw Error('composer changed during authorization');
@@ -143,14 +162,17 @@
           const payload=JSON.parse(text);
           if(payload.nonce!==p.nonce)throw Error('response nonce mismatch');
           guard();
-          result={rawResponse,payload,taskUrl:location.href,responseId:response.id||response.getAttribute('data-completed-response-item'),task:response.getAttribute('data-response-annotation-conversation'),turn:response.getAttribute('data-response-annotation-turn')};
+          result={rawResponse,payload,modelAssignment,taskUrl:location.href,responseId:response.id||response.getAttribute('data-completed-response-item'),task:response.getAttribute('data-response-annotation-conversation'),turn:response.getAttribute('data-response-annotation-turn')};
           if(!result.responseId||!result.turn)throw Error('missing response identity');
           if(fresh) {
             // Read the restored panel directly, independently of model output.
             // Never close a preexisting modal or apply an existing draft.
             idle();
             const panelSelector='[role="tabpanel"][aria-label="Cloud environment"]';
-            if(!all(panelSelector).length)click(control('button','agent-os'));
+            if(!all(panelSelector).length) {
+              const openers=all('button').filter(el=>label(el)==='Open environment panel');
+              click(openers.length?one(openers,'fresh environment launcher'):control('button','agent-os'));
+            }
             const panel=await wait(()=>{const panels=all(panelSelector);if(panels.length>1)throw Error('ambiguous fresh panel');return panels[0];});
             const panelButton=name=>one(all('button',panel).filter(el=>label(el)===name),name);
             const panelState=()=>{

@@ -20,6 +20,9 @@ The supported product does not expose every required primary Cloud field through
 local CLI. Bounded automatic Cloud turns provide those fields and the fresh restoration
 capture. The adapter caches unchanged primary observations for at most five minutes and
 invalidates that cache after Apply. Same-release native polls start no model task.
+Before either automatic turn, the browser checks the visible assignment is
+GPT-6.3 Astra Medium. An unavailable or different assignment leaves the operation
+pending before sending a prompt. The original browser receipt retains the readback.
 When the verified target contains the exact reviewed verification helper, the
 fresh task uses its hash-checked source file. Older targets receive the embedded
 helper for qualification. This avoids repeatedly transmitting the program while

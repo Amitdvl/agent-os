@@ -49,7 +49,7 @@ test('fresh root tab is assigned only after owned creation; navigation and disco
  assert.match(r2.native.messages.at(-1).error,/disconnected/);
 });
 const nonce='a'.repeat(32);
-async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,existing=false,activeTurn=false,nonempty=false,wrongHash=false,navigate=false}={}) {
+async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,existing=false,activeTurn=false,nonempty=false,wrongHash=false,navigate=false,panel=false}={}) {
  const results=[],listeners=new Map();let reads=0,inserts=0,sends=0;
  const elem=(label,extra={})=>({innerText:label,textContent:label,getClientRects:()=>[{}],getAttribute:n=>n==='aria-label'?label:null,...extra});
  const field=elem(nonempty?'user draft':'',{getAttribute:n=>n==='aria-label'?'Ask for follow-up changes':null,focus(){}});
@@ -58,8 +58,9 @@ async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,e
  const response=elem('',{id:'message-1',getAttribute:n=>({'data-response-annotation-conversation':task.split('/').at(-1),'data-response-annotation-turn':'turn-1'})[n],querySelectorAll:()=>[inner]});
  const location={href:task};
  const send=elem('Send',{click(){sends++;if(navigate)location.href='https://chatgpt.com/settings';}});
+ const close=elem('Close panel',{click(){panel=false;}});
  const document={addEventListener(n,fn){listeners.set(n,fn);},removeEventListener(n){listeners.delete(n);},
-  querySelectorAll(selector){reads++;if(selector==='button')return activeTurn?[send,elem('Stop')]:[send];if(selector==='[role="textbox"],textarea')return [field];if(selector.startsWith('[data-final-response'))return (existing||sends)?[response]:[];return [];},
+  querySelectorAll(selector){reads++;if(selector==='button')return activeTurn?[send,elem('Stop')]:panel?[close,send]:[send,elem('GPT-6.3 Astra Medium')];if(selector==='[role="tabpanel"][aria-label="Cloud environment"]')return panel?[elem('Cloud environment')]:[];if(selector==='[role="textbox"],textarea')return panel?[]:[field];if(selector.startsWith('[data-final-response'))return (existing||sends)?[response]:[];return [];},
   execCommand(_c,_u,text){inserts++;field.innerText=text;return true;}};
  const port={onMessage:event(),onDisconnect:event(),postMessage(m){
   if(m.type==='authorize')queueMicrotask(()=>{if(activity)listeners.get('keydown')?.({isTrusted:true});void port.onMessage.fire({...m,type:'authorization',allowed:!deny});});
@@ -78,7 +79,7 @@ async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,e
  const expiry=Date.now()+80;
  const pending=port.onMessage.fire({type:'request',id:'probe2',operation:'probe',expiry,plan:{task,expiry,nonce,prompt,promptHash:wrongHash?'0'.repeat(64):createHash('sha256').update(prompt).digest('hex')}});
  const keepalive=setTimeout(()=>{},150);await pending;clearTimeout(keepalive);timers.forEach(clearTimeout);
- return {results,reads,inserts,sends};
+ return {results,reads,inserts,sends,panel};
 }
 test('unassigned content never reads DOM',async()=>{const r=await probe({assigned:false});assert.equal(r.reads,0);assert.equal(r.inserts,0);});
 test('authorized probe returns full original text and task/turn identities',async()=>{
@@ -87,6 +88,10 @@ test('authorized probe returns full original text and task/turn identities',asyn
 });
 test('native denial and trusted activity stop before insertion or send',async()=>{
  for(const args of [{deny:true},{activity:true}]){const r=await probe(args);assert.equal(r.inserts,0);assert.equal(r.sends,0);assert.equal(r.results.at(-1).pending,true);}
+});
+test('an owned setup panel hiding a narrow composer closes before the single probe send',async()=>{
+ const r=await probe({panel:true});assert.equal(r.panel,false);assert.equal(r.sends,1);assert.equal(r.results.at(-1).ok,true);
+ const denied=await probe({panel:true,deny:true});assert.equal(denied.panel,true);assert.equal(denied.sends,0);
 });
 test('wrong nonce and preexisting assistant result cannot qualify',async()=>{
  for(const args of [{wrongNonce:true},{existing:true}]){const r=await probe(args);assert.equal(r.results.at(-1).ok,false);assert.equal(r.results.at(-1).pending,true);}
@@ -131,7 +136,7 @@ async function freshRead({wrongStart=false,enabledApply=false,wrongRepo=false,ex
  const response=elem('',{id:'new-response',getAttribute:n=>({'data-response-annotation-conversation':uuid,'data-response-annotation-turn':'fresh-turn'})[n],querySelectorAll:()=>[elem(raw)]});
  const send=elem('Send',{click(){sent=true;location.href='https://chatgpt.com/local/client-new-thread:'+uuid;queueMicrotask(()=>{location.href=url;});}});
  const document={addEventListener(){},removeEventListener(){},execCommand(_c,_u,value){field.innerText=value;return true;},querySelectorAll(selector){
-  if(selector==='button')return [send,locationButton,open];
+  if(selector==='button')return [send,locationButton,open,elem('GPT-6.3 Astra Medium')];
   if(selector==='[role="menuitem"]')return menu?[cloud,entry]:[];
   if(selector==='[role="textbox"],textarea')return [field];
   if(selector==='[role="dialog"]')return modal?[dialog]:[];

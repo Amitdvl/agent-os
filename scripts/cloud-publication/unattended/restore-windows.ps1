@@ -16,10 +16,14 @@ if(Test-Path -LiteralPath $writer){throw 'Active lifecycle or installer must ret
 foreach($entry in $plan.entries){
   if($entry.path -notin @('native.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','tunnel-proxy.mjs','tunnel.json','setup.ssh')){throw 'Unexpected restore target'}
   $target=Join-Path $bridge $entry.path
+  if(-not (Test-Path -LiteralPath $target)){
+    if($entry.oldHash){throw 'Missing prior file must be preserved for investigation'}
+    continue
+  }
   if((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected target'}
   $current=(Get-FileHash -LiteralPath $target).Hash
   if($current -ne $entry.newHash -and $current -ne $entry.oldHash){throw 'Unknown live value must be preserved'}
-  if($entry.oldHash -and (Get-FileHash -LiteralPath (Join-Path $backupRoot $entry.path)).Hash -ne $entry.oldHash){throw 'Backup bytes changed'}
+  if($entry.oldHash -and $current -ne $entry.oldHash -and (Get-FileHash -LiteralPath (Join-Path $backupRoot $entry.path)).Hash -ne $entry.oldHash){throw 'Backup bytes changed'}
 }
 $scheduled=Join-Path $backupRoot 'scheduled-task.xml'
 if(Test-Path -LiteralPath $scheduled){
@@ -43,6 +47,7 @@ try{
     if(-not $entry.oldHash){continue}
     $target=Join-Path $bridge $entry.path
     $current=(Get-FileHash -LiteralPath $target).Hash
+    if($current -eq $entry.oldHash){continue}
     if($current -ne $entry.newHash -and $current -ne $entry.oldHash){throw 'Live file changed during restore'}
     Copy-Item -LiteralPath (Join-Path $backupRoot $entry.path) -Destination $target
     $acl=Get-Acl -LiteralPath $target

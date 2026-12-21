@@ -14,6 +14,18 @@ function Get-TaskXml {
   if($existing){return (Export-ScheduledTask -TaskName $name).Trim()}
   return $null
 }
+# Compare the full task document while allowing only the intended enabled-state transition.
+function Task-EnabledXml([string]$Xml,[bool]$Enabled){
+  $document=[xml]$Xml
+  $document.Task.Settings.Enabled=$Enabled.ToString().ToLowerInvariant()
+  return $document.OuterXml
+}
+# Validate the planned action before activating an initially disabled task.
+function Assert-SchedulerTask($Task,[bool]$Enabled){
+  if($Task.Actions.Count -ne 1 -or $Task.Actions.Execute -ne $scheduler.executable -or
+    $Task.Actions.Arguments -cne $scheduler.arguments -or $Task.Actions.WorkingDirectory -ne $scheduler.workingDirectory -or
+    $Task.Principal.RunLevel -ne 'Limited' -or $Task.Settings.Enabled -ne $Enabled){throw 'Scheduler readback failed'}
+}
 # Refuse redirected private inputs, including redirected parent directories.
 function Assert-Regular([string]$Path){
   $item=Get-Item -Force -LiteralPath $Path
@@ -60,7 +72,7 @@ $cli = Join-Path $PSScriptRoot 'cli.mjs'
 foreach ($path in @($node,$cli,$Config)) { if ($path -match '["\r\n]') { throw 'Unsupported scheduler path' } }
 $scheduler=$null
 if($Schedule){
-  $source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+  $schedulerSource=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
   $guard=Join-Path $PSScriptRoot 'scheduler-guard.mjs'
   $git=Resolve-Executable (Get-Command git.exe).Source
   $powershell=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -68,7 +80,7 @@ if($Schedule){
   $ssh=Resolve-Executable (Get-Command ssh.exe).Source
   $keygen=Resolve-Executable (Get-Command ssh-keygen.exe).Source
   foreach($path in @($node,$guard,$Config,$git,$powershell,$gh,$ssh,$keygen)){Assert-Regular $path}
-  $captured=& $node $guard capture $source ([IO.Path]::GetFullPath($Config)) $node $git $powershell $gh $ssh $keygen
+  $captured=& $node $guard capture $schedulerSource ([IO.Path]::GetFullPath($Config)) $node $git $powershell $gh $ssh $keygen
   if($LASTEXITCODE -ne 0){throw 'Exact clean detached scheduler source required'}
   $binding=$captured|ConvertFrom-Json
   $inputBytes=[Text.Encoding]::UTF8.GetBytes(($binding|ConvertTo-Json -Depth 12 -Compress))
@@ -83,13 +95,16 @@ if($Schedule){
   $privateAcl.SetAccessRuleProtection($true,$false)
   $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
   $privateAcl.SetOwner($identity.User)
+  $privateAcl.SetGroup((Get-Acl -LiteralPath $stateRoot).GetGroup([Security.Principal.SecurityIdentifier]))
   foreach($sid in @($identity.User,(New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'))){
     $privateAcl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid,'FullControl','Allow')))
   }
-  $privateSddl=$privateAcl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::All)
+  # NTFS retains the auto-inherited marker when replacing a newly created file's inherited ACL.
+  $privateSddl=$privateAcl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::All).Replace('D:P','D:PAI')
+  $privateAcl.SetSecurityDescriptorSddlForm($privateSddl)
   $scheduler=[ordered]@{binding=$binding;input=$inputPath;inputHash=$inputHash;inputSddl=$privateSddl;
     executable=$powershell;arguments=('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+$encoded);
-    workingDirectory=$source;guardHash=$guardHash}
+    workingDirectory=$schedulerSource;guardHash=$guardHash}
 }
 $files = @('native.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js')
 if(Test-Path -LiteralPath (Join-Path $packageRoot 'tunnel.json')) { $files += @('tunnel-proxy.mjs','tunnel.json','setup.ssh') }
@@ -129,7 +144,7 @@ try {
   if((Get-FileHash -LiteralPath $Config).Hash -ne $plan.configHash){throw 'Configuration changed before installation'}
   if($Schedule){
     # Rebuild the entire binding under the writer lock, including source and executable byte identities.
-    $fresh=& $node $guard capture $source ([IO.Path]::GetFullPath($Config)) $node $git $powershell $gh $ssh $keygen
+    $fresh=& $node $guard capture $schedulerSource ([IO.Path]::GetFullPath($Config)) $node $git $powershell $gh $ssh $keygen
     if($LASTEXITCODE -ne 0 -or (($fresh|ConvertFrom-Json|ConvertTo-Json -Depth 12 -Compress) -cne ($binding|ConvertTo-Json -Depth 12 -Compress))){throw 'Scheduler binding changed before installation'}
     if(Test-Path -LiteralPath $inputPath){throw 'Private scheduler input already exists'}
     [IO.File]::WriteAllBytes($inputPath,$inputBytes)
@@ -157,20 +172,44 @@ try {
     $logon=New-ScheduledTaskTrigger -AtLogOn -User $user
     $timer=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 30)
     $action=New-ScheduledTaskAction -Execute $scheduler.executable -Argument $scheduler.arguments -WorkingDirectory $scheduler.workingDirectory
-    $options=New-ScheduledTaskSettingsSet -Hidden -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
+    $options=New-ScheduledTaskSettingsSet -Disable -Hidden -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
     $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $name -Action $action -Trigger @($logon,$timer) -Settings $options -Principal $principal | Out-Null
+    $ownedTaskXml=(Export-ScheduledTask -TaskName $name).Trim()
+    $ownedTaskXml|Out-File (Join-Path $backup 'scheduled-task.registered.xml') -Encoding utf8NoBOM
+    $ownedTaskXml|Out-File (Join-Path $backup 'scheduled-task.xml') -Encoding utf8NoBOM
     $readback=Get-ScheduledTask -TaskName $name
-    if ($readback.Actions.Count -ne 1 -or $readback.Actions.Execute -ne $scheduler.executable -or
-      $readback.Actions.Arguments -cne $scheduler.arguments -or $readback.Actions.WorkingDirectory -ne $scheduler.workingDirectory -or
-      $readback.Principal.RunLevel -ne 'Limited') { throw 'Scheduler readback failed' }
-    Export-ScheduledTask -TaskName $name|Out-File (Join-Path $backup 'scheduled-task.xml') -Encoding utf8NoBOM
+    Assert-SchedulerTask $readback $false
+    if((Get-TaskXml) -cne $ownedTaskXml){throw 'Scheduler changed before activation'}
+    $expectedEnabledXml=Task-EnabledXml $ownedTaskXml $true
+    Enable-ScheduledTask -TaskName $name|Out-Null
+    $enabledTaskXml=(Export-ScheduledTask -TaskName $name).Trim()
+    if(([xml]$enabledTaskXml).OuterXml -cne $expectedEnabledXml){throw 'Scheduler changed during activation'}
+    $enabledTaskXml|Out-File (Join-Path $backup 'scheduled-task.enabled.xml') -Encoding utf8NoBOM
+    Assert-SchedulerTask (Get-ScheduledTask -TaskName $name) $true
+    $enabledTaskXml|Out-File (Join-Path $backup 'scheduled-task.xml') -Encoding utf8NoBOM
   }
   [ordered]@{ok=$true;digest=$digest;backup=$backup;scheduled=[bool]$Schedule;next='Reload the existing extension once, then qualify the installed pipeline.'}|ConvertTo-Json
 } catch {
   # Do not overwrite a concurrent or partial third value. The exact originals remain recoverable.
-  $_ |Out-String|Out-File (Join-Path $backup 'failure.txt') -Encoding utf8NoBOM
-  throw
+  $failure=$_
+  $failure|Out-String|Out-File (Join-Path $backup 'failure.txt') -Encoding utf8NoBOM
+  if($ownedTaskXml){
+    try{
+      $observedTaskXml=Get-TaskXml
+      $knownEnabled=$expectedEnabledXml -and $observedTaskXml -and ([xml]$observedTaskXml).OuterXml -ceq $expectedEnabledXml
+      if($observedTaskXml -ceq $ownedTaskXml -or $knownEnabled){
+        if(([xml]$observedTaskXml).Task.Settings.Enabled -eq 'true'){Disable-ScheduledTask -TaskName $name|Out-Null}
+        $disabledTaskXml=Get-TaskXml
+        if(([xml]$disabledTaskXml).OuterXml -cne (Task-EnabledXml $ownedTaskXml $false)){throw 'Scheduler drift during failure recovery'}
+        $disabledTaskXml|Out-File (Join-Path $backup 'scheduled-task.xml') -Encoding utf8NoBOM
+        @{status='owned-task-disabled';xml=$disabledTaskXml}|ConvertTo-Json|Out-File (Join-Path $backup 'scheduler-recovery.json') -Encoding utf8NoBOM
+      }else{
+        @{status='unknown-task-preserved';xml=$observedTaskXml}|ConvertTo-Json|Out-File (Join-Path $backup 'scheduler-recovery.json') -Encoding utf8NoBOM
+      }
+    }catch{$_|Out-String|Out-File (Join-Path $backup 'scheduler-recovery-failure.txt') -Encoding utf8NoBOM}
+  }
+  throw $failure
 } finally {
   $mutex.Dispose()
   if ((Get-Content -LiteralPath $writer -Raw|ConvertFrom-Json).nonce -eq $lockIdentity) { Remove-Item -LiteralPath $writer }

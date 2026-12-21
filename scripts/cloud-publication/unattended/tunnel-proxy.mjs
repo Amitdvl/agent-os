@@ -10,7 +10,9 @@ const execute=promisify(execFile);
 export async function resolveTunnel(binding,run=execute){
   if(binding.packageFamily!=='OpenAI.Codex_2p2nqsd0c76g0')throw Error('Unapproved app package family');
   const script="$p=@(Get-AppxPackage -Name OpenAI.Codex);if($p.Count -ne 1){throw 'ambiguous package'};@{family=$p[0].PackageFamilyName;root=$p[0].InstallLocation;signature=$p[0].SignatureKind.ToString();status=$p[0].Status.ToString()}|ConvertTo-Json -Compress";
-  const result=await run('pwsh',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:15000,maxBuffer:65536});
+  // Use the same Windows-owned PowerShell executable bound by the scheduler.
+  const powershell=join(process.env.SystemRoot??'C:/Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+  const result=await run(powershell,['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:15000,maxBuffer:65536});
   const p=JSON.parse(result.stdout);
   if(p.family!==binding.packageFamily||p.signature!=='Store'||p.status!=='Ok'||!isAbsolute(p.root))throw Error('App package identity unavailable');
   const file=join(p.root,'app','resources','codex.exe');
