@@ -8,6 +8,7 @@ import { proof as promotionProof } from '../../promotion/trust.mjs';
 import { requestBrowser } from './bridge.mjs';
 import { defaultSettingsSelectors } from './setup.js';
 import {correlateProbeNative,createAttemptHostPin,probeSourceChain} from './probe-command.mjs';
+import {validateRetirement,readRetirementArtifact} from './retirement.mjs';
 import { buildProbe, validateProbe, buildFreshVerification, validateFresh, parseFreshCommandOutput } from './probes.mjs';
 
 const REPO = 'Amitdvl/agent-os';
@@ -90,6 +91,7 @@ export function createAdapters(input, dependencies = {}) {
   let activeKnownHosts=config.knownHostsFile;
   let freshCache;
   let snapshotStarted = false;
+  let retirementAttempted = false;
   const noOp = async () => {};
 
   // Every adapter receipt is an exclusively created, flushed leaf outside the source checkout.
@@ -125,9 +127,12 @@ export function createAdapters(input, dependencies = {}) {
   const browser = async (operation, plan, control) => {
     await (control?.assertActive ?? noOp)();
     const result = await browserRunner(config, operation, plan, control);
+    check(HASH.test(result?.browserReceiptSha256??'')&&hash(readRetirementArtifact(result.browserReceipt))===result.browserReceiptSha256,
+      'Original browser receipt changed before acceptance');
+    const adapterReceiptSha256=hash(serialize(result));
     const receipt = await record('browser-' + operation, result);
     check(typeof result?.browserReceipt === 'string' && typeof result?.browserJobId === 'string', 'Browser receipt/operation identity missing');
-    return { ...result, adapterReceipt: receipt };
+    return { ...result, adapterReceipt: receipt,adapterReceiptSha256 };
   };
 
   // Pass only complete visible nonsecret settings and exact Start to the DOM-only setup adapter.
@@ -381,7 +386,8 @@ export function createAdapters(input, dependencies = {}) {
     const nonce = hash(plan.nonce + ':fresh').slice(0, 48);
     const freshPlan = { ...plan, nonce, helperInSource: discovery.helperInSource };
     const prompt = freshBuilder(freshPlan, nonce);
-    const response = checkEnvelope(await browser('verify-fresh', { ...uiPlan(freshPlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 720000 }, control), nonce, true);
+    const response = checkEnvelope(await browser('verify-fresh', { ...uiPlan(freshPlan), nonce, attemptNonce:plan.nonce,
+      prompt, promptHash: hash(prompt), timeoutMs: 720000 }, control), nonce, true);
     const native=await primaryFor(response,freshPlan,{status:2,commands:1},control);
     const primaryUI = { nonce, task: response.task, startText: response.startText, startHash: response.startHash,
       applyDisabled: response.applyDisabled, repository: REPO, footer: response.startedFrom === 'agent-os' ? 'Started from agent-os' : null,native };
@@ -400,6 +406,16 @@ export function createAdapters(input, dependencies = {}) {
     const normalizedForDriver = { ...normalized, task: response.task, attemptNonce: plan.nonce, primary: true, receipt: fullReceipt };
     delete normalizedForDriver.files;
     delete normalizedForDriver.primaryArtifact;
+    const o=native.ownership;
+    check(o&&response.ownership&&o.verificationJobId===response.browserJobId&&o.primaryJobId===native.browserJobId&&
+      isDeepStrictEqual({...o,primaryJobId:undefined},{...response.ownership,primaryJobId:undefined})&&
+      o.attemptNonce===plan.nonce&&o.freshNonce===nonce&&o.task===response.task&&o.turn===response.turn&&
+      o.url===response.taskUrl&&o.buildId===config.publisherBuildId,'Original fresh tab ownership missing');
+    const evidence=[{path:archivePath,sha256:hash(archive)},{path:fullReceipt,sha256:hash(serialize(normalized))},
+      {path:response.adapterReceipt,sha256:response.adapterReceiptSha256},{path:native.adapterReceipt,sha256:native.adapterReceiptSha256},
+      {path:response.browserReceipt,sha256:response.browserReceiptSha256},{path:native.browserReceipt,sha256:native.browserReceiptSha256}];
+    for(const entry of evidence)check(hash(readRetirementArtifact(entry.path))===entry.sha256,'Original cleanup evidence changed before acceptance');
+    normalizedForDriver.retirement={ownership:clone(o),evidence};
     freshCache = { attemptNonce: plan.nonce, revision: plan.revision, sourceConfig: plan.sourceConfig, startHash: plan.startHash,
       version: normalized.sourceVersion, result: normalizedForDriver, receipt: fullReceipt,
       receiptHash: hash(await readRegular(fullReceipt)), archivePath, archiveHash: hash(archive) };
@@ -418,6 +434,28 @@ export function createAdapters(input, dependencies = {}) {
     return clone(freshCache.result);
   };
 
-  return { discover, inspect, sshStage, applyStart, snapshot, verifyFresh,
+  // Retire one proven owned page only after the driver's immutable accepted generation exists.
+  const retireFresh = async (plan,control={}) => {
+    check(!retirementAttempted,'Retirement already attempted; reconcile without replay');
+    const fresh=await verifyFresh(plan);
+    check(isDeepStrictEqual(plan.fresh?.retirement,fresh.retirement),'Accepted fresh retirement evidence changed');
+    const ticket={schemaVersion:1,ownership:fresh.retirement.ownership,sourceConfig:plan.sourceConfig,
+      publishedVersion:plan.publication.version,revision:plan.revision,tree:plan.tree,
+      acceptance:plan.acceptance,evidence:fresh.retirement.evidence};
+    const ticketPath=await record('fresh-retirement-ticket',ticket);
+    const retirement={ticketPath,ticketSha256:hash(readRetirementArtifact(ticketPath)),ownership:ticket.ownership};
+    validateRetirement(retirement,{stateDirectory:config.stateDirectory,setupUrl:config.setupUrl,sourceConfig:config.sourceConfig,
+      revision:plan.revision,tree:plan.tree,attemptNonce:plan.nonce,buildId:config.publisherBuildId});
+    await (control.assertActive??noOp)();
+    retirementAttempted=true;
+    const result=await browser('retire-fresh',{...uiPlan(plan),attemptNonce:plan.nonce,retirement},control);
+    check(['closed','preserved','pending'].includes(result.status)&&result.modelTurns===0&&
+      isDeepStrictEqual(result.ownership,ticket.ownership)&&[0,1].includes(result.removeCalls),
+    'Retirement result is uncertain');
+    return {status:result.status,reason:result.reason,removeCalls:result.removeCalls,modelTurns:0,
+      ownership:ticket.ownership,ticketPath,ticketSha256:retirement.ticketSha256,receipt:result.adapterReceipt};
+  };
+
+  return { discover, inspect, sshStage, applyStart, snapshot, verifyFresh,retireFresh,
     recordEvidence: (name, data) => record('driver-' + name, data), evidenceDirectory: evidence };
 }

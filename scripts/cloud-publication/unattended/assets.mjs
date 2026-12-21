@@ -4,7 +4,7 @@ import {dirname,isAbsolute,join,resolve} from 'node:path';
 
 export const assetHash=bytes=>createHash('sha256').update(bytes).digest('hex');
 export const validBuildId=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
-const required=['native.mjs','stop-policy.mjs','binding.json','extension/manifest.json','extension/target.js',
+const required=['native.mjs','stop-policy.mjs','retirement.mjs','binding.json','extension/manifest.json','extension/target.js',
   'extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js'];
 const tunnel=['tunnel-proxy.mjs','tunnel.json','setup.ssh'];
 

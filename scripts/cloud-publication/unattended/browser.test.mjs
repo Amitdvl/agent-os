@@ -9,24 +9,31 @@ const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
 const event=()=>{const listeners=[];return {addListener(fn){listeners.push(fn);},fire(...args){return Promise.all(listeners.map(fn=>fn(...args)));}};};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function router({existing=[],manualTimers=false,hostPermission=true}={}) {
-  const channels=[],created=[],timers=[],currentTabs=new Map(existing.map(tab=>[tab.id,{...tab}]));
+  const channels=[],created=[],timers=[],removedTabs=[],connected=new Map(),currentTabs=new Map(existing.map(tab=>[tab.id,{...tab}]));let nextTabId=99;
+  // Observe the actual worker registries without adding production debug interfaces.
+  const workerMaps=[],workerSets=[];
+  class ObservedMap extends Map{constructor(...args){super(...args);workerMaps.push(this);}}
+  class ObservedSet extends Set{constructor(...args){super(...args);workerSets.push(this);}}
   const makeNative=()=>({onMessage:event(),onDisconnect:event(),messages:[],postMessage(m){this.messages.push(m);}});
   const updates=event(),removed=event();
   const chrome={runtime:{id:'extension',onConnect:event(),connectNative:()=>{const native=makeNative();channels.push(native);return native;}},tabs:{
+    onActivated:event(),onMoved:event(),onDetached:event(),onAttached:event(),onHighlighted:event(),
     onRemoved:{addListener:removed.addListener,fire(id){currentTabs.delete(id);return removed.fire(id);}},
     onUpdated:{addListener:updates.addListener,fire(id,change){currentTabs.set(id,{id,...currentTabs.get(id),...change});return updates.fire(id,change);}},
     async get(id){const tab=currentTabs.get(id);if(!tab)throw Error('tab missing');return {...tab};},
     async query(query){assert.equal(query.url,task);return existing;},
-    async create(options){created.push(options);currentTabs.set(99,{id:99,url:options.url,status:'complete'});return {id:99};}}};
+    async create(options){const id=nextTabId++;created.push(options);currentTabs.set(id,{id,url:options.url,status:'complete',active:false,highlighted:false,groupId:-1});return {id};},
+    async remove(id){removedTabs.push(id);currentTabs.delete(id);await connected.get(id)?.onDisconnect.fire();await chrome.tabs.onRemoved.fire(id);}}};
   chrome.permissions={async contains(){return hostPermission;}};
-  runInNewContext(worker,{task,publisherBuildId:'e'.repeat(64),importScripts(){},chrome,TextEncoder,Date,setTimeout:(fn,ms)=>{if(manualTimers){const timer={fn,ms};timers.push(timer);return timer;}return setTimeout(fn,ms).unref();},clearTimeout});
+  runInNewContext(worker,{task,publisherBuildId:'e'.repeat(64),importScripts(){},chrome,crypto:webcrypto,Map:ObservedMap,Set:ObservedSet,TextEncoder,Date,setTimeout:(fn,ms)=>{if(manualTimers){const timer={fn,ms};timers.push(timer);return timer;}return setTimeout(fn,ms).unref();},clearTimeout});
   const connect=(id,url=task,extra={})=>{
     const p={name:'agent-os-unattended:'+'e'.repeat(64),sender:{id:'extension',frameId:0,url,tab:{id,url},...extra},onDisconnect:event(),onMessage:event(),messages:[],postMessage(m){this.messages.push(m);},disconnect(){this.disconnected=true;}};
     if(!currentTabs.has(id))currentTabs.set(id,{id,url,status:'complete'});
-    chrome.runtime.onConnect.fire(p);return p;
+    connected.set(id,p);chrome.runtime.onConnect.fire(p);return p;
   };
   const request=(id,operation='probe')=>channels.at(-1).onMessage.fire({id,operation,plan:{task},expiry:Date.now()+10000});
-  return {get native(){return channels.at(-1);},chrome,connect,request,created,timers,channels,currentTabs};
+  return {get native(){return channels.at(-1);},chrome,connect,request,created,timers,channels,currentTabs,removedTabs,
+    ownershipCounts:()=>({ports:workerMaps[0].size,fresh:workerMaps[1].size,owned:workerSets[0].size})};
 }
 test('router rejects other tasks and subframes before assignment',()=>{
  const r=router();
@@ -135,6 +142,192 @@ test('a port disconnect or navigation during current tab lookup cannot dispatch 
    assert.equal(r.native.messages.at(-1).pending,true);
    assert.equal(port.messages.some(message=>message.operation==='read-primary'),false);
    assert.equal(r.created.length,1);
+ }
+});
+
+// Complete the real worker's creation, SPA and original-primary identity chain without a browser/model.
+async function retirementPage(r=router()){
+ const id=webcrypto.randomUUID(),attemptNonce=webcrypto.randomUUID(),freshNonce='a'.repeat(48),expiry=Date.now()+10000;
+ await r.native.onMessage.fire({id,operation:'verify-fresh',plan:{task,attemptNonce,nonce:freshNonce},expiry});
+ const tabId=98+r.created.length,port=r.connect(tabId,'https://chatgpt.com/');
+ await port.onMessage.fire({type:'authorize',id,requestId:'send',phase:'send-verification'});
+ await r.native.onMessage.fire({type:'authorization',id,requestId:'send',phase:'send-verification',allowed:true});
+ const taskId=webcrypto.randomUUID(),url='https://chatgpt.com/local/'+taskId,turn='completed-'+id;
+ await r.chrome.tabs.onUpdated.fire(tabId,{url});
+ await port.onMessage.fire({type:'result',id,ok:true,result:{taskUrl:url,task:taskId,turn}});
+ const primaryJobId=webcrypto.randomUUID();
+ await r.native.onMessage.fire({id:primaryJobId,operation:'read-primary',plan:{task,readTaskUrl:url,primaryTaskId:taskId,primaryTurnId:turn},expiry});
+ await port.onMessage.fire({type:'result',id:primaryJobId,ok:true,result:{taskId,turnId:turn,coverage:{complete:true}}});
+ const ownership=r.native.messages.at(-1).result.ownership;
+ const start=async(change={})=>{
+   const retireId=webcrypto.randomUUID();
+   await r.native.onMessage.fire({id:retireId,operation:'retire-fresh',expiry,plan:{task,attemptNonce,
+     retirement:{ticketPath:'/fixture/accepted-ticket.json',ticketSha256:'b'.repeat(64),ownership:{...ownership,...change}}}});
+   return retireId;
+ };
+ const ready=retireId=>port.onMessage.fire({type:'result',id:retireId,ok:true,result:{ready:true}});
+ const close=async()=>{const request=r.native.messages.at(-1);assert.equal(request.phase,'close-fresh-tab');
+   await r.native.onMessage.fire({...request,type:'authorization',allowed:true});
+   const final=r.native.messages.at(-1);if(final.type==='authorize'){
+     assert.equal(final.phase,'remove-fresh-tab');await r.native.onMessage.fire({...final,type:'authorization',allowed:true});
+   }};
+ return {r,port,ownership,start,ready,close};
+}
+
+test('two successful owned fresh lifecycles close once each and retain no extra fresh tabs',async t=>{
+ const r=router();
+ for(let index=0;index<2;index++){
+   const page=await retirementPage(r),id=await page.start();
+   assert.equal(page.port.messages.at(-1).operation,'retire-fresh');
+   await page.ready(id);await page.close();
+   assert.equal(r.native.messages.at(-1).result.status,'closed');
+   assert.equal(r.native.messages.at(-1).result.removeCalls,1);assert.equal(r.native.messages.at(-1).result.modelTurns,0);
+   assert.equal(r.currentTabs.size,0);assert.equal(r.removedTabs.length,index+1);
+   assert.deepEqual(r.ownershipCounts(),{ports:0,fresh:0,owned:0});
+ }
+ assert.equal(r.created.length,2);
+ t.diagnostic(JSON.stringify({created:r.created.length,retired:r.removedTabs.length,retained:r.currentTabs.size,extraModelTurns:0}));
+});
+
+test('a stale renderer lookup rejection cannot affect a newer operation after adoption',async()=>{
+ const p=await retirementPage(),id=await p.start();let rejectLookup;
+ p.r.chrome.tabs.get=()=>new Promise((_resolve,reject)=>{rejectLookup=reject;});
+ const old=p.ready(id);assert.equal(typeof rejectLookup,'function');
+ await p.port.onMessage.fire({type:'adopted'});assert.equal(p.r.native.messages.at(-1).result.status,'preserved');
+ const setup=p.r.connect(7);await p.r.request('new-operation','inspect');
+ rejectLookup(Error('old get failed'));await old;
+ assert.equal(setup.messages.at(-1).id,'new-operation');
+ await setup.onMessage.fire({type:'result',id:'new-operation',ok:true,result:{current:true}});
+ assert.equal(p.r.native.messages.at(-1).id,'new-operation');assert.equal(p.r.native.messages.at(-1).ok,true);
+ assert.equal(p.r.removedTabs.length,0);
+});
+
+test('protected tab-state drift after authorization or before final removal is preserved',async()=>{
+ for(const change of [{pinned:true},{audible:true},{pendingUrl:task},{status:'loading'},{groupId:4},{highlighted:true}]){
+   const p=await retirementPage(),id=await p.start();await p.ready(id);
+   Object.assign(p.r.currentTabs.get(p.ownership.tabId),change);await p.close();
+   assert.equal(p.r.native.messages.at(-1).result.status,'preserved');assert.equal(p.r.removedTabs.length,0);
+ }
+ const p=await retirementPage(),id=await p.start();await p.ready(id);
+ const first=p.r.native.messages.at(-1);await p.r.native.onMessage.fire({...first,type:'authorization',allowed:true});
+ const final=p.r.native.messages.at(-1);assert.equal(final.phase,'remove-fresh-tab');
+ await p.r.chrome.tabs.onUpdated.fire(p.ownership.tabId,{pinned:true});
+ await p.r.native.onMessage.fire({...final,type:'authorization',allowed:true});
+ assert.equal(p.r.native.messages.at(-1).result.status,'preserved');assert.equal(p.r.removedTabs.length,0);
+});
+
+test('retirement preserves adopted, changed, active, disconnected or mismatched owned pages',async()=>{
+ for(const mutation of ['activation','input','active-tab','active-renderer','url','port','build','verification-job','primary-job','task','turn','worker','missing-activation-api']){
+   const p=await retirementPage(),o=p.ownership,change={};
+   if(mutation==='activation')await p.r.chrome.tabs.onActivated.fire({tabId:o.tabId});
+   if(mutation==='input')await p.port.onMessage.fire({type:'adopted'});
+   if(mutation==='active-tab')p.r.currentTabs.get(o.tabId).active=true;
+   if(mutation==='url')p.r.currentTabs.get(o.tabId).url=task;
+   if(mutation==='port')await p.port.onDisconnect.fire();
+   if(mutation==='missing-activation-api')delete p.r.chrome.tabs.onActivated;
+   if(mutation==='build')change.buildId='f'.repeat(64);
+   if(mutation==='verification-job')change.verificationJobId=webcrypto.randomUUID();
+   if(mutation==='primary-job')change.primaryJobId=webcrypto.randomUUID();
+   if(mutation==='task')change.task=webcrypto.randomUUID();
+   if(mutation==='turn')change.turn='other-turn';
+   if(mutation==='worker')change.workerInstanceId=webcrypto.randomUUID();
+   const id=await p.start(change);
+   if(mutation==='active-renderer')await p.port.onMessage.fire({type:'result',id,ok:false,error:'active turn'});
+   assert.equal(p.r.native.messages.at(-1).result.status,'preserved',mutation);
+   assert.equal(p.r.removedTabs.length,0);assert.equal(p.r.currentTabs.size,1);
+ }
+});
+
+test('creation activation and pin adoption remain latched across idle and authorization gaps',async()=>{
+ for(const phase of ['creation-activation','idle-pin','authorization-pin']){
+   const r=router();
+   if(phase==='creation-activation'){
+     const create=r.chrome.tabs.create;
+     r.chrome.tabs.create=async options=>{const tab=await create(options);
+       await r.chrome.tabs.onActivated.fire({tabId:tab.id});await r.chrome.tabs.onActivated.fire({tabId:7});return tab;};
+   }
+   const p=await retirementPage(r);
+   const pin=async()=>{await r.chrome.tabs.onUpdated.fire(p.ownership.tabId,{pinned:true});await r.chrome.tabs.onUpdated.fire(p.ownership.tabId,{pinned:false});};
+   if(phase==='idle-pin')await pin();
+   const id=await p.start();
+   if(phase==='authorization-pin'){await p.ready(id);await pin();await p.close();}
+   assert.equal(r.native.messages.at(-1).result.status,'preserved',phase);assert.equal(r.removedTabs.length,0);
+ }
+});
+
+test('move, transfer, group and multiselection adoption stay latched across creation, idle and authorization',async()=>{
+ for(const phase of ['creation','idle','authorization'])for(const kind of ['move','transfer','group','highlight']){
+   const r=router();
+   const change=async id=>{
+     if(kind==='move'){await r.chrome.tabs.onMoved.fire(id,{fromIndex:2,toIndex:3});await r.chrome.tabs.onMoved.fire(id,{fromIndex:3,toIndex:2});}
+     if(kind==='transfer'){await r.chrome.tabs.onDetached.fire(id,{oldWindowId:1});await r.chrome.tabs.onAttached.fire(id,{newWindowId:2});}
+     if(kind==='group'){await r.chrome.tabs.onUpdated.fire(id,{groupId:4});await r.chrome.tabs.onUpdated.fire(id,{groupId:-1});}
+     if(kind==='highlight'){await r.chrome.tabs.onHighlighted.fire({tabIds:[id,7]});await r.chrome.tabs.onHighlighted.fire({tabIds:[7]});}
+   };
+   if(phase==='creation'){const create=r.chrome.tabs.create;r.chrome.tabs.create=async options=>{const tab=await create(options);await change(tab.id);return tab;};}
+   const p=await retirementPage(r);if(phase==='idle')await change(p.ownership.tabId);
+   const id=await p.start();
+   if(phase==='authorization'){await p.ready(id);await change(p.ownership.tabId);if(r.native.messages.at(-1).type==='authorize')await p.close();}
+   assert.equal(r.native.messages.at(-1).result.status,'preserved',phase+'/'+kind);assert.equal(r.removedTabs.length,0);
+ }
+});
+
+test('late user activity or revoked authorization prevents the one close',async()=>{
+ for(const mutation of ['input','activation','denied']){
+   const p=await retirementPage(),id=await p.start();await p.ready(id);
+   const request=p.r.native.messages.at(-1);
+   if(mutation==='input')await p.port.onMessage.fire({type:'adopted'});
+   if(mutation==='activation')await p.r.chrome.tabs.onActivated.fire({tabId:p.ownership.tabId});
+   await p.r.native.onMessage.fire({...request,type:'authorization',allowed:mutation!=='denied'});
+   assert.equal(p.r.native.messages.at(-1).result.status,'preserved');assert.equal(p.r.removedTabs.length,0);
+ }
+});
+
+test('an uncertain close acknowledgement is retained and never automatically replayed',async()=>{
+ for(const outcome of ['error-after-close','no-removed-event']){
+   const p=await retirementPage(),original=p.r.chrome.tabs.remove;
+   p.r.chrome.tabs.remove=outcome==='error-after-close'?async id=>{await original(id);throw Error('lost close acknowledgement');}:
+     async id=>{p.r.removedTabs.push(id);};
+   const id=await p.start();await p.ready(id);await p.close();
+   assert.equal(p.r.native.messages.at(-1).result.status,'pending');assert.equal(p.r.removedTabs.length,1);
+   await p.start();assert.equal(p.r.native.messages.at(-1).result.status,'preserved');assert.equal(p.r.removedTabs.length,1);
+ }
+});
+
+// Exercise the actual renderer cleanup branch with no prompt or tab mutation API.
+async function retirementRenderer({input=false,activeTurn=false,draft=false,changedTurn=false,disconnect=false,suggestion=false,unknownWidget=false}={}){
+ const listeners=new Map(),messages=[],timers=[],url='https://chatgpt.com/local/22222222-2222-2222-2222-222222222222';
+ const elem=(label,extra={})=>({innerText:label,textContent:label,getClientRects:()=>[{}],getAttribute:n=>n==='aria-label'?label:null,...extra});
+ const field=elem(suggestion?'Suggested follow-up\nPress Tab to accept':draft?'user draft':'');
+ field.querySelector=()=>suggestion&&!unknownWidget?{}:null;
+ field.querySelectorAll=()=>suggestion?[{}]:[];
+ field.cloneNode=()=>({textContent:draft?'real editable draft':'',querySelectorAll:()=>[{remove(){}}]});
+ const response=elem('',{getAttribute:n=>({'data-response-annotation-conversation':url.split('/').at(-1),'data-response-annotation-turn':changedTurn?'new-turn':'original-turn'})[n]});
+ let writes=0;
+ const document={addEventListener(name,fn){if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);},
+   removeEventListener(name,fn){listeners.get(name)?.delete(fn);},execCommand(){writes++;throw Error('Cleanup must not insert');},
+   querySelectorAll(selector){if(selector==='button')return activeTurn?[elem('Stop')]:[];
+     if(selector==='[role="textbox"],textarea')return [field];if(selector.startsWith('[data-final-response'))return [response];return [];}};
+ const port={onMessage:event(),onDisconnect:event(),postMessage(message){messages.push(message);
+   if(message.type==='authorize')queueMicrotask(()=>disconnect?port.onDisconnect.fire():port.onMessage.fire({...message,type:'authorization',allowed:true}));}};
+ runInNewContext(content,{publisherBuildId:'e'.repeat(64),chrome:{runtime:{connect:()=>port}},document,location:{href:url},
+   getComputedStyle:()=>({visibility:'visible',display:'block'}),TextEncoder,URL,Date,Set,Map,JSON,addEventListener(){},removeEventListener(){},
+   setTimeout(fn,ms){const timer=setTimeout(fn,ms).unref();timers.push(timer);return timer;}});
+ await port.onMessage.fire({type:'assignment',role:'fresh'});
+ if(input)for(const fn of listeners.get('keydown')??[])fn({type:'keydown',isTrusted:true});
+ const expiry=Date.now()+10000;
+ await port.onMessage.fire({id:'retire',type:'request',operation:'retire-fresh',expiry,plan:{task,expiry,
+   retirement:{ownership:{url,task:url.split('/').at(-1),turn:'original-turn',buildId:'e'.repeat(64)}}}});
+ timers.forEach(clearTimeout);return {messages,writes};
+}
+
+test('actual renderer retirement stays model-free and preserves idle input, draft, active turn and changed evidence',async()=>{
+ const quiet=await retirementRenderer();assert.equal(quiet.messages.at(-1).result.ready,true);assert.equal(quiet.writes,0);
+ assert.deepEqual(quiet.messages.filter(m=>m.type==='authorize').map(m=>m.phase),['retire-fresh']);
+ const ghost=await retirementRenderer({suggestion:true});assert.equal(ghost.messages.at(-1).result.ready,true);assert.equal(ghost.writes,0);
+ for(const options of [{input:true},{draft:true},{activeTurn:true},{changedTurn:true},{disconnect:true},{suggestion:true,draft:true},{suggestion:true,unknownWidget:true}]){
+   const value=await retirementRenderer(options);assert.equal(value.writes,0);assert.equal(value.messages.at(-1).ok,false);
+   assert.equal(value.messages.at(-1).pending,true);
  }
 });
 test('router binds authorization and results to active owned tab and rejects replay',async()=>{

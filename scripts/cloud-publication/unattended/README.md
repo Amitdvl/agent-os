@@ -104,3 +104,29 @@ snapshot publication and an untouched task, including a changed Start when appli
 Retain the source/runtime/revision, original browser and SSH receipts, all failures, exact
 new version, actual trial arms and model/tool usage. Validate the configured fleet with
 `scripts/rollout-check.mjs` before claiming complete deployment.
+
+## Owned fresh-tab retirement
+
+After the original archive and browser/native receipts are durably stored, rehashed and
+machine-validated, the driver first saves its immutable accepted publication generation.
+Only then may `retire-fresh` close that release's creator-owned verification tab. Its
+ticket binds that accepted generation and six original evidence leaves to the actual tab,
+port/worker/build, attempt/fresh nonce, verification/primary job IDs, publication and exact
+task/turn/permanent URL. Independent source review, asset hashes, the live exclusive writer,
+STOP and per-job revocation are checked again at admission and close authorization.
+
+The renderer keeps trusted-input adoption across idle gaps. The worker also latches activation,
+movement, window transfer, grouping and multiselection across creation, idle and authorization,
+rechecks the current URL and idle state, and removes the exact owned tab once.
+The dedicated setup and all unrelated, adopted, edited, active or ownership-lost pages stay
+open. Failed/uncertain qualification never creates an eligible cleanup ticket. A close
+error or lost acknowledgement is retained as a separate pending cleanup outcome; subsequent
+polls do not replay removal, publication or a model turn. Reconciliation must use that exact
+ticket and original evidence. Expected close disconnects are handled by the worker; arbitrary
+disconnects still fail closed. No chat, receipt or private execution record is deleted.
+
+Publication acceptance remains verified when cleanup is preserved or pending; status exposes
+the separate retirement disposition and recovery action. Do not report the whole resource
+cleanup as complete while it is pending. This retires a local browser tab only: finishing the
+functional contract or closing the tab does not prove provider runtime retirement or account
+savings. No provider stop operation, extra model turn, recurring job or quota claim is added.

@@ -110,7 +110,7 @@ if($Schedule){
     executable=$powershell;arguments=('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+$encoded);
     workingDirectory=$schedulerSource;guardHash=$guardHash}
 }
-$files = @('native.mjs','stop-policy.mjs','binding.json','assets.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js')
+$files = @('native.mjs','stop-policy.mjs','retirement.mjs','binding.json','assets.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js')
 if(Test-Path -LiteralPath (Join-Path $packageRoot 'tunnel.json')) { $files += @('tunnel-proxy.mjs','tunnel.json','setup.ssh') }
 $entries = foreach ($relative in $files) {
   $source = Join-Path $packageRoot $relative

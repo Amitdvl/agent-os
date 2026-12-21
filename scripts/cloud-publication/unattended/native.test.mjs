@@ -5,12 +5,13 @@ import {mkdtemp,writeFile,readFile,copyFile,rm,mkdir, realpath} from 'node:fs/pr
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {retirementFixture} from './retirement-fixture.mjs';
 
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
 const origin='chrome-extension://abcdefghijklmnopabcdefghijklmnop/';
 const buildId='e'.repeat(64);
-const required=['native.mjs','stop-policy.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js'];
+const required=['native.mjs','stop-policy.mjs','retirement.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js'];
 
 // Wait for the child-owned receipt, rather than assuming process startup fits 100 ms.
 async function resultFile(path){
@@ -27,6 +28,7 @@ async function fixture(t,overrides={}){
   const home=await realpath(await mkdtemp(join(tmpdir(),'cloud-native-')));
   await copyFile(new URL('native.mjs',import.meta.url),join(home,'native.mjs'));
   await copyFile(new URL('stop-policy.mjs',import.meta.url),join(home,'stop-policy.mjs'));
+  await copyFile(new URL('retirement.mjs',import.meta.url),join(home,'retirement.mjs'));
   const binding={task,origin,buildId,sourceConfig:'cfg',reviewer:'peer',stateDirectory:home,stopPath:join(home,'STOP'),...overrides};
   await writeFile(join(home,'binding.json'),JSON.stringify(binding));
   await mkdir(join(home,'extension'));
@@ -52,11 +54,11 @@ async function fixture(t,overrides={}){
     waiters.push(value=>{clearTimeout(timer);resolve(value);});
   });
   t.after(async()=>{child.stdin.end();await new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('exit',resolve);});await rm(home,{recursive:true,force:true});});
-  const job=async({reviewChange,admissionChange}={})=>{
+  const job=async({reviewChange,admissionChange,operation='publish',planChange={}}={})=>{
     const review={decision:'ACCEPT',independent:true,reviewer:'peer',revision:'a'.repeat(40),tree:'b'.repeat(40),receipt:'original-review',...reviewChange};
     const reviewFile=join(home,'review.json'),reviewBytes=JSON.stringify(review);
     await writeFile(reviewFile,reviewBytes);
-    const request={id:randomUUID(),operation:'publish',expiry:Date.now()+60000,plan:{task,revision:'a'.repeat(40),tree:'b'.repeat(40)}};
+    const request={id:randomUUID(),operation,expiry:Date.now()+60000,plan:{task,revision:'a'.repeat(40),tree:'b'.repeat(40),...planChange}};
     const ownerBytes=JSON.stringify({nonce:randomUUID(),pid:process.pid});
     await writeFile(join(home,'writer.lock'),ownerBytes);
     const admission={id:request.id,decision:'GO',expires:request.expiry,setupUrl:task,revision:request.plan.revision,
@@ -93,6 +95,22 @@ test('native authorization is immediately denied after durable revocation or wri
     if(failure==='writer-removed')await rm(join(f.home,'writer.lock'));
     f.send({type:'authorize',id:j.id,requestId:'after-modal',phase:'publish'});
     assert.equal((await f.next()).allowed,false);
+  }
+});
+
+test('real native retirement phases recheck receipts, STOP, revocation and writer before close',async t=>{
+  for(const mutation of ['receipt','ticket','STOP','revoked','writer']){
+    const f=await fixture(t),proof=await retirementFixture(f.home);
+    const j=await f.job({operation:'retire-fresh',planChange:{attemptNonce:proof.context.attemptNonce,retirement:proof.ref}});
+    f.send({type:'hello',url:task,protocol:6,buildId});assert.equal((await f.next()).operation,'retire-fresh');
+    f.send({type:'authorize',id:j.id,requestId:'idle',phase:'retire-fresh'});assert.equal((await f.next()).allowed,true);
+    if(mutation==='receipt')await writeFile(proof.ticket.evidence[0].path,'changed original');
+    if(mutation==='ticket')await writeFile(proof.ref.ticketPath,'changed ticket');
+    if(mutation==='STOP')await writeFile(f.binding.stopPath,'paused');
+    if(mutation==='revoked')await writeFile(join(f.home,j.id+'.revoked.json'),'revoked');
+    if(mutation==='writer')await rm(join(f.home,'writer.lock'));
+    f.send({type:'authorize',id:j.id,requestId:'close',phase:'remove-fresh-tab'});assert.equal((await f.next()).allowed,false);
+    assert.ok((await readFile(proof.ticket.evidence[1].path)).length);
   }
 });
 

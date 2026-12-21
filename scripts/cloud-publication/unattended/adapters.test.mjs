@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash,randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createAdapters } from './adapters.mjs';
 import { runLifecycle } from './driver.mjs';
@@ -42,6 +42,7 @@ async function fixture(t) {
     previousRevision: previous, previousVersion: 'v1', previousStartHash: hash(oldStart),
     expectedRuntimeId: 'ccarenv_test', expectedSshFingerprint: fingerprint, sshHostKeyAlias: 'bound-runtime', sshAlias: 'owned-setup',
     bridge: join(root, 'bridge') };
+  config.publisherBuildId='e'.repeat(64);
   config.draftSettings = { name: 'agent-os', repositories: [{ full_name: 'Amitdvl/agent-os', branch: 'main' }],
     network_policy: { mode: 'unrestricted' }, pending_runtime_requirements: [], runtime_requirements: {}, secrets: [] };
   const review = { revision, tree, decision: 'ACCEPT', independent: true, reviewer: config.reviewer, receipt: 'original-review.json' };
@@ -102,8 +103,9 @@ async function fixture(t) {
     payload, task: fresh ? freshId : setupId, taskUrl: 'https://chatgpt.com/local/' + (fresh ? freshId : setupId),
     observedTaskUrl:fresh?'https://chatgpt.com/local/'+freshId:state.observedSetupUrl,turn: 'actual-turn', responseId: 'actual-response' });
   const archive = gzipSync(Buffer.from('{}'), { mtime: 0 });
-  let latestResponse, latestProbe;
+  let latestResponse, latestProbe,freshOwnership;
   const browser = async (_config, operation, plan, control) => {
+    const jobId=randomUUID();
     calls.push(operation);
     assert.equal(Object.hasOwn(plan, 'sshConfig'), false);
     assert.equal(Object.hasOwn(plan, 'knownHostsFile'), false);
@@ -141,9 +143,17 @@ async function fixture(t) {
             output:JSON.stringify({nonce:latestProbe.nonce,source:latestProbe.source,ssh:latestProbe.ssh})+'\n'}]:[
           {kind:'commands',output:'BEGIN_AGENT_OS_ARCHIVE_'+latestResponse.payload.nonce+'\n'+JSON.stringify({nonce:latestResponse.payload.nonce,runnerExit:0,archiveBase64:archive.toString('base64'),archiveSha256:hash(archive)})+'\nEND_AGENT_OS_ARCHIVE_'+latestResponse.payload.nonce+'\n'}]};
     }
+    else if(operation==='retire-fresh')result={status:'closed',removeCalls:1,modelTurns:0,ownership:plan.retirement.ownership};
     else throw Error('Unexpected fixture browser operation');
+    if(operation==='verify-fresh'){
+      freshOwnership={tabId:99,workerInstanceId:randomUUID(),buildId:config.publisherBuildId,attemptNonce:plan.attemptNonce,
+        freshNonce:plan.nonce,verificationJobId:jobId,url:result.taskUrl,task:result.task,turn:result.turn};
+      result.ownership=structuredClone(freshOwnership);
+    }
+    if(operation==='read-primary'&&!plan.primaryExpected.draft)result.ownership={...freshOwnership,primaryJobId:jobId};
     if(operation==='probe'||operation==='verify-fresh')latestResponse=result;
-    return { ...result, browserReceipt: '/fixture/original-browser-receipt', browserJobId: 'browser-job-' + calls.length };
+    const browserReceipt=join(root,'native-'+jobId+'.json');await writeFile(browserReceipt,JSON.stringify({id:jobId,type:'result',ok:true,result}));
+    return { ...result, browserReceipt,browserReceiptSha256:hash(await readFile(browserReceipt)),browserJobId:jobId };
   };
   const dependencies = { command, browser, now: () => state.time,
     proof: async value => { proofs.push(value); return { tree, runId: 123, attempt: 1, workflowBlob: 'd'.repeat(40) }; },
@@ -213,6 +223,32 @@ test('production adapters complete one driver lifecycle with two setup probes an
   const archiveNames = (await readdir(adapters.evidenceDirectory)).filter(name => name.endsWith('.gz'));
   assert.equal(archiveNames.length, 1);
   assert.deepEqual(await readFile(join(adapters.evidenceDirectory, archiveNames[0])), f.archive);
+});
+
+test('an original fresh native receipt changed during primary collection prevents retirement',async t=>{
+  const f=await fixture(t),original=f.dependencies.browser;let verificationReceipt;
+  f.dependencies.browser=async(...args)=>{
+    if(args[1]==='read-primary'&&verificationReceipt)await writeFile(verificationReceipt,'{"incorrect":true}');
+    const value=await original(...args);
+    if(args[1]==='verify-fresh')verificationReceipt=value.browserReceipt;
+    return value;
+  };
+  const result=await runLifecycle(f.config,f.make());
+  assert.equal(result.status,'pending');assert.equal(f.calls.filter(name=>name==='retire-fresh').length,0);
+  assert.equal(await readFile(verificationReceipt,'utf8'),'{"incorrect":true}');
+});
+
+test('late cleanup evidence drift preserves the already accepted publication and original hashes',async t=>{
+  const f=await fixture(t),adapters=f.make(),original=adapters.retireFresh;let acceptance,originalBytes;
+  adapters.retireFresh=async(plan,control)=>{
+    acceptance=plan.acceptance.path;originalBytes=await readFile(acceptance);
+    await writeFile(plan.fresh.retirement.evidence[4].path,'changed after acceptance');
+    return original(plan,control);
+  };
+  const result=await runLifecycle(f.config,adapters);
+  assert.equal(result.status,'verified');assert.equal(result.retirement.status,'pending');
+  assert.equal(f.calls.filter(name=>name==='retire-fresh').length,0);
+  assert.deepEqual(await readFile(acceptance),originalBytes);
 });
 
 test('minimal fresh marker binds controller-known page identity without a model task ID',async t=>{

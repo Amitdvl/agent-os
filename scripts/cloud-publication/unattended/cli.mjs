@@ -27,7 +27,7 @@ export async function main([mode,configPath]){
       nextAction:pending?'Reconcile the retained operation before another publication.':'Next native poll may proceed.'};
   }
   if(mode==='status')return {status:journal?.status??'not-started',phase:journal?.phase??null,
-    revision:journal?.plan?.revision??null,evidencePath:journalPath};
+    revision:journal?.plan?.revision??null,evidencePath:journalPath,...(journal?.retirement?{retirement:journal.retirement}:{})};
   const status=await optional(join(config.bridge,'status.json'));
   // A sleeping/closed browser is a normal wait. No model or durable publication attempt starts here.
   if(status?.protocol!==6||status.status!=='ready'||!Number.isFinite(Date.parse(status.at))||

@@ -4,6 +4,7 @@
   const RESPONSE = '[data-final-response="true"][data-completed-response-item][data-response-annotation-conversation][data-response-annotation-turn]';
   const INNER = '[data-markdown-text-style="assistant-message"]';
   let port, assignment, active, stopped = false, assignmentAttempts = 0;
+  let freshWatched=false,freshTouched=false,scriptInsertionTarget;
   const size = value => new TextEncoder().encode(JSON.stringify(value)).length;
   const send = m => { if (size(m)>CAP) throw Error('browser response exceeds message cap'); port.postMessage(m); };
   const stop = reason => {
@@ -29,7 +30,19 @@
       stop('assigned connection lost');
     });
     port.onMessage.addListener(async m => {
-      if (m.type === 'assignment') { assignment=m; return; }
+      if (m.type === 'assignment') {
+        assignment=m;
+        if(m.role==='fresh'&&!freshWatched){
+          freshWatched=true;
+          // Retain adoption across idle gaps; only this script's exact insertion is exempt.
+          const adopted=e=>{
+            if(!e.isTrusted||(['beforeinput','input'].includes(e.type)&&scriptInsertionTarget&&e.target===scriptInsertionTarget))return;
+            freshTouched=true;try{send({type:'adopted'});}catch{}
+          };
+          for(const name of ['pointerdown','keydown','paste','beforeinput','input','change'])document.addEventListener(name,adopted,true);
+        }
+        return;
+      }
       if (!assignment || size(m)>CAP) return;
       if (m.type === 'cancel') { if (m.id===active?.id) stop('native cancellation'); return; }
       if (m.type === 'authorization') {
@@ -105,6 +118,28 @@
           if(assignment.role!=='setup' || m.plan.task!==assignment.task)throw Error('wrong setup assignment');
           const {setupOperation}=await import(chrome.runtime.getURL('setup.js'));
           result=await setupOperation(document,{operation:m.operation,plan:m.plan,authorize,cancelled:()=>active!==current||stopped,wait});
+        } else if(m.operation==='retire-fresh'){
+          const o=m.plan.retirement?.ownership;
+          const retirementIdle=()=>{
+            guard();idle();
+            if(assignment.role!=='fresh'||freshTouched||!permanent(location.href)||o?.url!==location.href||
+              o.task!==location.href.split('/').at(-1)||o.buildId!==publisherBuildId)throw Error('fresh cleanup ownership or activity changed');
+            const fields=all('[role="textbox"],textarea');
+            const composerText=el=>{
+              if(typeof el.value==='string')return el.value;
+              const ghost='[data-cumberbatch][inert][aria-hidden="true"][contenteditable="false"]';
+              if(el.querySelector?.(ghost)&&el.querySelectorAll('[data-empty-paragraph="true"]').length===1){
+                const copy=el.cloneNode(true);copy.querySelectorAll(ghost).forEach(node=>node.remove());
+                if(!copy.textContent.trim())return '';
+              }
+              return el.innerText;
+            };
+            if(fields.length!==1||String(composerText(fields[0])??'').trim())throw Error('fresh composer is not empty');
+            const completed=all(RESPONSE).filter(el=>el.getAttribute('data-response-annotation-conversation')===o.task);
+            if(!completed.length||completed.at(-1).getAttribute('data-response-annotation-turn')!==o.turn)throw Error('fresh completed turn changed');
+          };
+          retirementIdle();await authorize('retire-fresh');retirementIdle();
+          result={ready:true};
         } else if(m.operation==='read-primary') {
           if(!['setup','fresh'].includes(assignment.role)||(assignment.role==='setup'
             ?m.plan.readTaskUrl!==assignment.task:!permanent(location.href)||location.href!==m.plan.readTaskUrl))
@@ -158,8 +193,9 @@
           await authorize(fresh?'send-verification':'send-probe'); idle();
           if(compose()!==field||content(field).trim())throw Error('composer changed during authorization');
           field.focus(); ownInsertion=true;
+          scriptInsertionTarget=field;
           try { if(!document.execCommand('insertText',false,p.prompt))throw Error('prompt insertion failed'); }
-          finally {ownInsertion=false;}
+          finally {ownInsertion=false;scriptInsertionTarget=undefined;}
           if(content(field).replace(/\r\n/g,'\n')!==p.prompt.replace(/\r\n/g,'\n'))throw Error('prompt insertion mismatch');
           const sendButton=control('button','Send'); guard(); sent=true; click(sendButton);
           const response=await wait(()=>{

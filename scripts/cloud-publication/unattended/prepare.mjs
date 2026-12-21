@@ -27,7 +27,7 @@ export async function prepare(config,out){
       js:['target.js','browser-content.js'],run_at:'document_idle'}],
     web_accessible_resources:[{resources:['setup.js','primary.js'],matches:['https://chatgpt.com/*']}]};
   // Canonical source bytes and the complete target scope identify the loaded worker build.
-  const sourceNames=['native.mjs','stop-policy.mjs','browser-worker.js','browser-content.js','setup.js','primary.js',
+  const sourceNames=['native.mjs','stop-policy.mjs','retirement.mjs','browser-worker.js','browser-content.js','setup.js','primary.js',
     ...(config.tunnel?['tunnel-proxy.mjs']:[])];
   const sources=await Promise.all(sourceNames.map(async name=>({name,
     sha256:assetHash((await readFile(new URL(name,import.meta.url),'utf8')).replace(/\r\n/g,'\n'))})));
@@ -41,6 +41,7 @@ export async function prepare(config,out){
     await copyFile(new URL(name,import.meta.url),join(out,'extension',name),1);
   await copyFile(new URL('native.mjs',import.meta.url),join(out,'native.mjs'),1);
   await copyFile(new URL('stop-policy.mjs',import.meta.url),join(out,'stop-policy.mjs'),1);
+  await copyFile(new URL('retirement.mjs',import.meta.url),join(out,'retirement.mjs'),1);
   if(config.tunnel){
     if(!/^ccarenv_b64_[A-Za-z0-9_-]+$/.test(config.tunnel.runtimeId??'')||
       config.tunnel.packageFamily!=='OpenAI.Codex_2p2nqsd0c76g0'||
@@ -60,7 +61,7 @@ export async function prepare(config,out){
   }
   await write(join(out,'binding.json'),JSON.stringify({origin,task:config.setupUrl,
     sourceConfig:config.sourceConfig,reviewer:config.reviewer,stopPath,stateDirectory,buildId},null,2));
-  const assetNames=['native.mjs','stop-policy.mjs','binding.json','extension/manifest.json','extension/target.js',
+  const assetNames=['native.mjs','stop-policy.mjs','retirement.mjs','binding.json','extension/manifest.json','extension/target.js',
     'extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js',
     ...(config.tunnel?['tunnel-proxy.mjs','tunnel.json','setup.ssh']:[])];
   const assets=await Promise.all(assetNames.map(async path=>({path,sha256:assetHash(await readFile(join(out,path)))})));

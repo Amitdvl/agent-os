@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {enrolledStopPath,stopRequested} from './stop-policy.mjs';
+import {validateRetirement} from './retirement.mjs';
 
 const home=fileURLToPath(new URL('.',import.meta.url));
 const read=path=>{
@@ -18,7 +19,7 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const binding=JSON.parse(read(join(home,'binding.json')));
 const stopPath=enrolledStopPath(binding,binding);
 if(process.argv[2]!==binding.origin||!/^[a-f0-9]{64}$/.test(binding.buildId??''))process.exit(2);
-const operations=new Set(['inspect','probe','apply-start','publish','verify-fresh','read-primary']);
+const operations=new Set(['inspect','probe','apply-start','publish','verify-fresh','read-primary','retire-fresh']);
 let input=Buffer.alloc(0),ready=false,current=null,lastHeartbeat=0;
 
 // Recheck the installed copies and the independently pinned manifest at every phase.
@@ -28,7 +29,7 @@ function assetsIntact(expectedHash){
     if(expectedHash&&hash(bytes)!==expectedHash)return false;
     if(manifest.schemaVersion!==1||manifest.buildId!==binding.buildId||!Array.isArray(manifest.assets))return false;
     const paths=manifest.assets.map(entry=>entry.path);
-    const expected=['native.mjs','stop-policy.mjs','binding.json','extension/manifest.json','extension/target.js',
+    const expected=['native.mjs','stop-policy.mjs','retirement.mjs','binding.json','extension/manifest.json','extension/target.js',
       'extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js',
       ...(paths.includes('tunnel.json')?['tunnel-proxy.mjs','tunnel.json','setup.ssh']:[])].sort();
     if(JSON.stringify([...paths].sort())!==JSON.stringify(expected))return false;
@@ -60,6 +61,9 @@ function permitted(job){
       !assetsIntact(a.packageManifestSha256))return false;
     const review=read(a.reviewFile);
     const accepted=JSON.parse(review);
+    if(job.operation==='retire-fresh')validateRetirement(job.plan.retirement,{stateDirectory:binding.stateDirectory,
+      setupUrl:binding.task,sourceConfig:binding.sourceConfig,buildId:binding.buildId,
+      revision:job.plan.revision,tree:job.plan.tree,attemptNonce:job.plan.attemptNonce});
     return a.decision==='GO'&&a.id===job.id&&a.expires>=job.expiry&&job.expiry>Date.now()&&
       a.setupUrl===binding.task&&a.revision===job.plan.revision&&
       a.sourceConfig===binding.sourceConfig&&
@@ -113,7 +117,7 @@ function accept(message){
     return;
   }
   if(message.type!=='result'||typeof message.ok!=='boolean')process.exit(3);
-  writeFileSync(join(home,current.id+'.result'),JSON.stringify(message),{flag:'wx',mode:0o600});
+  writeFileSync(join(home,current.id+'.result'),JSON.stringify(message),{flag:'wx',mode:0o600,flush:true});
   current=null;
   tick();
 }

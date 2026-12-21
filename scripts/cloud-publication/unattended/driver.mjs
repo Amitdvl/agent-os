@@ -180,7 +180,7 @@ function failureRecord(error) {
 // Run one durable release operation; interrupted attempts require explicit reconciliation, never an automatic repeat save.
 export async function runLifecycle(input, adapters) {
   const config = validateConfig(input);
-  for (const name of ['discover', 'inspect', 'sshStage', 'applyStart', 'snapshot', 'verifyFresh']) {
+  for (const name of ['discover', 'inspect', 'sshStage', 'applyStart', 'snapshot', 'verifyFresh','retireFresh']) {
     requireThat(typeof adapters?.[name] === 'function', `Missing ${name} adapter`);
   }
   await mkdir(config.stateDirectory, { recursive: true, mode: 0o700 });
@@ -203,7 +203,7 @@ export async function runLifecycle(input, adapters) {
   let inAdapter = false;
   let initialDiscovery;
   const result = (status = journal.status, extra = {}) => ({ status, phase: journal.phase, revision: journal.plan?.revision,
-    nonce: journal.nonce, evidencePath: journalPath, ...extra });
+    nonce: journal.nonce, evidencePath: journalPath,...(journal.retirement?{retirement:copy(journal.retirement)}:{}), ...extra });
   const assertActive = async () => {
     if (stopRequested(stopPath)) throw Object.assign(new Error('Lifecycle paused by STOP'), { code: 'paused' });
     requireThat(JSON.parse(await readFile(lockPath, 'utf8')).nonce === lockNonce, 'Exclusive writer identity changed', 'ownership-lost');
@@ -329,7 +329,26 @@ export async function runLifecycle(input, adapters) {
     await assertActive();
     journal.phase = 'complete';
     journal.status = 'verified';
+    const recovery={acceptancePath:resolve(stateDirectory,'attempts',journal.nonce,`journal-${String(journal.generation+1).padStart(6,'0')}.json`),
+      attemptDirectory:resolve(stateDirectory,'attempts',journal.nonce),ownership:copy(fresh.retirement?.ownership)};
+    journal.retirement={status:'pending',reason:'Accepted publication; owned cleanup not yet acknowledged',modelTurns:0,recovery,
+      nextAction:'Reconcile this exact accepted generation and owned target without replaying publication or removal.'};
     await save();
+    // Cleanup has its own outcome. Its failure cannot rewrite accepted publication proof.
+    const acceptance={path:resolve(stateDirectory,'attempts',journal.nonce,`journal-${String(journal.generation).padStart(6,'0')}.json`),
+      sha256:hash(json(journal))};
+    try{
+      await assertActive();
+      const outcome=await adapters.retireFresh({...copy(journal.plan),publication:copy(publication),fresh:copy(fresh),acceptance},
+        {assertActive,signal:authority.signal,attemptNonce:journal.nonce});
+      requireThat(['closed','preserved','pending'].includes(outcome?.status),'Invalid retirement outcome');
+      journal.retirement={...outcome,recovery};
+    }catch(error){journal.retirement={status:'pending',reason:failureRecord(error),modelTurns:0,recovery,
+      nextAction:'Reconcile this exact owned cleanup ticket without replaying publication or uncertain removal.'};}
+    try{await event('retireFresh',journal.retirement);}catch(error){
+      return result('verified',{publicationVersion:publication.version,retirement:{...journal.retirement,durable:false,
+        evidenceError:failureRecord(error)},acceptance});
+    }
     return result('verified', { publicationVersion: publication.version, planSha256: journal.planSha256 });
   } catch (error) {
     authority.abort(error);

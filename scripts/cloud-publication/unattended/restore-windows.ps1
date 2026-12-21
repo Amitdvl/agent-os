@@ -15,7 +15,7 @@ $writer=Join-Path $config.stateDirectory 'writer.lock'
 if(Test-Path -LiteralPath $writer){throw 'Active lifecycle or installer must retire'}
 function Assert-RestoreInputs {
 foreach($entry in $plan.entries){
-  if($entry.path -notin @('native.mjs','stop-policy.mjs','binding.json','assets.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js','tunnel-proxy.mjs','tunnel.json','setup.ssh')){throw 'Unexpected restore target'}
+  if($entry.path -notin @('native.mjs','stop-policy.mjs','retirement.mjs','binding.json','assets.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js','tunnel-proxy.mjs','tunnel.json','setup.ssh')){throw 'Unexpected restore target'}
   $target=Join-Path $bridge $entry.path
   if(-not (Test-Path -LiteralPath $target)){
     if($entry.oldHash){throw 'Missing prior file must be preserved for investigation'}

@@ -69,11 +69,11 @@ export async function requestBrowser(config,operation,plan,{assertActive=async()
     try{
       const stat=await lstat(resultPath);
       if(!stat.isFile()||stat.isSymbolicLink()||stat.size>2_097_152)throw Error('unsafe browser result');
-      const result=JSON.parse(await readFile(resultPath,'utf8'));
+      const resultBytes=await readFile(resultPath),result=JSON.parse(resultBytes);
       if(result.id!==id||result.type!=='result'||result.ok!==true)
         throw Error('Browser operation pending: '+String(result.error??'unconfirmed'));
       await active();
-      return {...result.result,browserReceipt:resultPath,browserJobId:id};
+      return {...result.result,browserReceipt:resultPath,browserReceiptSha256:hash(resultBytes),browserJobId:id};
     }catch(e){if(e.code!=='ENOENT')throw e;}
     await delay(500);
   }

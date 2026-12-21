@@ -60,6 +60,13 @@ async function fixture(t, options = {}) {
         pristine: true, primary: true, executionStatus: true, contextHelp: true, checkoutCli: true, connected: true,
         current: true, beforeRevision: plan.revision, afterRevision: plan.revision, beforeClean: true, afterClean: true };
     },
+    async retireFresh(plan){
+      calls.push('retireFresh');
+      const accepted=JSON.parse(await readFile(plan.acceptance.path));
+      assert.equal(accepted.status,'verified');assert.equal(accepted.publication.version,state.freshVersion);
+      assert.equal(accepted.retirement.status,'pending');assert.equal(accepted.retirement.recovery.acceptancePath,plan.acceptance.path);
+      return {status:'closed',removeCalls:1,modelTurns:0};
+    },
   };
   return { config, adapters, calls, state, discovery, primary, journal: async () => JSON.parse(await readFile(resolve(stateDirectory, 'journal.json'), 'utf8')) };
 }
@@ -81,6 +88,26 @@ test('one attributable publication preserves durable generations and verified pi
   assert.equal((await runLifecycle(f.config, f.adapters)).idempotent, true);
   assert.deepEqual(f.calls, []);
   assert.equal((await readdir(f.config.stateDirectory)).includes('writer.lock'), false);
+});
+
+test('cleanup uncertainty or STOP preserves the accepted publication and never replays cleanup or save',async t=>{
+  for(const failure of ['uncertain-close','STOP']){
+    const f=await fixture(t);let acceptedPath,acceptedBytes;
+    f.adapters.retireFresh=async(plan,control)=>{
+      f.calls.push('retireFresh');acceptedPath=plan.acceptance.path;acceptedBytes=await readFile(acceptedPath);
+      assert.equal(JSON.parse(acceptedBytes).status,'verified');
+      const accepted=JSON.parse(acceptedBytes);assert.equal(accepted.retirement.status,'pending');
+      assert.equal(accepted.retirement.recovery.acceptancePath,acceptedPath);
+      if(failure==='STOP'){await writeFile(resolve(f.config.stateDirectory,'STOP'),'Owner paused after acceptance');await control.assertActive();}
+      throw Error('Close acknowledgement uncertain; original artifacts retained');
+    };
+    const result=await runLifecycle(f.config,f.adapters);
+    assert.equal(result.status,'verified');assert.equal(result.retirement.status,'pending');
+    assert.deepEqual(await readFile(acceptedPath),acceptedBytes);assert.equal((await f.journal()).status,'verified');
+    if(failure==='STOP')await rm(resolve(f.config.stateDirectory,'STOP'));
+    f.calls.length=0;const repeated=await runLifecycle(f.config,f.adapters);
+    assert.equal(repeated.retirement.status,'pending');assert.deepEqual(f.calls,[]);
+  }
 });
 
 test('an unpinned verified repeat uses one deterministic discovery and no UI, SSH or model adapter', async t => {
