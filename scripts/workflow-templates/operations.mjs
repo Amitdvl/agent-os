@@ -162,7 +162,38 @@ function assertNativeContinuation(state, target, owner) {
 }
 function ledgerReference(value) { text(value, 'Existing batch id'); assert(ID.test(value), 'Use a safe existing batch id'); }
 
-async function batchReadback(project, handoff) {
+// Bind the integration owner's exact checkout without relocating the journal.
+// Later readbacks allow ordinary advances along the same receiving branch.
+async function receivingAncestry(project, common, handoff, writing) {
+  const target = handoff.receiving;
+  if (target === undefined) {
+    assert(git(project, ['merge-base', 'HEAD', handoff.landed]) === handoff.landed, 'Landed revision is not contained in the receiving checkout');
+    return;
+  }
+  keys(target, ['checkout', 'ref', 'revision'], 'Receiving checkout');
+  assert(isAbsolute(text(target.checkout, 'Receiving path')) && typeof target.revision === 'string' && REV.test(target.revision) &&
+    text(target.ref, 'Receiving branch').startsWith('refs/heads/'), 'Specify an absolute receiving checkout, branch and revision');
+  assert(!Object.keys(process.env).some(key => /^GIT_(?:DIR|COMMON_DIR|WORK_TREE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE)$/i.test(key)),
+    'Receiving checkout requires independent Git directory discovery');
+  const root = await realpath(target.checkout);
+  const entries = git(project, ['worktree', 'list', '--porcelain', '-z']).split('\0\0');
+  const registered = entries.find(entry => {
+    const [path] = entry.split('\0');
+    return path.startsWith('worktree ') && resolve(path.slice(9)) === root;
+  });
+  assert(registered && registered.split('\0').includes('branch ' + target.ref), 'Receiving checkout or branch is not registered in this repository');
+  assert(await realpath(git(root, ['rev-parse', '--show-toplevel'])) === root &&
+    await realpath(git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])) === await realpath(common) &&
+    git(root, ['symbolic-ref', 'HEAD']) === target.ref, 'Receiving checkout identity mismatch');
+  const head = git(root, ['rev-parse', 'HEAD']);
+  assert(registered.split('\0').includes('HEAD ' + head) &&
+    (writing ? head === target.revision : git(root, ['--no-replace-objects', 'merge-base', head, target.revision]) === target.revision),
+    'Receiving revision changed');
+  assert(git(root, ['--no-replace-objects', 'merge-base', target.revision, handoff.landed]) === handoff.landed,
+    'Landed revision is not contained in the receiving checkout');
+}
+
+async function batchReadback(project, handoff, writing = false) {
   const common = git(project, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const database = join(common, 'worker-flow', 'work.sqlite');
   assert(await regular(database), 'Existing batch ledger is unavailable; handoff remains unverified');
@@ -178,7 +209,8 @@ async function batchReadback(project, handoff) {
   assert(expected.includes(value.status), 'Existing batch ledger has not reached the claimed handoff stage');
   if (['integrated', 'accepted'].includes(handoff.status)) {
     assert(value.landed === handoff.landed && git(project, ['cat-file', '-t', handoff.landed]) === 'commit', 'Existing landed commit does not match');
-    assert(git(project, ['merge-base', 'HEAD', handoff.landed]) === handoff.landed, 'Landed revision is not contained in the receiving checkout');
+    await evidence(handoff.evidence, true);
+    await receivingAncestry(project, common, handoff, writing);
   }
   for (const proof of [...Object.values(value.proofs ?? {}), ...(value.review ? [value.review] : []), ...(value.acceptance ? [value.acceptance] : [])]) {
     assert(proof.file && HEX.test(proof.sha256) && await fileHash(proof.file) === proof.sha256, 'Existing batch evidence changed');
@@ -226,7 +258,7 @@ const FIELDS = {
   'native-goal': ['objective', 'host', 'identity', 'status', 'capability', 'observedAt', 'validForSeconds', 'provenance', 'tool', 'toolRevision', 'budget', 'resumeAuthorityReference'],
   request: ['objective', 'from', 'description', 'status', 'dependencies', 'next', 'nextActor', 'decisionOwner', 'outcome', 'replacement', 'acceptance', 'handoff'],
   dependency: ['objective', 'description', 'producer', 'consumer', 'status', 'next', 'dependsOn', 'outcome'],
-  handoff: ['objective', 'batch', 'revision', 'receiver', 'status', 'landed', 'consumers', 'outcome', 'correction'],
+  handoff: ['objective', 'batch', 'revision', 'receiver', 'status', 'landed', 'receiving', 'consumers', 'outcome', 'correction'],
   custody: ['objective', 'kind', 'reference', 'receiver', 'status', 'reason', 'next', 'inspection'],
   search: ['objective', 'question', 'corpus', 'revision', 'method', 'outcome', 'reopenWhen', 'hypothesis'],
   dispatch: ['role', 'objective', 'operation', 'capability', 'status', 'identity', 'context', 'reconciliation', 'result', 'replaces'],
@@ -324,6 +356,18 @@ async function mutate(config, state, project, type, input, actor, existing = nul
     strings(row.dependsOn ?? [], 'Dependency predecessors').forEach(key => reference(state, 'dependency', key));
     if (row.status === 'resolved') assert(row.evidence.length && row.outcome, 'Resolved dependency requires actual evidence and outcome');
   } else if (type === 'handoff') {
+    if (existing && row.receiving !== undefined) {
+      assert(['objective', 'batch', 'revision', 'receiver'].every(key => row[key] === existing[key]), 'Handoff identity changed');
+      if (existing.receiving) assert(existing.receiving.checkout === row.receiving?.checkout && existing.receiving.ref === row.receiving?.ref,
+        'Receiving path and branch cannot be reassigned');
+    }
+    if (input.receiving !== undefined) assert(['integrated', 'accepted'].includes(row.status), 'Only integration can designate a receiving checkout');
+    if (existing?.receiving && row.status === 'correction') {
+      // The return belongs to the old source. Its integration stays in history.
+      delete row.receiving;
+      delete row.landed;
+    }
+    if (row.receiving !== undefined) assert(['integrated', 'accepted'].includes(row.status), 'Return the batch before resubmission');
     objective(state, row.objective); role(config, row.receiver); ledgerReference(row.batch); assert(REV.test(row.revision), 'Handoff needs its actual source revision');
     assert(['submitted', 'correction', 'integrated', 'accepted'].includes(row.status), 'Invalid handoff stage');
     if (row.status === 'correction') { assert(actor === row.receiver && row.correction && row.evidence.length, 'Receiving correction needs the receiver and evidence'); }
@@ -332,7 +376,7 @@ async function mutate(config, state, project, type, input, actor, existing = nul
       strings(row.consumers, 'Affected consumers');
     }
     if (row.status === 'accepted') assert(row.evidence.some(item => item.kind === 'review'), 'Acceptance needs independent combined review evidence');
-    row.ledgerReadback = await batchReadback(project, row);
+    row.ledgerReadback = await batchReadback(project, row, true);
   } else if (type === 'custody') {
     objective(state, row.objective); assert(['checkout', 'service', 'profile', 'artifact'].includes(row.kind), 'Unknown custody kind');
     assert(['owned', 'transferred', 'retained', 'retired'].includes(row.status), 'Invalid custody disposition'); text(row.reference, 'Private owned target reference');

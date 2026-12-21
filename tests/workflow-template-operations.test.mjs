@@ -138,6 +138,67 @@ test('human-authorized configuration amendment and rollback preserve pauses and 
   assert.equal((await f.call('history')).events.filter(event => event.type === 'configuration').length, 2);
 }));
 
+test('integration can bind a registered linked branch without moving the anchor or losing evidence', async () => fixture(async f => {
+  const revision = git(f.project, 'rev-parse', 'HEAD');
+  const checkout = join(f.folder, 'integration with spaces');
+  git(f.project, 'worktree', 'add', '-q', '-b', 'receiving', checkout, revision);
+  git(checkout, 'commit', '--allow-empty', '-qm', 'Receive selected batch');
+  const landed = git(checkout, 'rev-parse', 'HEAD');
+  const receiving = { checkout, ref: 'refs/heads/receiving', revision: landed };
+  const proof = await f.evidence('test');
+  const ledger = join(f.project, '.git', 'worker-flow');
+  await mkdir(ledger, { recursive: true });
+  const batch = { owner: 'worker', head: revision, status: 'integrated', landed, proofs: { focused: proof } };
+  const fixtureStage = value => execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-S', '-c',
+    'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.execute("CREATE TABLE IF NOT EXISTS work(id TEXT PRIMARY KEY,body TEXT)"); db.execute("INSERT OR REPLACE INTO work VALUES(?,?)", ("linked",sys.argv[2])); db.commit(); db.close()',
+    join(ledger, 'work.sqlite'), JSON.stringify(value)], { windowsHide: true });
+  fixtureStage(batch);
+  await f.record('handoff', { ...f.base('linked'), batch: 'linked', revision, receiver: 'lead', objective: 'domain-feature', status: 'submitted' });
+  const update = { status: 'integrated', landed, consumers: ['peer'], outcome: 'Reviewed integration', evidence: [await f.evidence('integration')] };
+  const receive = (patch, by) => f.transition('handoff', 'linked', { ...update, ...patch }, by);
+  await assert.rejects(receive({}), /not contained/);
+  await assert.rejects(receive({ receiving }, 'worker'), /actual receiver/);
+  await assert.rejects(receive({ receiving, landed: revision }), /landed commit/);
+  await assert.rejects(receive({ receiving, revision: landed }), /identity changed/);
+  const other = join(f.folder, 'same-history');
+  git(f.project, 'clone', '-q', '--branch', 'receiving', checkout, other);
+  await assert.rejects(receive({ receiving: { ...receiving, checkout: other } }), /not registered/);
+  await assert.rejects(receive({ receiving: { ...receiving, ref: 'refs/heads/wrong' } }), /not registered/);
+  await assert.rejects(receive({ receiving: { ...receiving, revision } }), /revision changed/);
+  git(checkout, 'switch', '-q', '-c', 'unrelated', revision);
+  await assert.rejects(receive({ receiving: { checkout, ref: 'refs/heads/unrelated', revision } }), /not contained/);
+  git(checkout, 'switch', '-q', 'receiving');
+  const read = async () => (await f.call('status')).handoffs.find(item => item.id === 'linked');
+  assert.equal((await read()).status, 'submitted');
+  await receive({ receiving });
+  assert.deepEqual((await read()).receiving, receiving);
+  git(checkout, 'commit', '--allow-empty', '-qm', 'Later integration');
+  assert.equal((await read()).current, true);
+  git(checkout, 'switch', '-q', '-c', 'different-branch-same-tip');
+  assert.equal((await read()).current, false);
+  git(checkout, 'switch', '-q', '--detach', landed);
+  assert.equal((await read()).current, false);
+  git(checkout, 'switch', '-q', 'receiving');
+  await writeFile(update.evidence[0].file, 'changed integration evidence');
+  assert.equal((await read()).current, false);
+  await writeFile(update.evidence[0].file, 'Actual fixture outcome\n');
+  assert.equal((await read()).current, true);
+  await writeFile(proof.file, 'stale proof');
+  assert.equal((await read()).current, false);
+  fixtureStage({ ...batch, status: 'working', proofs: {} });
+  await f.transition('handoff', 'linked', { status: 'correction', correction: 'Fix edge case', evidence: [await f.evidence('review')] });
+  assert.equal((await read()).receiving, undefined);
+  const corrected = git(checkout, 'rev-parse', 'HEAD');
+  fixtureStage({ ...batch, status: 'submitted', head: corrected, proofs: {} });
+  await f.transition('handoff', 'linked', { status: 'submitted', revision: corrected, evidence: [await f.evidence('source')] }, 'worker');
+  const current = await read();
+  assert.equal(current.revision, corrected);
+  assert.equal(current.landed, undefined);
+  const history = await f.call('history', '--type', 'handoff', '--id', 'linked');
+  assert.deepEqual(history.events.find(event => event.record.status === 'integrated').record.receiving, receiving);
+  assert.equal(git(f.project, 'rev-parse', 'HEAD'), revision);
+}));
+
 test('nonexistent batch references cannot become accepted handoffs', async () => fixture(async f => {
   const revision = git(f.project, 'rev-parse', 'HEAD');
   await assert.rejects(f.record('handoff', { ...f.base('handoff'), objective: 'domain-feature', batch: 'nonexistent', revision, receiver: 'lead', status: 'accepted', landed: revision, consumers: [], outcome: 'Claimed', evidence: [await f.evidence('integration'), await f.evidence('review')] }, 'lead'), /batch ledger/);

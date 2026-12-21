@@ -245,6 +245,37 @@ and fulfillment recheck these references. The journal stores relationships and
 readbacks, not an alternate set of canonical batch states. A handoff receipt is
 not whole-product acceptance.
 
+### Receiving in a linked checkout
+
+Keep the same operations project and batch ledger. If integration occurs
+in another registered worktree, the integration owner can include this field
+in an integrated or accepted handoff input alongside the existing landed
+commit, affected consumers and hashed evidence.
+
+```json
+{
+  "receiving": {
+    "checkout": "/absolute/path/to/integration",
+    "ref": "refs/heads/integration",
+    "revision": "0123456789abcdef0123456789abcdef01234567"
+  }
+}
+```
+
+Use the checkout root, full symbolic HEAD and exact current commit from the
+reviewed integration checkout. Preview first. Apply rechecks the same inputs
+under the journal lock. Both require the same Git common directory, registered
+branch and tip, and the ledger's landed commit in that tip's history. Omission
+keeps the original project HEAD check. A clone or detached checkout cannot
+substitute for a named linked branch. Supply the new reviewed tip on a later
+transition if the branch advanced. Health accepts descendant advances and
+flags unavailable or changed branches, lost ancestry and changed proofs.
+Keep the original journal entry when a check fails. Never repeat a completed
+integration solely to reconcile a handoff.
+After a canonical batch return, the receiver records the correction with
+fresh evidence. The old checkout and landing remain in history. Resubmit
+the corrected frozen revision and bind its own landing at integration.
+
 Routine accepted, deferred and fulfilled request transitions never send a Root
 notification. Health derives the next actor from shared records. Only an
 explicit integration decision owner yields the integration-decision route;
