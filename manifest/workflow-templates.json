@@ -5,7 +5,7 @@
       "id": "autonomous-delivery",
       "name": "Autonomous Delivery",
       "description": "Complete outcome ownership with configurable teams, persistent goal relationships, accountable requests, continuous integration, independent acceptance and privacy-safe learning.",
-      "latest": "2.0.0",
+      "latest": "2.1.0",
       "tags": [
         "engineering",
         "multi-agent",
@@ -311,6 +311,107 @@
           ],
           "releaseNotes": "Compose complete outcome ownership, configurable continuing teams/goals, accountable requests, honest host observations, independent receiving and safe learning/migration.",
           "migration": "Explicit major-version preview and exact digest required. Preserve selected components, local choices, frozen cohort holds and historical controllers. Operations setup is opt-in; examples are not active project authority. No chats, goals or runtime profiles are started. Existing qualified runtimes require separate migration.",
+          "semanticContract": {
+            "version": 2,
+            "facets": [
+              "outcomes",
+              "team",
+              "persistent-goals",
+              "requests",
+              "host-capabilities",
+              "independent-acceptance"
+            ],
+            "sources": [
+              "workflow.md"
+            ]
+          }
+        },
+        {
+          "version": "2.1.0",
+          "root": "templates/workflows/autonomous-delivery/2.1.0",
+          "components": [
+            {
+              "id": "core",
+              "requires": []
+            },
+            {
+              "id": "runtime",
+              "requires": [
+                "core"
+              ],
+              "python": "3.13"
+            },
+            {
+              "id": "examples",
+              "requires": [
+                "runtime"
+              ]
+            },
+            {
+              "id": "operations",
+              "requires": [
+                "core"
+              ]
+            }
+          ],
+          "defaultComponents": [
+            "core"
+          ],
+          "defaults": {
+            "projectName": "this project"
+          },
+          "parameters": {
+            "projectName": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "platforms": [
+            "win32",
+            "darwin",
+            "linux"
+          ],
+          "node": 20,
+          "deprecated": false,
+          "files": [
+            {
+              "source": "workflow.md",
+              "target": ".agents/workflows/autonomous-delivery/workflow.md",
+              "component": "core"
+            },
+            {
+              "source": "worker.py",
+              "target": ".agents/workflows/autonomous-delivery/worker.py",
+              "component": "runtime"
+            },
+            {
+              "source": "worker_slots.py",
+              "target": ".agents/workflows/autonomous-delivery/worker_slots.py",
+              "component": "runtime"
+            },
+            {
+              "source": "runtime.json",
+              "target": ".agents/workflows/autonomous-delivery/runtime.json",
+              "component": "runtime"
+            },
+            {
+              "source": "route.json",
+              "target": ".agents/workflows/autonomous-delivery/route.json",
+              "component": "examples"
+            },
+            {
+              "source": "delivery.example.json",
+              "target": ".agents/workflows/autonomous-delivery/delivery.example.json",
+              "component": "operations"
+            },
+            {
+              "source": "large-team.example.json",
+              "target": ".agents/workflows/autonomous-delivery/large-team.example.json",
+              "component": "operations"
+            }
+          ],
+          "releaseNotes": "Route authorized outcomes directly and coalesce receiver handoffs while preserving urgent exceptions.",
+          "migration": "Explicit independently reviewed semantic handbook update required. Automatic sync holds this boundary. Preview update with exact plan digest. Preserve selected components, owner holds, overrides and historical controllers. No dispatch or profile activation.",
           "semanticContract": {
             "version": 2,
             "facets": [

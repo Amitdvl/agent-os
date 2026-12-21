@@ -18,7 +18,7 @@ const HELP = {
     sync: '--project ABSOLUTE [--apply]',
     'sync-enrolled': '[--apply] [--state-home PRIVATE-DIR]',
     enrollment: 'hold|release|status --project ABSOLUTE --by ROLE --reason TEXT --next TEXT [--state-home PRIVATE-DIR]',
-    operations: 'setup|validate|status|health|bootstrap|record|transition --project ABSOLUTE (see docs/autonomous-delivery-operations.md)',
+    operations: 'setup|validate|status|health|bootstrap|inbox|record|transition --project ABSOLUTE (see docs/autonomous-delivery-operations.md)',
     rollback: '--project ABSOLUTE [--apply --plan-digest HASH]',
     remove: '--project ABSOLUTE [--apply --plan-digest HASH]',
     diagnose: '--project ABSOLUTE',

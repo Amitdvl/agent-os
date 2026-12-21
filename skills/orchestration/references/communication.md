@@ -26,12 +26,32 @@ Use supported notifications and event-driven status retrieval, while honoring
 human progress-update requirements and explicit deadlines. Do not send duplicate
 acknowledgments, unchanged status or raw activity as proof of progress.
 
+## Choose the receiver before sending
+
+- Own the authorized outcome through checks, fixes, independent review and submission. Resume eligible work without asking for routine permission, source nomination or a new assignment. Check existing grants, holds and actual accepted capacity before dispatch.
+- Route findings directly to the responsible owner. Use the shared request and submission queue for routine state and final batches when the receiver reads it. Confirm delivery. Otherwise send one coherent handoff per changed decision. Keep original failures and evidence linked. Never wake a lead for acknowledgments, progress, queue waits or unchanged retries. Leads batch findings back to owners.
+- Immediately alert affected owners to urgent failures and stops. Escalate to the lead when action needs its authority, conflicting ownership or design resolution, unresolved consequential risk or exhausted alternatives. Keep explicit human reporting and independent acceptance intact.
+
+An invitation is pending until accepted. Check existing assignments before
+seeking a qualified alternative. A refusal is neither a reservation nor a
+reason to dispatch several reviewers for one opening. Continue disjoint work.
+Where the host denies a direct route, use an accessible shared record with
+a confirmed reader. If necessary the supported parent relays one complete
+decision packet. Keep undelivered obligations open. Never bypass host limits.
+
+A changed decision includes a new failure, changed scope, a consequential
+correction or a needed receiver action. Group related findings with the exact
+source, owner, next action, evidence and outstanding gates. Check delivery
+before retrying an ambiguous send. Do not wait to bundle urgent hazards.
+Use the existing reservation record for shared capacity, with one custodian
+publishing retirement. A wait never grants a retry. Recheck admission.
+
 ## Candidate and acceptance states
 
 A worker may mark a verified batch **ready for integration**. That means its
 bounded checks passed at a known source state; it does not mean the requested
-outcome is accepted. Send the receiving owner a direct handoff before calling
-dependent work complete, and verify delivery through the supported channel.
+outcome is accepted. Verify the receiving owner can read the handoff through the agreed queue
+or a direct message before calling dependent work complete.
 If delivery is unavailable, report the undelivered handoff as a blocker.
 
 Include the exact branch/commit or scoped working-tree/artifact identity, changed
