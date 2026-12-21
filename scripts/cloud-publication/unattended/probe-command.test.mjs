@@ -5,9 +5,10 @@ import {mkdtemp, readFile, readdir, rm, writeFile, realpath} from 'node:fs/promi
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, rmSync, realpathSync} from 'node:fs';
+import {mkdtempSync, rmSync, realpathSync, mkdirSync, writeFileSync, existsSync, symlinkSync, renameSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {buildProbeCommand, correlateProbeNative, createAttemptHostPin} from './probe-command.mjs';
+import {buildProbeCommand, buildEmbeddedProbeCommand, probeSourceChain, correlateProbeNative, createAttemptHostPin} from './probe-command.mjs';
+import {runProbe} from './run-probe.mjs';
 
 const nonce = '12345678-1234-1234-1234-123456789abc';
 const taskId = '11111111-2222-3333-4444-555555555555';
@@ -107,8 +108,8 @@ test('command is deterministic, nonce-bound and contains only the fixed read-onl
 
 // Execute the exact generated Python program with an isolated fixture transport.
 // Every subprocess is intercepted; this never queries or changes the real host.
-function executeProgram(f, failure) {
-  const program = buildProbeCommand(f.plan, nonce).split("<<'AGENT_OS_READ_ONLY_PROBE'\n")[1].split('\nAGENT_OS_READ_ONLY_PROBE')[0];
+function executeProgram(f, failure, suppliedCommand = buildProbeCommand(f.plan, nonce)) {
+  const program = suppliedCommand.split("<<'AGENT_OS_READ_ONLY_PROBE'\n")[1].split('\nAGENT_OS_READ_ONLY_PROBE')[0];
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'probe-script-fixture-')));
   const wrapper = `import json, pathlib, subprocess, tempfile, types
 rows = json.loads(${JSON.stringify(JSON.stringify(f.output.commands.slice(0, 8)))})
@@ -161,6 +162,82 @@ exec(compile(${JSON.stringify(program)}, '<exact-probe-program>', 'exec'))
       {encoding: 'utf8', timeout: 10000, windowsHide: true});
   } finally { rmSync(directory, {recursive: true, force: true}); }
 }
+
+test('compact command checks the complete source chain and reduces command characters by at least 80 percent', () => {
+  const f=fixture(),embedded=buildProbeCommand(f.plan,nonce),compact=buildProbeCommand({...f.plan,probeHelperInSource:true},nonce);
+  assert.equal(embedded,buildEmbeddedProbeCommand(f.plan,nonce));
+  assert(compact.length<=embedded.length*0.2);
+  for(const file of probeSourceChain()) {
+    assert(compact.includes(file.sha256));
+    assert(compact.includes(file.path.split('/').at(-1)));
+    assert.equal(sha(file.source),file.sha256);
+  }
+  assert.match(compact,/python3 -I -/);
+  assert(!compact.includes('$PWD/bin'));
+  assert(compact.startsWith('PATH=/usr/local/bin:/usr/bin:/bin:/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin; export PATH'));
+  assert(!compact.includes('import subprocess'));
+});
+
+test('trusted bootstrap gates real pristine Git and regular physical source before any checkout JS',t=>{
+  const trustedGit=realpathSync(spawnSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8',windowsHide:true}).stdout.trim().split(/\r?\n/)[0]);
+  const outcomes=[];
+  for(const defect of ['none','invalid-preload','dirty','revision','branch','origin','module','runner','nonregular-runner','redirected-root','redirected-source']) {
+    const root=realpathSync(mkdtempSync(join(tmpdir(),'compact-trust-'))),checkout=join(root,'checkout');
+    t.after(()=>rmSync(root,{recursive:true,force:true}));
+    mkdirSync(checkout);mkdirSync(join(checkout,'scripts/cloud-publication/unattended'),{recursive:true});mkdirSync(join(checkout,'bin'));
+    const chain=probeSourceChain(),marker=join(root,'unchecked-binary-entered'),poison=join(root,'unverified-preload.cjs');
+    writeFileSync(poison,"require('node:fs').writeFileSync("+JSON.stringify(marker)+",'BAD preload');throw Error('Unchecked preload executed');\n");
+    for(const file of chain)writeFileSync(join(checkout,file.path),file.source);
+    for(const tool of ['node','sha256sum'])writeFileSync(join(checkout,'bin',tool),'#!/bin/sh\necho BAD > '+JSON.stringify(marker)+'\n',{mode:0o700});
+    const git=(...args)=>{
+      const r=spawnSync(trustedGit,['-c','core.autocrlf=false','-c','commit.gpgsign=false',...args],{cwd:checkout,encoding:'utf8',windowsHide:true});
+      assert.equal(r.status,0,r.stderr);return r.stdout.trim();
+    };
+    git('init','--initial-branch=work');git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','fixture');
+    git('remote','add','origin','https://github.com/Amitdvl/agent-os.git');
+    const revision=git('rev-parse','HEAD'),expected=defect==='revision'?'a'.repeat(40):revision;
+    let target=checkout;
+    if(defect==='dirty')writeFileSync(join(checkout,'untracked'),'dirty');
+    if(defect==='branch')git('branch','-m','other');
+    if(defect==='origin')git('remote','set-url','origin','https://example.invalid/other');
+    if(defect==='nonregular-runner'){rmSync(join(checkout,chain[1].path));mkdirSync(join(checkout,chain[1].path));}
+    if(defect==='module'||defect==='runner')writeFileSync(join(checkout,chain[defect==='module'?0:1].path),'changed bytes');
+    if(defect==='redirected-root') {target=join(root,'alias');symlinkSync(checkout,target,process.platform==='win32'?'junction':'dir');}
+    if(defect==='redirected-source') {
+      const original=join(checkout,'scripts/cloud-publication/unattended'),redirect=join(root,'redirect');
+      renameSync(original,redirect);symlinkSync(redirect,original,process.platform==='win32'?'junction':'dir');
+    }
+    const command=buildProbeCommand({currentRevision:expected,probeHelperInSource:true},nonce);
+    const program=command.split("<<'AGENT_OS_PROBE_GUARD'\n")[1].split('\nAGENT_OS_PROBE_GUARD')[0]
+      .replace('pathlib.Path("/workspace/agent-os")','pathlib.Path('+JSON.stringify(target)+')');
+    // The exact bootstrap uses real files, hashes and Git. Only trusted tool
+    // resolution and final exec are observed locally; no checkout JS is loaded.
+    const wrapper=`import json,os,pathlib,shutil,subprocess,sys\noriginal_read=subprocess.check_output\ndef read(args,**kwargs):\n value=original_read(args,**kwargs)\n if os.name=='nt' and args[-2:]==['rev-parse','--show-toplevel']: value=(str(pathlib.Path(value.decode().strip()))+'\\n').encode()\n return value\nsubprocess.check_output=read\nsys.argv=['guard',${JSON.stringify(expected)},${JSON.stringify(nonce)}]\nos.environ['PATH']=${JSON.stringify(join(checkout,'bin'))}+os.pathsep+os.environ.get('PATH','')\ndef trusted(name):\n assert os.environ['PATH']=='/usr/local/bin:/usr/bin:/bin:/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin'\n return ${JSON.stringify(trustedGit)} if name=='git' else ${JSON.stringify(process.execPath)}\nshutil.which=trusted\nos.environ['NODE_OPTIONS']='--require '+${JSON.stringify(defect==='invalid-preload'?join(root,'missing-preload.cjs'):poison)}\nos.environ['NODE_PATH']=${JSON.stringify(join(checkout,'bin'))}\noriginal_exec=os.execv\ndef launch(file,args):\n assert file==${JSON.stringify(process.execPath)}\n assert 'NODE_OPTIONS' not in os.environ and 'NODE_PATH' not in os.environ\n result=subprocess.run([file,'-e','process.stdout.write(JSON.stringify({loaded:true}))'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)\n sys.stdout.buffer.write(result.stdout);sys.stdout.buffer.flush()\n sys.stderr.buffer.write(result.stderr);sys.stderr.buffer.flush()\n assert result.returncode==0\nos.execv=launch\nexec(compile(${JSON.stringify(program)},'<exact-bootstrap>','exec'))\n`;
+    const result=spawnSync(process.platform==='win32'?'python':'python3',['-I','-c',wrapper],{encoding:'utf8',windowsHide:true,timeout:15000});
+    outcomes.push({defect,exitCode:result.status,stdout:result.stdout,stderr:result.stderr});
+    if(['none','invalid-preload'].includes(defect)){assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(result.stdout).loaded,true);}
+    else {assert.notEqual(result.status,0,defect);assert.equal(result.stdout,'',defect);}
+    assert.equal(existsSync(marker),false,defect);
+  }
+  t.diagnostic(JSON.stringify(outcomes));
+});
+
+test('source runner preserves the same original program success and failure receipts in repeated matched fixtures', () => {
+  const normalize=value=>{
+    const row=JSON.parse(value),directory=row.execution.receiptDirectory;
+    return JSON.parse(JSON.stringify(row).split(JSON.stringify(directory).slice(1,-1)).join('PRIVATE_RECEIPTS'));
+  };
+  for(let repeat=0;repeat<3;repeat++)for(const failure of [undefined,'missing','timeout','rotated']) {
+    const f=fixture(),embedded=executeProgram(f,failure);let source;
+    const exit=runProbe(f.plan.previousRevision,nonce,(file,args,options)=>{
+      assert.equal(file,'bash');assert.deepEqual(args.slice(0,3),['--noprofile','--norc','-c']);
+      assert.equal(args[3],buildEmbeddedProbeCommand(f.plan,nonce));assert.equal(options.stdio,'inherit');
+      source=executeProgram(f,failure,args[3]);return {status:source.status};
+    });
+    assert.equal(exit,embedded.status);assert.equal(source.stderr,embedded.stderr);
+    assert.deepEqual(normalize(source.stdout),normalize(embedded.stdout));
+  }
+});
 
 test('the exact Python program emits all original streams and its nonce in one JSON line', () => {
   const f = fixture(), result = executeProgram(f);
@@ -220,6 +297,15 @@ test('correlation preserves original native source/key values and deep-freezes p
   assert.throws(() => { result.ssh.fingerprint = 'changed'; }, TypeError);
   assert.notEqual(result.native, f.native);
   assert.deepEqual(result.payload, f.payload);
+});
+
+test('compact native command retains the same exact original status/source/key correlation',()=>{
+  const f=fixture();f.plan.probeHelperInSource=true;
+  const record=f.native.records.find(row=>row.kind==='commands');
+  record.command=record.commandLogicalText=buildProbeCommand(f.plan,nonce);
+  assert.deepEqual(correlateProbeNative(f.native,f.plan,{nonce,kind:'probe',task:taskId}).payload,f.payload);
+  record.command+='\n# unrelated command';
+  assert.throws(()=>correlateProbeNative(f.native,f.plan,{nonce,kind:'probe',task:taskId}),/command\/text mismatch/);
 });
 
 test('compact metadata derives canonical observations only from original native tool and command results', () => {

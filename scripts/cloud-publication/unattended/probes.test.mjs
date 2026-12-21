@@ -142,6 +142,14 @@ test('fixed prompts bind nonce and expected assertions while embedding helper ou
   assert.ok(!reply.includes('"archiveSha256"'));
 });
 
+test('compact probe prompt keeps primary assertions and exact-command contract with less source text',()=>{
+  const embedded=buildProbe(plan,nonce),compact=buildProbe({...plan,probeHelperInSource:true},nonce);
+  assert(compact.length<embedded.length);
+  for(const text of ['Expected assertions only','environment_status','setup draft reader','BEGIN_EXACT_NATIVE_COMMAND',
+    'BEGIN_AGENT_OS_'+nonce,'execution status first','Do not copy full status'])assert(compact.includes(text),text);
+  assert(compact.includes('run-probe.mjs'));
+});
+
 test('source-carried helper reduces prompt bytes while requiring exact bytes before copying', () => {
   const embedded = buildFreshVerification(plan,nonce);
   const compact = buildFreshVerification({...plan,helperInSource:true},nonce);

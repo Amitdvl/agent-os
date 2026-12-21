@@ -8,6 +8,8 @@ import { gzipSync } from 'node:zlib';
 import { createAdapters } from './adapters.mjs';
 import { runLifecycle } from './driver.mjs';
 import { defaultSettingsSelectors } from './setup.js';
+import {probeSourceChain} from './probe-command.mjs';
+import {buildProbe} from './probes.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const previous = 'a'.repeat(40), revision = 'b'.repeat(40), tree = 'c'.repeat(40);
@@ -320,6 +322,35 @@ test('single Start Apply invalidates the cached primary probe without launching 
   assert.equal(f.calls.filter(op => op === 'probe').length, 2);
   assert.equal(f.calls.filter(op => op === 'apply-start').length, 1);
   assert.equal(f.calls.includes('verify-fresh'), false);
+});
+
+test('compact probe availability follows current Git blobs before stage and after Apply, not target presence',async t=>{
+  const f=await fixture(t),original=f.dependencies.command,observed=[];
+  const chain=probeSourceChain();
+  f.dependencies.command=async(file,args,options)=>{
+    const argv=args.slice(3),entry=chain.find(row=>argv.at(-1)===row.path||argv.at(-1)?.endsWith(':'+row.path));
+    if(file==='git'&&entry&&argv[0]==='ls-tree')return {exitCode:0,stderr:'',stdout:argv[1]===revision?'100644 blob '+'d'.repeat(40)+'\t'+entry.path+'\n':''};
+    if(file==='git'&&entry&&argv[0]==='show')return {exitCode:0,stderr:'',stdout:entry.source};
+    return original(file,args,options);
+  };
+  f.dependencies.buildProbe=(plan,nonce)=>{observed.push({revision:plan.currentRevision,compact:plan.probeHelperInSource});return buildProbe(plan,nonce);};
+  const adapters=f.make(),plan=f.makePlan(await adapters.discover());
+  await adapters.inspect();await adapters.sshStage(plan);await adapters.applyStart(plan);await adapters.inspect();
+  assert.deepEqual(observed,[{revision:previous,compact:false},{revision,compact:true}]);
+});
+
+test('a missing, redirected or changed current helper-chain blob retains embedded probe fallback',async t=>{
+  for(const defect of ['missing-runner','symlink-runner','changed-module']) {
+    const f=await fixture(t),original=f.dependencies.command,chain=probeSourceChain();let selected;
+    f.dependencies.command=async(file,args,options)=>{
+      const argv=args.slice(3),entry=chain.find(row=>argv.at(-1)===row.path||argv.at(-1)?.endsWith(':'+row.path));
+      if(file==='git'&&entry&&argv[0]==='ls-tree')return {exitCode:0,stderr:'',stdout:defect==='missing-runner'&&entry.path.endsWith('/run-probe.mjs')?'':(defect==='symlink-runner'&&entry.path.endsWith('/run-probe.mjs')?'120000':'100644')+' blob '+'d'.repeat(40)+'\t'+entry.path+'\n'};
+      if(file==='git'&&entry&&argv[0]==='show')return {exitCode:0,stderr:'',stdout:defect==='changed-module'&&entry.path.endsWith('/probe-command.mjs')?entry.source+'\n// different blob\n':entry.source};
+      return original(file,args,options);
+    };
+    f.dependencies.buildProbe=(plan,nonce)=>{selected=plan.probeHelperInSource;return buildProbe(plan,nonce);};
+    const adapters=f.make();await adapters.discover();await adapters.inspect();assert.equal(selected,false,defect);
+  }
 });
 
 test('revocation before a write prevents both browser publication and source staging effects', async t => {

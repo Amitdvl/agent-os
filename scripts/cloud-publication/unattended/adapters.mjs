@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { proof as promotionProof } from '../../promotion/trust.mjs';
 import { requestBrowser } from './bridge.mjs';
 import { defaultSettingsSelectors } from './setup.js';
-import {correlateProbeNative,createAttemptHostPin} from './probe-command.mjs';
+import {correlateProbeNative,createAttemptHostPin,probeSourceChain} from './probe-command.mjs';
 import { buildProbe, validateProbe, buildFreshVerification, validateFresh, parseFreshCommandOutput } from './probes.mjs';
 
 const REPO = 'Amitdvl/agent-os';
@@ -309,7 +309,17 @@ export function createAdapters(input, dependencies = {}) {
     const elapsed = primaryCache ? now() - primaryCache.at : Infinity;
     if (!primaryCache || elapsed < 0 || elapsed >= Math.min(config.probeCacheMs ?? 300000, 300000) || primaryCache.signature !== signature) {
       const nonce = randomBytes(24).toString('hex');
-      const probePlan = { ...plan, nonce };
+      // Probe the actual current checkout, which can still be the predecessor.
+      // Missing, redirected or different blobs retain the embedded fallback.
+      let probeHelperInSource = true;
+      for (const file of probeSourceChain()) {
+        const entry = (await git(discovery.checkout.path, 'ls-tree', plan.currentRevision, '--', file.path)).trim();
+        if (!/^100(?:644|755) blob [a-f0-9]{40}\t/.test(entry) ||
+            (await git(discovery.checkout.path, 'show', plan.currentRevision + ':' + file.path)).replace(/\r\n/g, '\n') !== file.source) {
+          probeHelperInSource = false; break;
+        }
+      }
+      const probePlan = { ...plan, nonce, probeHelperInSource };
       const prompt = probeBuilder(probePlan, nonce);
       const result = checkEnvelope(await browser('probe', { ...uiPlan(probePlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 600000 }, control), nonce, false);
       const original=await primaryFor(result,probePlan,{status:1,draft:1,commands:1},control);

@@ -2,6 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {lstat, open, readFile, realpath} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
+import {readFileSync} from 'node:fs';
 
 const ROOT = '/workspace/agent-os';
 const ORIGIN = 'https://github.com/Amitdvl/agent-os.git';
@@ -30,7 +31,7 @@ const commands = [
 // Only validated nonce/revision assertions enter this literal program. Source
 // and key queries are reads; its sole writes are private evidence and the one
 // tracked preflight contract. Git optional writes/hooks/fsmonitor are disabled.
-export function buildProbeCommand(plan, nonce) {
+export function buildEmbeddedProbeCommand(plan, nonce) {
   requireThat(plan && NONCE.test(nonce ?? '') && (plan.nonce === undefined || plan.nonce === nonce) &&
     REVISION.test(plan.currentRevision ?? plan.previousRevision ?? ''), 'Invalid probe command nonce or known revision');
   return `cd /workspace/agent-os && export PATH="$PWD/bin:$PATH" && python3 -I - <<'AGENT_OS_READ_ONLY_PROBE'
@@ -149,6 +150,47 @@ output = {"nonce": nonce,
 print(json.dumps(output, sort_keys=True, separators=(",", ":"), ensure_ascii=True), flush=True)
 sys.exit(output["runnerExit"])
 AGENT_OS_READ_ONLY_PROBE`;
+}
+
+// The runner and this module form the complete non-builtin source chain. Git
+// discovery compares canonical LF blobs; the Cloud shell checks the same bytes.
+export function probeSourceChain() {
+  return ['probe-command.mjs', 'run-probe.mjs'].map(name => {
+    const source = readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    return {path: 'scripts/cloud-publication/unattended/' + name, source, sha256: hash(source)};
+  });
+}
+
+// Keep the original command for older baselines. A compact invocation is safe
+// only when discovery proved the entire chain at the current probe revision.
+export function buildProbeCommand(plan, nonce) {
+  if (plan?.probeHelperInSource !== true) return buildEmbeddedProbeCommand(plan, nonce);
+  requireThat(NONCE.test(nonce ?? '') && (plan.nonce === undefined || plan.nonce === nonce) &&
+    REVISION.test(plan.currentRevision ?? plan.previousRevision ?? ''), 'Invalid probe command nonce or known revision');
+  const files = probeSourceChain().map(file => [file.path.split('/').at(-1), file.sha256]);
+  // Bootstrap tools come only from system-owned environment directories. The
+  // checkout's CLI PATH is added later by the unchanged, already-gated program.
+  return `PATH=/usr/local/bin:/usr/bin:/bin:/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin; export PATH
+python3 -I - ${plan.currentRevision ?? plan.previousRevision} ${nonce} <<'AGENT_OS_PROBE_GUARD'
+import hashlib,os,pathlib,shutil,stat,subprocess,sys
+os.environ["PATH"]="/usr/local/bin:/usr/bin:/bin:/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin"
+r=pathlib.Path("/workspace/agent-os")
+assert r.is_dir() and r.resolve()==r
+d=r/"scripts/cloud-publication/unattended"
+for name,digest in ${JSON.stringify(files)}:
+ p=d/name
+ assert p.resolve()==p and stat.S_ISREG(p.lstat().st_mode)
+ assert hashlib.sha256(p.read_bytes()).hexdigest()==digest
+g=shutil.which("git");n=shutil.which("node")
+assert g and n
+args=[g,"--no-replace-objects","--no-optional-locks","-c","core.hooksPath=/dev/null","-c","core.fsmonitor=false","-c","core.untrackedCache=false"]
+queries=[["rev-parse","--show-toplevel"],["rev-parse","HEAD"],["symbolic-ref","--short","HEAD"],["remote","get-url","origin"],["status","--porcelain","--untracked-files=all","--ignored=traditional"]]
+for query,expected in zip(queries,[str(r)+"\\n",sys.argv[1]+"\\n","work\\n","https://github.com/Amitdvl/agent-os.git\\n",""]):
+ assert subprocess.check_output(args+query,cwd=r).decode()==expected
+os.chdir(r)
+os.environ.pop("NODE_OPTIONS",None);os.environ.pop("NODE_PATH",None)
+os.execv(n,[n,str(d/"run-probe.mjs"),*sys.argv[1:]])
+AGENT_OS_PROBE_GUARD`;
 }
 
 // Parse and hash the full OpenSSH public blob, validating its standard wire
