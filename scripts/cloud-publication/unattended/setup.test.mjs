@@ -217,14 +217,14 @@ test('changed Start saves editor once, verifies diff preview, and applies once w
   const result = await f.run('apply-start');
   assert.equal(result.hash, hash('new'));
   assert.equal(result.footer, 'Draft saved · Not published');
-  assert.deepEqual(f.phases, ['edit-start', 'save-start', 'apply-start']);
+  assert.deepEqual(f.phases, ['edit-start', 'edit-start', 'save-start', 'save-start', 'apply-start', 'apply-start']);
   assert.deepEqual(f.counts(), {saves:1, applies:1, publications:0});
 });
 
 test('dedicated snapshot publish observes disabled Publishing control with actual timer then Published', async () => {
   const f = fixture({start:'new'});
   const result = await f.run('publish');
-  assert.deepEqual(f.phases, ['publish']);
+  assert.deepEqual(f.phases, ['publish', 'publish']);
   assert.deepEqual(result.witness.states, ['00:00 elapsed', 'Published']);
   assert.equal(result.witness.controls[0].saveLabel, 'Publishing…');
   assert.equal(result.witness.controls[0].saveDisabled, true);
@@ -306,6 +306,13 @@ test('false authorization and Start drift during authorization never publish', a
   }
 });
 
+test('revocation after the full modal inspection blocks the pending write',async()=>{
+  const f=fixture({start:'new'});let calls=0;
+  f.options.authorize=async()=>++calls===1;
+  await assert.rejects(f.run('publish'),/authorization denied/);
+  assert.equal(calls,2);assert.equal(f.counts().publications,0);
+});
+
 test('same-operation caller plan changes are refused before its pending write', async () => {
   const f = fixture({start:'new'});
   f.options.authorize = async () => { f.plan.expiry += 1000; };
@@ -317,7 +324,7 @@ test('uncertain publication stays a failed single attempt with no replay', async
   const f = fixture({start:'new'});
   f.publish.onClick = () => { f.status.ownText = '00:00 elapsed'; f.publish.ownText = 'Publishing…'; f.publish.disabled = true; };
   await assert.rejects(f.run('publish'), /timed out/);
-  assert.deepEqual(f.phases, ['publish']);
+  assert.deepEqual(f.phases, ['publish', 'publish']);
 });
 
 test('a timer alone or enabled Publishing control is not publication evidence', async () => {
@@ -326,7 +333,7 @@ test('a timer alone or enabled Publishing control is not publication evidence', 
     const f = fixture({start:'new'});
     f.publish.onClick = () => change(f);
     await assert.rejects(f.run('publish'), /unexpected publication state/);
-    assert.deepEqual(f.phases, ['publish']);
+    assert.deepEqual(f.phases, ['publish', 'publish']);
   }
 });
 

@@ -3,6 +3,7 @@ import { mkdir, open, readFile, rename, unlink, lstat, realpath } from 'node:fs/
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import {enrolledStopPath,stopRequested} from './stop-policy.mjs';
 
 const SHA = /^[a-f0-9]{40}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -184,6 +185,7 @@ export async function runLifecycle(input, adapters) {
   }
   await mkdir(config.stateDirectory, { recursive: true, mode: 0o700 });
   const stateDirectory = await realpath(config.stateDirectory);
+  const stopPath = enrolledStopPath(config);
   const inside = relative(await realpath(SOURCE_ROOT), stateDirectory);
   requireThat(inside && (inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside)), 'Keep private lifecycle state outside the source checkout');
   const journalPath = resolve(stateDirectory, 'journal.json');
@@ -196,13 +198,14 @@ export async function runLifecycle(input, adapters) {
     throw error;
   }
   const lockNonce = randomUUID();
+  const authority = new AbortController();
   let journal;
   let inAdapter = false;
   let initialDiscovery;
   const result = (status = journal.status, extra = {}) => ({ status, phase: journal.phase, revision: journal.plan?.revision,
     nonce: journal.nonce, evidencePath: journalPath, ...extra });
   const assertActive = async () => {
-    if (await regularFile(resolve(stateDirectory, 'STOP'), true)) throw Object.assign(new Error('Lifecycle paused by STOP'), { code: 'paused' });
+    if (stopRequested(stopPath)) throw Object.assign(new Error('Lifecycle paused by STOP'), { code: 'paused' });
     requireThat(JSON.parse(await readFile(lockPath, 'utf8')).nonce === lockNonce, 'Exclusive writer identity changed', 'ownership-lost');
   };
   const save = async () => {
@@ -227,7 +230,7 @@ export async function runLifecycle(input, adapters) {
   const call = async (name, argument) => {
     await assertActive();
     inAdapter = true;
-    const value = await adapters[name](copy(argument), { assertActive, attemptNonce: journal.nonce });
+    const value = await adapters[name](copy(argument), { assertActive, signal: authority.signal, attemptNonce: journal.nonce });
     inAdapter = false;
     await event(name, value);
     await assertActive();
@@ -329,7 +332,14 @@ export async function runLifecycle(input, adapters) {
     await save();
     return result('verified', { publicationVersion: publication.version, planSha256: journal.planSha256 });
   } catch (error) {
+    authority.abort(error);
     const failure = failureRecord(error);
+    // An idle STOP is reversible control state, not a publication attempt.
+    // Preserve the accepted chain (or absence of a journal) so resume can poll.
+    if (error.code === 'paused' && (!journal || journal.status === 'verified')) {
+      return { status: 'paused', phase: 'idle', pending: false, evidencePath: journalPath,
+        revision: journal?.plan?.revision, nextAction: 'Remove STOP to resume native polling.' };
+    }
     if (error.code === 'invalid-journal') {
       return { status: 'pending', reason: 'invalid-journal', evidencePath: journalPath, durable: false,
         nextAction: 'Preserve and reconcile the existing malformed journal; no adapter or write was attempted.' };

@@ -3,9 +3,11 @@ import {createHash} from 'node:crypto';
 import {resolve,isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {assetHash} from './assets.mjs';
+import {enrolledStopPath} from './stop-policy.mjs';
 
 // Prepare an inspectable successor using the already installed extension identity.
 export async function prepare(config,out){
+  const stopPath=enrolledStopPath(config),stateDirectory=resolve(config.stateDirectory);
   if(!isAbsolute(out)||!isAbsolute(config.existingManifest))throw Error('absolute private paths');
   const prior=JSON.parse(await readFile(config.existingManifest,'utf8'));
   if(typeof prior.key!=='string'||prior.manifest_version!==3||
@@ -25,12 +27,12 @@ export async function prepare(config,out){
       js:['target.js','browser-content.js'],run_at:'document_idle'}],
     web_accessible_resources:[{resources:['setup.js','primary.js'],matches:['https://chatgpt.com/*']}]};
   // Canonical source bytes and the complete target scope identify the loaded worker build.
-  const sourceNames=['native.mjs','browser-worker.js','browser-content.js','setup.js','primary.js',
+  const sourceNames=['native.mjs','stop-policy.mjs','browser-worker.js','browser-content.js','setup.js','primary.js',
     ...(config.tunnel?['tunnel-proxy.mjs']:[])];
   const sources=await Promise.all(sourceNames.map(async name=>({name,
     sha256:assetHash((await readFile(new URL(name,import.meta.url),'utf8')).replace(/\r\n/g,'\n'))})));
   const buildId=assetHash(JSON.stringify({schemaVersion:1,sources,manifest,scope:{origin,
-    task:config.setupUrl,sourceConfig:config.sourceConfig,reviewer:config.reviewer,stopPath:config.stopPath,
+    task:config.setupUrl,sourceConfig:config.sourceConfig,reviewer:config.reviewer,stopPath,stateDirectory,
     bridge:config.bridge,tunnel:config.tunnel,knownHostsFile:config.knownHostsFile,
     sshAlias:config.sshAlias,sshHostKeyAlias:config.sshHostKeyAlias,node:config.tunnel?process.execPath:undefined}}));
   await write(join(out,'extension','manifest.json'),JSON.stringify(manifest,null,2));
@@ -38,6 +40,7 @@ export async function prepare(config,out){
   for(const name of ['browser-worker.js','browser-content.js','setup.js','primary.js'])
     await copyFile(new URL(name,import.meta.url),join(out,'extension',name),1);
   await copyFile(new URL('native.mjs',import.meta.url),join(out,'native.mjs'),1);
+  await copyFile(new URL('stop-policy.mjs',import.meta.url),join(out,'stop-policy.mjs'),1);
   if(config.tunnel){
     if(!/^ccarenv_b64_[A-Za-z0-9_-]+$/.test(config.tunnel.runtimeId??'')||
       config.tunnel.packageFamily!=='OpenAI.Codex_2p2nqsd0c76g0'||
@@ -56,8 +59,8 @@ export async function prepare(config,out){
     await write(join(out,'setup.ssh'),profile);
   }
   await write(join(out,'binding.json'),JSON.stringify({origin,task:config.setupUrl,
-    sourceConfig:config.sourceConfig,reviewer:config.reviewer,stopPath:config.stopPath,buildId},null,2));
-  const assetNames=['native.mjs','binding.json','extension/manifest.json','extension/target.js',
+    sourceConfig:config.sourceConfig,reviewer:config.reviewer,stopPath,stateDirectory,buildId},null,2));
+  const assetNames=['native.mjs','stop-policy.mjs','binding.json','extension/manifest.json','extension/target.js',
     'extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js',
     ...(config.tunnel?['tunnel-proxy.mjs','tunnel.json','setup.ssh']:[])];
   const assets=await Promise.all(assetNames.map(async path=>({path,sha256:assetHash(await readFile(join(out,path)))})));

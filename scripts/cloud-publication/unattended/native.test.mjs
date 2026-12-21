@@ -10,7 +10,7 @@ const hash=x=>createHash('sha256').update(x).digest('hex');
 const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
 const origin='chrome-extension://abcdefghijklmnopabcdefghijklmnop/';
 const buildId='e'.repeat(64);
-const required=['native.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js'];
+const required=['native.mjs','stop-policy.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js'];
 
 // Wait for the child-owned receipt, rather than assuming process startup fits 100 ms.
 async function resultFile(path){
@@ -26,7 +26,8 @@ async function resultFile(path){
 async function fixture(t,overrides={}){
   const home=await mkdtemp(join(tmpdir(),'cloud-native-'));
   await copyFile(new URL('native.mjs',import.meta.url),join(home,'native.mjs'));
-  const binding={task,origin,buildId,sourceConfig:'cfg',reviewer:'peer',stopPath:join(home,'STOP'),...overrides};
+  await copyFile(new URL('stop-policy.mjs',import.meta.url),join(home,'stop-policy.mjs'));
+  const binding={task,origin,buildId,sourceConfig:'cfg',reviewer:'peer',stateDirectory:home,stopPath:join(home,'STOP'),...overrides};
   await writeFile(join(home,'binding.json'),JSON.stringify(binding));
   await mkdir(join(home,'extension'));
   for(const path of required.filter(x=>x.startsWith('extension/')))await writeFile(join(home,path),'fixture '+path);
@@ -56,7 +57,10 @@ async function fixture(t,overrides={}){
     const reviewFile=join(home,'review.json'),reviewBytes=JSON.stringify(review);
     await writeFile(reviewFile,reviewBytes);
     const request={id:randomUUID(),operation:'publish',expiry:Date.now()+60000,plan:{task,revision:'a'.repeat(40),tree:'b'.repeat(40)}};
+    const ownerBytes=JSON.stringify({nonce:randomUUID(),pid:process.pid});
+    await writeFile(join(home,'writer.lock'),ownerBytes);
     const admission={id:request.id,decision:'GO',expires:request.expiry,setupUrl:task,revision:request.plan.revision,
+      stateDirectory:home,stopPath:binding.stopPath,ownerLock:{path:join(home,'writer.lock'),sha256:hash(ownerBytes),nonce:JSON.parse(ownerBytes).nonce,pid:process.pid},
       sourceConfig:'cfg',buildId,packageManifestSha256:hash(manifestBytes),tree:review.tree,reviewFile,reviewSha256:hash(reviewBytes),planSha256:hash(JSON.stringify(request)),...admissionChange};
     await writeFile(join(home,request.id+'.admission.json'),JSON.stringify(admission));
     await writeFile(join(home,'job.json'),JSON.stringify(request));
@@ -77,6 +81,19 @@ test('native gate rechecks the original review and STOP at each real phase',asyn
   f.send({type:'result',id:j.id,ok:false,pending:true,error:'revoked'});
   assert.equal((await resultFile(join(f.home,j.id+'.result'))).pending,true);
   assert.equal(await readFile(join(f.home,j.id+'.spent'),'utf8'),hash(JSON.stringify(j)));
+});
+
+test('native authorization is immediately denied after durable revocation or writer ownership loss',async t=>{
+  for(const failure of ['revoked','writer-replaced','writer-removed']){
+    const f=await fixture(t),j=await f.job();f.send({type:'hello',url:task,protocol:6,buildId});await f.next();
+    f.send({type:'authorize',id:j.id,requestId:'before',phase:'inspect-modal'});
+    assert.equal((await f.next()).allowed,true);
+    if(failure==='revoked')await writeFile(join(f.home,j.id+'.revoked.json'),'original durable revocation');
+    if(failure==='writer-replaced')await writeFile(join(f.home,'writer.lock'),JSON.stringify({nonce:randomUUID(),pid:process.pid}));
+    if(failure==='writer-removed')await rm(join(f.home,'writer.lock'));
+    f.send({type:'authorize',id:j.id,requestId:'after-modal',phase:'publish'});
+    assert.equal((await f.next()).allowed,false);
+  }
 });
 
 test('a different reviewer or tampered admission never reaches the browser',async t=>{

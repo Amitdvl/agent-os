@@ -286,6 +286,8 @@ test('collects one exact native command result among two ordered statuses', asyn
   assert.equal(command.output, f.calls[1].outputCode.textContent);
   assert.equal(command.success, true);
   assert.equal(f.calls[1].detail.hidden, true);
+  assert.equal(result.coverage.complete,true);
+  assert.deepEqual(result.coverage.targetIds,[id(1),id(2),id(3)]);
 });
 
 test('already expanded native command remains open without clicking Copy controls', async () => {
@@ -328,8 +330,9 @@ test('a status/draft probe ignores unrequested shell leaves without opening or r
     Object.defineProperty(f.calls[index].commandCode, 'textContent', {get() { throw Error('unrequested command read'); }});
     Object.defineProperty(f.calls[index].outputCode, 'textContent', {get() { throw Error('unrequested output read'); }});
   }
-  const result = await readPrimaryToolResults(f.document, {...f.options, expected: {status: 1, draft: 1}});
+  const result = await readPrimaryToolResults(f.document, {...f.options, expected: {status: 1, draft: 1}, requireFullCoverage:false});
   assert.deepEqual(result.records.map(record => record.kind), ['status', 'draft']);
+  assert.equal(result.coverage.complete,false);
   assert.equal(f.calls[0].toolButton.clicked, undefined);
   assert.equal(f.calls[2].toolButton.clicked, undefined);
   const strict = fixture({kinds: ['status', 'commands', 'commands', 'draft']});
@@ -345,7 +348,7 @@ test('both observed integration orders support the observed ran-a-command suffix
   ]) {
     const f = fixture({kinds: ['status', 'commands', 'draft']});
     f.integration.attributes['aria-label'] = label;
-    const result = await readPrimaryToolResults(f.document, {...f.options, expected: {status: 1, draft: 1}});
+    const result = await readPrimaryToolResults(f.document, {...f.options, expected: {status: 1, draft: 1}, requireFullCoverage:false});
     assert.deepEqual(result.records.map(record => record.kind), ['status', 'draft']);
     assert.equal(f.integration.clicked, 2);
     assert.equal(f.calls[1].toolButton.clicked, undefined);
@@ -361,4 +364,69 @@ test('a collapsed Ran activity launcher cannot substitute for an expanded comman
   assert.equal(f.integration.clicked, undefined);
   assert.equal(f.calls[0].toolButton.clicked, undefined);
   assert.equal(f.targets.hidden, true);
+});
+
+test('strict default rejects the reviewer fourth Edited a file target among status/command/status', async () => {
+  const f=fixture({kinds:['status','commands','status']});
+  const extra=new Element('div',{'data-local-conversation-item-target-ids':id(99)}).append(button('Edited a file'));
+  f.targets.append(extra);
+  await assert.rejects(readPrimaryToolResults(f.document,f.options),/unaccounted native target activity/);
+  assert.equal(extra.children[0].clicked,undefined);
+  assert.equal(f.group.hidden,true);
+  assert.equal(f.calls.every(call=>call.detail.hidden),true);
+});
+
+test('strict mode rejects hidden or duplicate-ID unknown native leaves without reading their hidden content', async () => {
+  for(const variant of ['hidden','duplicate']) {
+    const f=fixture({kinds:['status','commands','status']});
+    const extra=new Element('div',{'data-local-conversation-item-target-ids':variant==='hidden'?id(99):id(1)});
+    const edited=button('Edited a file');extra.append(edited);extra.hidden=variant==='hidden';
+    Object.defineProperty(extra,'textContent',{get(){throw Error('hidden native result contents were read');}});
+    f.targets.append(extra);
+    await assert.rejects(readPrimaryToolResults(f.document,f.options),/unaccounted native target activity/);
+    assert.equal(edited.clicked,undefined);
+  }
+});
+
+test('unknown and undisclosed activity groups cannot disappear from strict turn coverage', async () => {
+  for(const hidden of [false,true]) {
+    const f=fixture({kinds:['status','commands','status']});
+    const unknown=new Element('div',{'data-transcript-key':'activity-agent-activity-group:'+JSON.stringify([taskId,turnId,id(99)])});
+    unknown.hidden=hidden;
+    const edit=button('Edited a file');unknown.append(edit);f.group.parentElement.append(unknown);
+    await assert.rejects(readPrimaryToolResults(f.document,f.options),/unrecognized or undisclosed native activity group|undisclosed or changed native activity group/);
+    assert.equal(edit.clicked,undefined);
+  }
+});
+
+test('native wrappers outside an attributed activity group are refused', async () => {
+  for(const outsideTranscript of [false,true]) {
+    const f=fixture({kinds:['status','commands','status']});
+    const scope=outsideTranscript?f.group.parentElement.parentElement:f.group.parentElement;
+    scope.append(new Element('div',{'data-local-conversation-item-target-ids':id(99)}).append(button('Edited a file')));
+    await assert.rejects(readPrimaryToolResults(f.document,f.options),/unattributed native target wrapper/);
+  }
+});
+
+test('a target appearing during the read invalidates the coverage inventory', async () => {
+  const f=fixture({kinds:['status','commands','status']});let inserted=false;
+  const authorize=async phase=>{
+    if(phase==='primary:close-raw'&&!inserted) {
+      inserted=true;
+      f.targets.append(new Element('div',{'data-local-conversation-item-target-ids':id(99)}).append(button('Edited a file')));
+    }
+  };
+  await assert.rejects(readPrimaryToolResults(f.document,{...f.options,authorize}),/native target inventory changed during read/);
+});
+
+test('partial generic collection requires explicit false and cannot claim complete coverage', async () => {
+  const full=fixture({kinds:['status','commands','draft']});
+  await assert.rejects(readPrimaryToolResults(full.document,{...full.options,expected:{status:1,draft:1}}),/unaccounted native target activity/);
+  const partial=fixture({kinds:['status','commands','draft']});
+  const result=await readPrimaryToolResults(partial.document,{...partial.options,expected:{status:1,draft:1},requireFullCoverage:false});
+  assert.equal(result.records.length,2);
+  assert.deepEqual(result.coverage,{complete:false});
+  const invalid=fixture();
+  await assert.rejects(readPrimaryToolResults(invalid.document,{...invalid.options,requireFullCoverage:'false'}),/invalid primary reader binding/);
+  assert.equal(invalid.reads,0);
 });

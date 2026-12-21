@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {runLifecycle} from './driver.mjs';
 import {verifyAssets,validBuildId} from './assets.mjs';
+import {enrolledStopPath} from './stop-policy.mjs';
 
 // CLI results are compact. The journal and original command/browser receipts retain full evidence.
 export async function main([mode,configPath]){
@@ -12,7 +13,7 @@ export async function main([mode,configPath]){
   const config=JSON.parse(await readFile(configPath,'utf8'));
   if(!isAbsolute(config.stateDirectory??'')||!isAbsolute(config.bridge??''))throw Error('private paths');
   await mkdir(config.stateDirectory,{recursive:true,mode:0o700});
-  const pause=join(config.stateDirectory,'STOP'),journalPath=join(config.stateDirectory,'journal.json');
+  const pause=enrolledStopPath(config),journalPath=join(config.stateDirectory,'journal.json');
   const optional=async path=>{try{return JSON.parse(await readFile(path,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
   const journal=await optional(journalPath);
   if(mode==='pause'){
@@ -21,8 +22,9 @@ export async function main([mode,configPath]){
   }
   if(mode==='resume'){
     await unlink(pause).catch(e=>{if(e.code!=='ENOENT')throw e;});
-    return {status:'pause-removed',pending:journal?.status==='pending',
-      nextAction:journal?.status==='pending'?'Reconcile the retained operation before another publication.':'Next native poll may proceed.'};
+    const pending=!!journal&&journal.status!=='verified';
+    return {status:'pause-removed',pending,
+      nextAction:pending?'Reconcile the retained operation before another publication.':'Next native poll may proceed.'};
   }
   if(mode==='status')return {status:journal?.status??'not-started',phase:journal?.phase??null,
     revision:journal?.plan?.revision??null,evidencePath:journalPath};

@@ -2,6 +2,7 @@ import {readFileSync,writeFileSync,renameSync,lstatSync,existsSync} from 'node:f
 import {createHash} from 'node:crypto';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {enrolledStopPath,stopRequested} from './stop-policy.mjs';
 
 const home=fileURLToPath(new URL('.',import.meta.url));
 const read=path=>{
@@ -15,6 +16,7 @@ const read=path=>{
 };
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const binding=JSON.parse(read(join(home,'binding.json')));
+const stopPath=enrolledStopPath(binding,binding);
 if(process.argv[2]!==binding.origin||!/^[a-f0-9]{64}$/.test(binding.buildId??''))process.exit(2);
 const operations=new Set(['inspect','probe','apply-start','publish','verify-fresh','read-primary']);
 let input=Buffer.alloc(0),ready=false,current=null,lastHeartbeat=0;
@@ -26,7 +28,7 @@ function assetsIntact(expectedHash){
     if(expectedHash&&hash(bytes)!==expectedHash)return false;
     if(manifest.schemaVersion!==1||manifest.buildId!==binding.buildId||!Array.isArray(manifest.assets))return false;
     const paths=manifest.assets.map(entry=>entry.path);
-    const expected=['native.mjs','binding.json','extension/manifest.json','extension/target.js',
+    const expected=['native.mjs','stop-policy.mjs','binding.json','extension/manifest.json','extension/target.js',
       'extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js',
       ...(paths.includes('tunnel.json')?['tunnel-proxy.mjs','tunnel.json','setup.ssh']:[])].sort();
     if(JSON.stringify([...paths].sort())!==JSON.stringify(expected))return false;
@@ -45,9 +47,15 @@ function send(value){
 // Each phase rechecks the independently admitted job and immediate revocation state.
 function permitted(job){
   try{
-    if(existsSync(binding.stopPath))return false;
+    if(enrolledStopPath(binding,binding)!==stopPath||stopRequested(stopPath))return false;
+    try{lstatSync(join(home,job.id+'.revoked.json'));return false;}catch(error){if(error.code!=='ENOENT')return false;}
     const admissionBytes=read(join(home,job.id+'.admission.json'));
     const a=JSON.parse(admissionBytes);
+    if(a.stopPath!==stopPath||a.stateDirectory!==binding.stateDirectory||
+      a.ownerLock?.path!==join(binding.stateDirectory,'writer.lock')||!Number.isSafeInteger(a.ownerLock.pid)||a.ownerLock.pid<=0)return false;
+    const ownerBytes=read(a.ownerLock.path),owner=JSON.parse(ownerBytes);
+    if(hash(ownerBytes)!==a.ownerLock.sha256||owner.nonce!==a.ownerLock.nonce||owner.pid!==a.ownerLock.pid)return false;
+    process.kill(owner.pid,0);
     if(a.buildId!==binding.buildId||!/^[a-f0-9]{64}$/.test(a.packageManifestSha256??'')||
       !assetsIntact(a.packageManifestSha256))return false;
     const review=read(a.reviewFile);

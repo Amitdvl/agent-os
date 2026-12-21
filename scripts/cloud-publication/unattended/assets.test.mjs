@@ -6,13 +6,15 @@ import {tmpdir} from 'node:os';
 import {prepare} from './prepare.mjs';
 import {verifyAssets,assetHash} from './assets.mjs';
 import {requestBrowser} from './bridge.mjs';
+import {enrolledStopPath} from './stop-policy.mjs';
+import {randomUUID} from 'node:crypto';
 
 // Prepare actual portable modules in a disposable private bridge without installing anything.
 async function fixture(t){
   const root=await mkdtemp(join(tmpdir(),'cloud-assets-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const bridge=join(root,'bridge'),existingManifest=join(root,'prior.json');
   await writeFile(existingManifest,JSON.stringify({key:Buffer.from('fixture-key').toString('base64'),name:'Fixture',manifest_version:3}));
-  const config={bridge,existingManifest,setupUrl:'https://chatgpt.com/local/11111111-1111-1111-1111-111111111111',
+  const config={bridge,stateDirectory:root,existingManifest,setupUrl:'https://chatgpt.com/local/11111111-1111-1111-1111-111111111111',
     sourceConfig:'same-config',reviewer:'peer',stopPath:join(root,'STOP'),reviewFile:join(root,'review.json')};
   const prepared=await prepare(config,bridge);Object.assign(config,prepared);
   await writeFile(config.reviewFile,JSON.stringify({decision:'ACCEPT',independent:true,reviewer:'peer',revision:'a'.repeat(40),tree:'b'.repeat(40),receipt:'fixture'}));
@@ -29,6 +31,40 @@ test('prepared build and manifest bind exact copied modules, target, primary res
   assert.match(await readFile(join(f.bridge,'extension/target.js'),'utf8'),new RegExp(f.prepared.publisherBuildId));
   const other=await prepare({...f.config,sourceConfig:'other-config'},join(f.root,'other'));
   assert.notEqual(other.publisherBuildId,f.prepared.publisherBuildId);
+});
+
+test('preparation derives one enrolled STOP and refuses mismatched explicit paths and old binding scope',async t=>{
+  const f=await fixture(t),without={...f.config};delete without.stopPath;
+  const next=await prepare(without,join(f.root,'derived'));
+  const binding=JSON.parse(await readFile(join(next.out,'binding.json')));
+  assert.equal(binding.stopPath,join(f.root,'STOP'));assert.equal(binding.stateDirectory,f.root);
+  await assert.rejects(prepare({...f.config,stopPath:join(f.root,'other-stop')},join(f.root,'wrong')),/STOP differs/);
+  assert.throws(()=>enrolledStopPath(f.config,{...binding,stopPath:undefined}),/explicit reviewed migration/);
+  assert.throws(()=>enrolledStopPath(f.config,{...binding,stateDirectory:undefined}),/explicit reviewed migration/);
+});
+
+test('bridge durably revokes a queued operation on STOP, cancellation and ownership failure',async t=>{
+  for(const failure of ['STOP','abort','ownership']){
+    const f=await fixture(t),controller=new AbortController();let active=true;
+    await writeFile(join(f.root,'writer.lock'),JSON.stringify({nonce:randomUUID(),pid:process.pid}));
+    const pending=requestBrowser(f.config,'publish',{revision:'a'.repeat(40),tree:'b'.repeat(40)},
+      {signal:controller.signal,assertActive:async()=>{if(!active)throw Error('driver ownership revoked');}});
+    // Observe the original queued operation before simulating revocation of its ongoing wait.
+    let job;const deadline=Date.now()+5000;
+    while(!job){try{job=JSON.parse(await readFile(join(f.bridge,'job.json')));}catch(error){if(error.code!=='ENOENT'||Date.now()>deadline)throw error;await new Promise(resolve=>setTimeout(resolve,10));}}
+    if(failure==='STOP')await writeFile(join(f.root,'STOP'),'owner pause');
+    if(failure==='abort'){
+      controller.abort();
+      // The durable marker exists before abort() returns, without waiting for the bridge poll.
+      assert.equal(JSON.parse(await readFile(join(f.bridge,job.id+'.revoked.json'))).id,job.id);
+    }
+    if(failure==='ownership')active=false;
+    await assert.rejects(pending);
+    const revocation=JSON.parse(await readFile(join(f.bridge,job.id+'.revoked.json')));
+    assert.equal(revocation.id,job.id);assert.equal(revocation.operation,'publish');
+    assert.deepEqual(JSON.parse(await readFile(join(f.bridge,'job.json'))),job);
+    assert.equal(JSON.parse(await readFile(join(f.bridge,job.id+'.admission.json'))).decision,'GO');
+  }
 });
 
 test('real copied native, extension, binding and optional tunnel drift cannot be admitted',async t=>{

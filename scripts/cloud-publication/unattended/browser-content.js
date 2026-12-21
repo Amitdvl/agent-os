@@ -105,7 +105,7 @@
             throw Error('wrong native evidence ownership');
           const {readPrimaryToolResults}=await import(chrome.runtime.getURL('primary.js'));
           result=await readPrimaryToolResults(document,{taskId:m.plan.primaryTaskId,turnId:m.plan.primaryTurnId,
-            expected:m.plan.primaryExpected,expiry:m.expiry,authorize,cancelled:()=>active!==current||stopped,wait});
+            expected:m.plan.primaryExpected,requireFullCoverage:true,expiry:m.expiry,authorize,cancelled:()=>active!==current||stopped,wait});
         } else if(['probe','verify-fresh'].includes(m.operation)) {
           const fresh=m.operation==='verify-fresh', p=m.plan;
           if((fresh&&assignment.role!=='fresh')||(!fresh&&assignment.role!=='setup'))throw Error('wrong composer ownership');

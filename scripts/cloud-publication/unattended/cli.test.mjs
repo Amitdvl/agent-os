@@ -43,3 +43,14 @@ test('fresh status from an older loaded worker remains model-free and never star
     await assert.rejects(readFile(join(stateDirectory,'journal.json')),{code:'ENOENT'});
   }
 });
+
+test('resume reports a paused in-flight journal as requiring reconciliation',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cloud-cli-paused-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const stateDirectory=join(dir,'state'),bridge=join(dir,'bridge');await mkdir(stateDirectory);await mkdir(bridge);
+  const config=join(dir,'config.json');await writeFile(config,JSON.stringify({stateDirectory,bridge}));
+  const original=JSON.stringify({status:'paused',phase:'snapshot-pending'});
+  await writeFile(join(stateDirectory,'journal.json'),original);
+  await main(['pause',config]);const result=await main(['resume',config]);
+  assert.equal(result.pending,true);assert.match(result.nextAction,/Reconcile/);
+  assert.equal(await readFile(join(stateDirectory,'journal.json'),'utf8'),original);
+});

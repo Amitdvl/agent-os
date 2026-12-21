@@ -173,3 +173,41 @@ test('partial file-copy failure restores changed prior leaves while tolerating o
   await assert.rejects(readFile(missing),{code:'ENOENT'});
   await assert.rejects(readFile(join(f.stateDirectory,'writer.lock')),{code:'ENOENT'});
 });
+
+test('rollback rechecks backup and live permissions under its writer lock before copying',{
+  skip:process.platform!=='win32'?'Windows ACL APIs are platform-specific':false
+},async t=>{
+  const quote=x=>"'"+x.replaceAll("'","''")+"'";
+  for(const mode of ['backup','permissions']){
+    const f=await fixture(t),installer=fileURLToPath(new URL('install-windows.ps1',import.meta.url));
+    const run=code=>execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',code],{encoding:'utf8',windowsHide:true,timeout:60000,stdio:['pipe','pipe','pipe']});
+    const command='& '+quote(installer)+' -Config '+quote(f.configPath)+' -Package '+quote(f.out);
+    const preview=JSON.parse(run(command));
+    await writeFile(f.config.toolReviewFile,JSON.stringify({decision:'ACCEPT',independent:true,reviewer:'peer',planDigest:preview.digest}));
+    const applied=JSON.parse(run(command+' -Apply -PlanDigest '+quote(preview.digest)));
+    const target=join(f.bridge,'native.mjs'),backup=join(applied.backup,'native.mjs');
+    const mutate=mode==='backup'?"[IO.File]::WriteAllText("+quote(backup)+",'changed original backup')":
+      "$a=Get-Acl -LiteralPath "+quote(target)+";$r=New-Object Security.AccessControl.FileSystemAccessRule([Security.Principal.WindowsIdentity]::GetCurrent().Name,'Read','Allow');$a.AddAccessRule($r);Set-Acl -LiteralPath "+quote(target)+" -AclObject $a";
+    const injection="function Get-FileHash { param($LiteralPath); if(-not $script:injected -and $LiteralPath -eq "+quote(f.configPath)+" -and (Test-Path -LiteralPath "+quote(join(f.stateDirectory,'writer.lock'))+")){ $script:injected=$true; "+mutate+" }; Microsoft.PowerShell.Utility\\Get-FileHash -LiteralPath $LiteralPath }; ";
+    const restore=fileURLToPath(new URL('restore-windows.ps1',import.meta.url));
+    assert.throws(()=>run(injection+'& '+quote(restore)+' -Backup '+quote(applied.backup)+' -PlanDigest '+quote(preview.digest)+' -Apply'),mode==='backup'?/Backup bytes changed/:/Unknown live permissions/);
+    assert.equal(await readFile(target,'utf8'),await readFile(join(f.out,'native.mjs'),'utf8'));
+    await assert.rejects(readFile(join(f.stateDirectory,'writer.lock')),{code:'ENOENT'});
+  }
+});
+
+test('rollback refuses an unapproved task change during disable before touching files',{
+  skip:process.platform!=='win32'?'Windows scheduler XML API is platform-specific':false
+},async t=>{
+  const f=await fixture(t),quote=x=>"'"+x.replaceAll("'","''")+"'";
+  const run=code=>execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',code],{encoding:'utf8',windowsHide:true,timeout:60000,stdio:['pipe','pipe','pipe']});
+  const command='& '+quote(fileURLToPath(new URL('install-windows.ps1',import.meta.url)))+' -Config '+quote(f.configPath)+' -Package '+quote(f.out);
+  const preview=JSON.parse(run(command));await writeFile(f.config.toolReviewFile,JSON.stringify({decision:'ACCEPT',independent:true,reviewer:'peer',planDigest:preview.digest}));
+  const applied=JSON.parse(run(command+' -Apply -PlanDigest '+quote(preview.digest)));
+  const xml='<Task id="owned"><Settings><Enabled>true</Enabled></Settings></Task>';
+  await writeFile(join(applied.backup,'scheduled-task.xml'),xml);
+  const mocks='$global:fixtureRestoreXml='+quote(xml)+';function Export-ScheduledTask {$global:fixtureRestoreXml};function Disable-ScheduledTask {$global:fixtureRestoreXml=\'<Task id="foreign"><Settings><Enabled>false</Enabled></Settings></Task>\'};function Unregister-ScheduledTask {throw "Must not unregister"};';
+  const restore=fileURLToPath(new URL('restore-windows.ps1',import.meta.url));
+  assert.throws(()=>run(mocks+'& '+quote(restore)+' -Backup '+quote(applied.backup)+' -PlanDigest '+quote(preview.digest)+' -Apply'),/Disabled scheduler differs from approved XML/);
+  assert.equal(await readFile(join(f.bridge,'native.mjs'),'utf8'),await readFile(join(f.out,'native.mjs'),'utf8'));
+});

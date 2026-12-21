@@ -414,3 +414,22 @@ test('a requested different source cannot reuse a prior successful release resul
   assert.equal(result.status, 'pending');
   assert.deepEqual(f.calls, ['discover']);
 });
+
+test('idle STOP preserves absent or verified journals and resumes without poisoning the chain', async t => {
+  const fresh = await fixture(t);
+  await writeFile(resolve(fresh.config.stateDirectory,'STOP'),'paused');
+  assert.deepEqual(fresh.calls,[]);
+  assert.equal((await runLifecycle(fresh.config,fresh.adapters)).pending,false);
+  await assert.rejects(readFile(resolve(fresh.config.stateDirectory,'journal.json')), {code:'ENOENT'});
+  assert.deepEqual(fresh.calls,[]);
+  await rm(resolve(fresh.config.stateDirectory,'STOP'));
+  assert.equal((await runLifecycle(fresh.config,fresh.adapters)).status,'verified');
+  const accepted=await readFile(resolve(fresh.config.stateDirectory,'journal.json'),'utf8');
+  fresh.calls.length=0;
+  await writeFile(resolve(fresh.config.stateDirectory,'STOP'),'paused');
+  assert.equal((await runLifecycle(fresh.config,fresh.adapters)).pending,false);
+  assert.equal(await readFile(resolve(fresh.config.stateDirectory,'journal.json'),'utf8'),accepted);
+  assert.deepEqual(fresh.calls,[]);
+  await rm(resolve(fresh.config.stateDirectory,'STOP'));
+  assert.equal((await runLifecycle(fresh.config,fresh.adapters)).status,'verified');
+});

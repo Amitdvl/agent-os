@@ -132,7 +132,7 @@ async function fixture(t) {
           result:{type:'success',structuredContent:value,content,raw:{structuredContent:value,content}}};
         return {kind,taskId:plan.primaryTaskId,turnId:plan.primaryTurnId,callId,groupCallIds:[callId],rawText:JSON.stringify(original),envelope:original};
       };
-      result={taskId:plan.primaryTaskId,turnId:plan.primaryTurnId,expected:plan.primaryExpected,
+      result={taskId:plan.primaryTaskId,turnId:plan.primaryTurnId,expected:plan.primaryExpected,coverage:{complete:true},
         records:plan.primaryExpected.draft?[record('status',latestProbe.status,1),record('draft',latestProbe.draft,2),
           {kind:'commands',taskId:plan.primaryTaskId,turnId:plan.primaryTurnId,callId:'exec-3',success:true,
             output:JSON.stringify({nonce:latestProbe.nonce,source:latestProbe.source,ssh:latestProbe.ssh})+'\n'}]:[

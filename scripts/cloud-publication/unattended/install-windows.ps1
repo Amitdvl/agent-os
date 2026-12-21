@@ -63,6 +63,10 @@ $candidate = Get-Content -LiteralPath (Join-Path $packageRoot 'extension/manifes
 if ($current.key -ne $candidate.key -or $candidate.version -ne '2.0.0') { throw 'Existing extension identity required' }
 $binding = Get-Content -LiteralPath (Join-Path $packageRoot 'binding.json') -Raw | ConvertFrom-Json
 if ($binding.task -ne $settings.setupUrl -or $binding.sourceConfig -ne $settings.sourceConfig -or $binding.reviewer -ne $settings.reviewer) { throw 'Prepared target differs from enrollment' }
+$canonicalStop=Join-Path $stateRoot 'STOP'
+if (($settings.stopPath -and [IO.Path]::GetFullPath($settings.stopPath) -cne $canonicalStop) -or
+    -not $binding.stateDirectory -or [IO.Path]::GetFullPath($binding.stateDirectory) -cne $stateRoot -or
+    -not $binding.stopPath -or [IO.Path]::GetFullPath($binding.stopPath) -cne $canonicalStop) { throw 'Prepared STOP scope differs from enrollment' }
 $name = 'Agent OS Cloud Publication'
 $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 if ($Schedule -and $task) { throw 'An existing scheduler needs a separately reviewed update plan' }
@@ -106,7 +110,7 @@ if($Schedule){
     executable=$powershell;arguments=('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+$encoded);
     workingDirectory=$schedulerSource;guardHash=$guardHash}
 }
-$files = @('native.mjs','binding.json','assets.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js')
+$files = @('native.mjs','stop-policy.mjs','binding.json','assets.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js')
 if(Test-Path -LiteralPath (Join-Path $packageRoot 'tunnel.json')) { $files += @('tunnel-proxy.mjs','tunnel.json','setup.ssh') }
 $entries = foreach ($relative in $files) {
   $source = Join-Path $packageRoot $relative

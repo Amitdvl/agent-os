@@ -135,6 +135,10 @@ export async function setupOperation(document, {
     const after = await state(allowed, phase === 'edit-start' || phase === 'save-start');
     await check?.(after);
     if (after.settingsHash !== before.settingsHash) throw Error('setup settings changed during authorization');
+    // Modal inspection may await hashing and rendering. Recheck machine authority
+    // after those reads so a revoked or retired writer cannot perform the click.
+    if (await authorize(phase) === false) throw Error('setup authorization denied');
+    guard();
     return after;
   };
   const transition = probe => wait(async () => { guard(); return probe(); }, Math.min(120000, plan.expiry - now()));
@@ -249,7 +253,6 @@ export async function setupOperation(document, {
         if (!disabled(f.apply) || disabled(f.save)) throw Error('snapshot publication unavailable');
         if ((await readStart()).hash !== plan.hash) throw Error('Start changed during publication authorization');
       });
-      current = await state(cleanStates);
       if (!disabled(current.apply) || disabled(current.save)) throw Error('snapshot publication unavailable');
       // The caller must journal this authorization durably. This function has
       // no retry and contains exactly one snapshot-publication click.

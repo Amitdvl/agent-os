@@ -23,6 +23,8 @@ The extension opens the completed turn's supported raw tool disclosures and shel
 the native driver correlates their task, turn and call IDs, complete tool representations,
 exact command and original output. It derives the archive directly from that output.
 Assistant summaries, copied JSON and copied Base64 cannot replace these originals.
+Production collection must account for every native activity in the exact turn. An
+extra edit, undisclosed call or changed call inventory rejects the qualification.
 The adapter caches unchanged primary observations for at most five minutes and
 invalidates that cache after Apply. Same-release native polls start no model task.
 Before either automatic turn, the browser checks the visible assignment is
@@ -61,6 +63,10 @@ An exclusive writer spans staging through restoration. Every phase writes a flus
 immutable journal generation. The snapshot-attempt marker is durable before the only
 save call. Timeout, disconnect, revoked authority or unexpected state leaves a retained
 pending operation. Starting the program again cannot repeat an uncertain publication.
+Native phases also check the enrolled `stateDirectory/STOP`, live writer nonce and
+process, and append-only job revocation. Existing bindings with a different or absent
+STOP scope require an explicit reviewed migration. An idle pause preserves the accepted
+journal; resume removes STOP but never clears an uncertain in-flight attempt.
 Inspect the supported product and originals before a reviewed recovery. A later manual
 correction must have a separate attempt and cannot validate an earlier failure.
 

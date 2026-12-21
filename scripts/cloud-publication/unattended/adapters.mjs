@@ -164,7 +164,7 @@ export function createAdapters(input, dependencies = {}) {
     const original=await browser('read-primary',{...uiPlan(plan),readTaskUrl:response.taskUrl,
       primaryTaskId:response.task,primaryTurnId:response.turn,primaryExpected:expected},control);
     check(original.taskId===response.task&&original.turnId===response.turn&&
-      isDeepStrictEqual(original.expected,expected)&&Array.isArray(original.records),'Native evidence turn mismatch');
+      isDeepStrictEqual(original.expected,expected)&&original.coverage?.complete===true&&Array.isArray(original.records),'Native evidence turn mismatch or incomplete coverage');
     return original;
   };
 

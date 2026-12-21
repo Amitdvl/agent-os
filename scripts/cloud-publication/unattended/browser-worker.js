@@ -4,7 +4,7 @@ importScripts('target.js');
 (() => {
   const CAP = 2 * 1024 * 1024;
   const host = 'local.agent_os.publisher';
-  const ports = new Map(), owned = new Set(), seen = new Set();
+  const ports = new Map(), owned = new Set(), freshTasks = new Map(), seen = new Set();
   let native, active, reconnectAttempts = 0;
   const size = m => new TextEncoder().encode(JSON.stringify(m)).length;
   const setupURL = value => value === task || value === task + '?hostId=local';
@@ -34,6 +34,7 @@ importScripts('target.js');
     port.postMessage({type:'assignment', role:setupURL(s.url)?'setup':'fresh', task:setupURL(s.url)?task:null});
     port.onDisconnect.addListener(() => {
       if (ports.get(tabId) === port) ports.delete(tabId);
+      if (freshTasks.get(tabId)?.port === port) freshTasks.delete(tabId);
       if (active?.tabId === tabId) fail('assigned page disconnected; reconcile before retry');
     });
     port.onMessage.addListener(m => {
@@ -46,16 +47,26 @@ importScripts('target.js');
         send({...m, taskUrl:s.url});
       } else if (m.type === 'result') {
         if (!m.ok) return fail(m.error || 'page operation failed');
+        if(active.operation==='verify-fresh'){
+          const result=m.result;
+          // SPA navigation does not update MessagePort.sender. Retain only the
+          // authorized permanent URL and matching completed content identity.
+          if(!active.sent||!active.permanent||!owned.has(tabId)||
+            result?.taskUrl!==active.permanent||result.task!==active.permanent.split('/').at(-1)||
+            typeof result.turn!=='string'||!result.turn.trim())return fail('fresh result identity mismatch');
+          freshTasks.set(tabId,{url:active.permanent,task:result.task,turn:result.turn,port});
+        }
         const current = active; active = undefined; clearTimeout(current.timer);
         send({type:'result', id:current.id, ok:true, result:m.result});
       }
     });
     dispatch(tabId);
   });
-  chrome.tabs.onRemoved.addListener(id => { owned.delete(id); if(active?.tabId === id) fail('owned tab closed'); });
+  chrome.tabs.onRemoved.addListener(id => { owned.delete(id); freshTasks.delete(id); if(active?.tabId === id) fail('owned tab closed'); });
   // Any navigation while a command owns the page is interrupted. A fresh task's
   // initial root-to-permanent URL transition is the sole expected navigation.
   chrome.tabs.onUpdated.addListener((id, change) => {
+    if(change.url&&freshTasks.has(id)&&change.url!==freshTasks.get(id).url)freshTasks.delete(id);
     if (!active || active.tabId !== id || !change.url) return;
     if(!active.dispatched && ((active.operation==='verify-fresh' && change.url==='https://chatgpt.com/') || (active.operation!=='verify-fresh' && setupURL(change.url))))return;
     if (active.operation === 'verify-fresh' && active.sent && !active.permanent) {
@@ -98,10 +109,19 @@ importScripts('target.js');
         active.timer = setTimeout(() => fail('operation expired'), m.expiry-Date.now());
         if(m.operation==='read-primary'){
           const target=m.plan.readTaskUrl;
-          const candidates=[...ports].filter(([id,p])=>p.sender.url===target&&
-            (target===task||(owned.has(id)&&taskURL(target))));
+          const candidates=[...ports].filter(([id,p])=>target===task?setupURL(p.sender.url):
+            owned.has(id)&&freshTasks.get(id)?.port===p&&freshTasks.get(id).url===target);
           if(candidates.length!==1)return fail('primary read target missing, foreign or ambiguous');
-          active.tabId=candidates[0][0];dispatch(active.tabId);
+          const [tabId,port]=candidates[0],identity=freshTasks.get(tabId),current=active;
+          if(target!==task&&(m.plan.primaryTaskId!==identity.task||m.plan.primaryTurnId!==identity.turn))
+            return fail('primary read target identity mismatch');
+          active.tabId=tabId;
+          const tab=await chrome.tabs.get(tabId);
+          if(active!==current)return;
+          if(ports.get(tabId)!==port||tab?.id!==tabId||
+            (target===task?!setupURL(tab.url):freshTasks.get(tabId)!==identity||tab.url!==identity.url))
+            return fail('primary read target changed before dispatch');
+          dispatch(tabId);
         } else if (m.operation === 'verify-fresh') {
           const tab = await chrome.tabs.create({url:'https://chatgpt.com/',active:false});
           if (!active || active.id !== m.id) return;

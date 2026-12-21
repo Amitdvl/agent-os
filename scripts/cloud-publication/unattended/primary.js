@@ -1,7 +1,7 @@
 // Read original native tool envelopes only through the completed turn's visible
 // activity disclosures. This adapter never reads assistant summaries or app state.
 export async function readPrimaryToolResults(document, {
-  taskId, turnId, expected = {status: 1, draft: 1}, expiry,
+  taskId, turnId, expected = {status: 1, draft: 1}, requireFullCoverage = true, expiry,
   authorize, cancelled = () => false, now = Date.now, wait
 }) {
   const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -16,11 +16,11 @@ export async function readPrimaryToolResults(document, {
   const launchers = [...combinedLaunchers, ...combinedLaunchers.map(value => value + ', ran a command'),
     'Used Cloud Environment integration', 'Used Cloud Environment Onboarding integration'];
   if (!uuid.test(taskId) || !uuid.test(turnId) || !Number.isSafeInteger(expiry) ||
-      typeof authorize !== 'function' || !expected || Array.isArray(expected) ||
+      typeof authorize !== 'function' || typeof requireFullCoverage !== 'boolean' || !expected || Array.isArray(expected) ||
       !Object.keys(expected).length || Object.keys(expected).some(kind => !definitions[kind] ||
         !Number.isSafeInteger(expected[kind]) || expected[kind] < 0) ||
       !Object.values(expected).some(count => count > 0)) throw Error('invalid primary reader binding');
-  const binding = JSON.stringify({taskId, turnId, expected, expiry});
+  const binding = JSON.stringify({taskId, turnId, expected, requireFullCoverage, expiry});
   const view = document.defaultView;
   const label = element => String(element.getAttribute('aria-label') || element.innerText || element.textContent || '').replace(/\s+/g, ' ').trim();
   const logical = value => String(value).replace(/\r\n?/g, '\n').replace(/\n$/, '');
@@ -37,7 +37,7 @@ export async function readPrimaryToolResults(document, {
   const events = ['pointerdown', 'keydown', 'paste', 'beforeinput'];
   const guard = () => {
     if (cancelled() || activity || now() >= expiry ||
-        binding !== JSON.stringify({taskId, turnId, expected, expiry})) throw Error('primary read interrupted or expired');
+        binding !== JSON.stringify({taskId, turnId, expected, requireFullCoverage, expiry})) throw Error('primary read interrupted or expired');
     const location = new URL(document.location.href);
     if (location.origin !== 'https://chatgpt.com' || location.pathname !== '/local/' + taskId ||
         (location.search !== '' && location.search !== '?hostId=local') || location.hash) throw Error('primary task navigated');
@@ -153,6 +153,27 @@ export async function readPrimaryToolResults(document, {
       element.getAttribute('data-transcript-key').startsWith('activity-agent-activity-group:'));
     if (!groups.length) throw Error('missing native activity groups');
     const seenGroups = new Set(), seenCalls = new Set(), records = [], counts = {status: 0, draft: 0, commands: 0};
+    const groupInventories = new Map(), capturedWrappers = new Map(), capturedControls = [];
+    const nativeGroup = element => {
+      for (let parent = element.parentElement; parent && parent !== transcript; parent = parent.parentElement)
+        if (parent.getAttribute('data-transcript-key')?.startsWith('activity-agent-activity-group:')) return parent;
+      return null;
+    };
+    const targetIds = wrapper => {
+      const ids = wrapper.getAttribute('data-local-conversation-item-target-ids').trim().split(/\s+/);
+      if (!ids.length || ids.some(id => !callId.test(id)) || new Set(ids).size !== ids.length) throw Error('invalid native target inventory');
+      return ids;
+    };
+    // Only public target-ID attributes are read for collapsed descendants. Their
+    // hidden result contents are never consumed or credited as captured proof.
+    const inventory = (group, firstCall) => [...new Set([firstCall,
+      ...[...group.querySelectorAll('[data-local-conversation-item-target-ids]')]
+        .filter(wrapper => nativeGroup(wrapper) === group).flatMap(targetIds)])].sort();
+    const captured = (wrapper, button, kind, id) => {
+      if (!capturedWrappers.has(wrapper)) capturedWrappers.set(wrapper, new Set());
+      capturedWrappers.get(wrapper).add(id);
+      capturedControls.push({wrapper, button, kind});
+    };
     for (const group of groups) {
       guard();
       const groupKey = group.getAttribute('data-transcript-key');
@@ -176,8 +197,10 @@ export async function readPrimaryToolResults(document, {
       if (!controls.length) {
         if (expected.commands > 0 && all(group, 'button').some(button => /^Ran\s+\S/.test(label(button))))
           throw Error('unrecognized collapsed command activity; native leaf call wrapper required');
+        if (requireFullCoverage) throw Error('unrecognized or undisclosed native activity group');
         continue;
       }
+      if (requireFullCoverage) groupInventories.set(groupKey, inventory(group, identity[2]));
       const wrappers = all(group, '[data-local-conversation-item-target-ids]');
       const groupIds = wrappers.flatMap(element => element.getAttribute('data-local-conversation-item-target-ids').trim().split(/\s+/));
       if (!groupIds.length || groupIds.some(id => !callId.test(id)) || !groupIds.includes(identity[2])) throw Error('missing or invalid activity call membership');
@@ -214,6 +237,7 @@ export async function readPrimaryToolResults(document, {
               /\u2026|\[(?:\.\.\.|output )?truncated\]|output truncated|tokens truncated/i.test(command + '\n' + output)) throw Error('missing or truncated native command text');
           if (seenCalls.has(ids[0])) throw Error('duplicate native call');
           seenCalls.add(ids[0]);
+          captured(wrapper, button, kind, ids[0]);
           records.push({kind, taskId, turnId, groupKey, groupCallIds: ids, callId: ids[0], command, output,
             commandLogicalText: codes[0].innerText ?? command, outputLogicalText: codes[1].innerText ?? output, success: true});
           continue;
@@ -246,6 +270,7 @@ export async function readPrimaryToolResults(document, {
         const envelope = validate(rawText, kind, ids);
         if (seenCalls.has(envelope.callId)) throw Error('duplicate native call');
         seenCalls.add(envelope.callId);
+        captured(wrapper, button, kind, envelope.callId);
         records.push({kind, taskId, turnId, groupKey, groupCallIds: ids, callId: envelope.callId,
           dialogTitle: title, rawText, logicalText: code.innerText ?? rawText, envelope});
         await action(single(all(dialog, 'button').filter(element => label(element) === 'Close dialog'), 'owned raw Close dialog'), 'primary:close-raw');
@@ -254,8 +279,37 @@ export async function readPrimaryToolResults(document, {
       }
     }
     if (Object.keys(expected).some(kind => counts[kind] !== expected[kind])) throw Error('required native tool count mismatch');
+    let coverage = {complete: false};
+    if (requireFullCoverage) {
+      const nativeIds = new Set();
+      const everyGroup = [...turn.querySelectorAll('[data-transcript-key]')].filter(element =>
+        element.getAttribute('data-transcript-key').startsWith('activity-agent-activity-group:'));
+      if (everyGroup.length !== seenGroups.size) throw Error('undisclosed or changed native activity group');
+      for (const group of everyGroup) {
+        const key = group.getAttribute('data-transcript-key'), identity = JSON.parse(key.slice('activity-agent-activity-group:'.length));
+        if (!visible(group) || !seenGroups.has(key) || !groupInventories.has(key) ||
+            canonical(inventory(group, identity[2])) !== canonical(groupInventories.get(key))) throw Error('native target inventory changed during read');
+        for (const id of groupInventories.get(key)) {
+          if (nativeIds.has(id)) throw Error('native target ID belongs to multiple activity groups');
+          nativeIds.add(id);
+        }
+      }
+      for (const wrapper of turn.querySelectorAll('[data-local-conversation-item-target-ids]')) {
+        const group = nativeGroup(wrapper);
+        if (!group || !seenGroups.has(group.getAttribute('data-transcript-key'))) throw Error('unattributed native target wrapper');
+        const ids = targetIds(wrapper);
+        // Aggregate wrappers can repeat their descendant IDs. Every terminal
+        // native wrapper must itself have been captured, including shared leaves.
+        if (!wrapper.querySelectorAll('[data-local-conversation-item-target-ids]').length &&
+            ids.some(id => !capturedWrappers.get(wrapper)?.has(id))) throw Error('unaccounted native target activity');
+      }
+      if (nativeIds.size !== seenCalls.size || [...nativeIds].some(id => !seenCalls.has(id)) ||
+          capturedControls.some(({wrapper, button, kind}) => !visible(button) || !wrapper.contains(button) || kindOf(button) !== kind))
+        throw Error('native target coverage is incomplete or changed');
+      coverage = {complete: true, targetIds: [...nativeIds].sort(), groupKeys: [...seenGroups]};
+    }
     guard();
-    return {taskId, turnId, expected: {...expected}, records};
+    return {taskId, turnId, expected: {...expected}, coverage, records};
   } finally {
     // Trusted user interaction/cancellation transfers control immediately. Never
     // close a dialog or disclosure after ownership is lost, even for cleanup.

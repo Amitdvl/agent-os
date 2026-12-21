@@ -9,17 +9,24 @@ const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
 const event=()=>{const listeners=[];return {addListener(fn){listeners.push(fn);},fire(...args){return Promise.all(listeners.map(fn=>fn(...args)));}};};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function router({existing=[],manualTimers=false,hostPermission=true}={}) {
-  const channels=[],created=[],timers=[];
+  const channels=[],created=[],timers=[],currentTabs=new Map(existing.map(tab=>[tab.id,{...tab}]));
   const makeNative=()=>({onMessage:event(),onDisconnect:event(),messages:[],postMessage(m){this.messages.push(m);}});
-  const chrome={runtime:{id:'extension',onConnect:event(),connectNative:()=>{const native=makeNative();channels.push(native);return native;}},tabs:{onRemoved:event(),onUpdated:event(),async query(query){assert.equal(query.url,task);return existing;},async create(options){created.push(options);return {id:99};}}};
+  const updates=event(),removed=event();
+  const chrome={runtime:{id:'extension',onConnect:event(),connectNative:()=>{const native=makeNative();channels.push(native);return native;}},tabs:{
+    onRemoved:{addListener:removed.addListener,fire(id){currentTabs.delete(id);return removed.fire(id);}},
+    onUpdated:{addListener:updates.addListener,fire(id,change){currentTabs.set(id,{id,...currentTabs.get(id),...change});return updates.fire(id,change);}},
+    async get(id){const tab=currentTabs.get(id);if(!tab)throw Error('tab missing');return {...tab};},
+    async query(query){assert.equal(query.url,task);return existing;},
+    async create(options){created.push(options);currentTabs.set(99,{id:99,url:options.url,status:'complete'});return {id:99};}}};
   chrome.permissions={async contains(){return hostPermission;}};
   runInNewContext(worker,{task,publisherBuildId:'e'.repeat(64),importScripts(){},chrome,TextEncoder,Date,setTimeout:(fn,ms)=>{if(manualTimers){const timer={fn,ms};timers.push(timer);return timer;}return setTimeout(fn,ms).unref();},clearTimeout});
   const connect=(id,url=task,extra={})=>{
     const p={name:'agent-os-unattended:'+'e'.repeat(64),sender:{id:'extension',frameId:0,url,tab:{id,url},...extra},onDisconnect:event(),onMessage:event(),messages:[],postMessage(m){this.messages.push(m);},disconnect(){this.disconnected=true;}};
+    if(!currentTabs.has(id))currentTabs.set(id,{id,url,status:'complete'});
     chrome.runtime.onConnect.fire(p);return p;
   };
   const request=(id,operation='probe')=>channels.at(-1).onMessage.fire({id,operation,plan:{task},expiry:Date.now()+10000});
-  return {get native(){return channels.at(-1);},chrome,connect,request,created,timers,channels};
+  return {get native(){return channels.at(-1);},chrome,connect,request,created,timers,channels,currentTabs};
 }
 test('router rejects other tasks and subframes before assignment',()=>{
  const r=router();
@@ -40,7 +47,7 @@ test('already injected old content ports are rejected before any assignment',()=
  }
 });
 
-test('primary reads use a unique already assigned setup or owned fresh port without navigation',async()=>{
+test('primary setup reads require a unique current setup tab and preserve its supported local query',async()=>{
  const r=router(),setup=r.connect(1);
  await r.native.onMessage.fire({id:'read-setup',operation:'read-primary',plan:{task,readTaskUrl:task},expiry:Date.now()+10000});
  assert.equal(setup.messages.at(-1).operation,'read-primary');assert.equal(r.created.length,0);
@@ -50,14 +57,85 @@ test('primary reads use a unique already assigned setup or owned fresh port with
  r.connect(2);
  await r.native.onMessage.fire({id:'ambiguous',operation:'read-primary',plan:{task,readTaskUrl:task},expiry:Date.now()+10000});
  assert.match(r.native.messages.at(-1).error,/primary read target/);assert.equal(r.created.length,0);
- const queried=router();queried.connect(1,task+'?hostId=local');
+ const queried=router(),queryPort=queried.connect(1,task+'?hostId=local');
+ await queried.native.onMessage.fire({id:'canonical',operation:'read-primary',plan:{task,readTaskUrl:task},expiry:Date.now()+10000});
+ assert.equal(queryPort.messages.at(-1).operation,'read-primary');assert.equal(queryPort.sender.url,task+'?hostId=local');
+ await queryPort.onMessage.fire({type:'result',id:'canonical',ok:true,result:{primary:true}});
  await queried.native.onMessage.fire({id:'nonexact',operation:'read-primary',plan:{task,readTaskUrl:task+'?hostId=local'},expiry:Date.now()+10000});
  assert.match(queried.native.messages.at(-1).error,/primary read target/);
- const fresh=router();await fresh.request('fresh-task','verify-fresh');
- const freshURL='https://chatgpt.com/local/22222222-2222-2222-2222-222222222222',port=fresh.connect(99,freshURL);
- await port.onMessage.fire({type:'result',id:'fresh-task',ok:true,result:{}});
- await fresh.native.onMessage.fire({id:'read-fresh',operation:'read-primary',plan:{task,readTaskUrl:freshURL},expiry:Date.now()+10000});
- assert.equal(port.messages.at(-1).operation,'read-primary');assert.equal(fresh.created.length,1);
+});
+
+// Keep sender.url immutable while a real owned root port follows SPA transitions.
+async function completedFreshRouter(resultChange={}){
+ const r=router();await r.request('fresh-task','verify-fresh');const port=r.connect(99,'https://chatgpt.com/');
+ await port.onMessage.fire({type:'authorize',id:'fresh-task',requestId:'fresh-send',phase:'send-verification'});
+ await r.native.onMessage.fire({type:'authorization',id:'fresh-task',requestId:'fresh-send',phase:'send-verification',allowed:true});
+ const taskId='22222222-2222-2222-2222-222222222222',url='https://chatgpt.com/local/'+taskId,turn='fresh-turn';
+ await r.chrome.tabs.onUpdated.fire(99,{url:'https://chatgpt.com/local/client-new-thread:'+taskId});
+ await r.chrome.tabs.onUpdated.fire(99,{url});
+ await port.onMessage.fire({type:'result',id:'fresh-task',ok:true,result:{taskUrl:url,task:taskId,turn,...resultChange}});
+ const read=(id,change={})=>r.native.onMessage.fire({id,operation:'read-primary',
+   plan:{task,readTaskUrl:url,primaryTaskId:taskId,primaryTurnId:turn,...change},expiry:Date.now()+10000});
+ return {r,port,url,taskId,turn,read};
+}
+
+test('fresh SPA provenance survives result on the same root port and gates the subsequent primary read',async()=>{
+ const {r,port,url,read}=await completedFreshRouter();
+ assert.equal(r.native.messages.at(-1).ok,true);assert.equal(port.sender.url,'https://chatgpt.com/');
+ assert.equal(port.sender.tab.url,'https://chatgpt.com/');assert.equal((await r.chrome.tabs.get(99)).url,url);
+ await read('read-original-primary');
+ assert.equal(port.messages.at(-1).operation,'read-primary');assert.equal(port.messages.at(-1).id,'read-original-primary');
+ assert.equal(r.created.length,1);assert.equal(port.sender.url,'https://chatgpt.com/');
+});
+
+test('fresh primary routing refuses mismatched content task or turn and later foreign navigation',async()=>{
+ for(const changed of [{task:'33333333-3333-3333-3333-333333333333'},{taskUrl:task},{turn:''}]){
+   const {r,port,read}=await completedFreshRouter(changed);
+   assert.equal(r.native.messages.at(-1).pending,true);assert.match(r.native.messages.at(-1).error,/fresh result identity/);
+   await read('no-qualified-content-result');
+   assert.match(r.native.messages.at(-1).error,/primary read target/);
+   assert.equal(port.messages.some(message=>message.operation==='read-primary'),false);
+ }
+ for(const change of [{primaryTaskId:'33333333-3333-3333-3333-333333333333'},{primaryTurnId:'different-turn'}]){
+   const {r,port,read}=await completedFreshRouter();await read('wrong-correlated-identity',change);
+   assert.match(r.native.messages.at(-1).error,/primary read target identity/);
+   assert.equal(port.messages.some(message=>message.operation==='read-primary'),false);
+ }
+ const navigated=await completedFreshRouter();
+ await navigated.r.chrome.tabs.onUpdated.fire(99,{url:task});await navigated.read('navigated');
+ assert.match(navigated.r.native.messages.at(-1).error,/primary read target/);
+ assert.equal(navigated.port.messages.some(message=>message.operation==='read-primary'),false);
+});
+
+test('current tab lookup rejects unannounced URL drift, disappearance and a replaced persistent port',async()=>{
+ for(const state of ['url-drift','missing','disconnected']){
+   const {r,port,read}=await completedFreshRouter();
+   if(state==='url-drift')r.currentTabs.set(99,{id:99,url:task,status:'complete'});
+   if(state==='missing')r.currentTabs.delete(99);
+   if(state==='disconnected')await port.onDisconnect.fire();
+   await read('live-check-'+state);
+   assert.equal(r.native.messages.at(-1).pending,true);
+   assert.equal(port.messages.some(message=>message.operation==='read-primary'),false);
+   assert.equal(r.created.length,1);
+ }
+ const setup=router(),port=setup.connect(1);setup.currentTabs.set(1,{id:1,url:'https://chatgpt.com/settings',status:'complete'});
+ await setup.native.onMessage.fire({id:'setup-drift',operation:'read-primary',plan:{task,readTaskUrl:task},expiry:Date.now()+10000});
+ assert.match(setup.native.messages.at(-1).error,/primary read target changed/);
+ assert.equal(port.messages.some(message=>message.operation==='read-primary'),false);
+});
+
+test('a port disconnect or navigation during current tab lookup cannot dispatch the pending primary read',async()=>{
+ for(const interruption of ['disconnect','navigation']){
+   const {r,port,url,read}=await completedFreshRouter();let resolveLookup;
+   r.chrome.tabs.get=()=>new Promise(resolve=>{resolveLookup=resolve;});
+   const pending=read('lookup-race');assert.equal(typeof resolveLookup,'function');
+   if(interruption==='disconnect')await port.onDisconnect.fire();
+   else await r.chrome.tabs.onUpdated.fire(99,{url:task});
+   resolveLookup({id:99,url,status:'complete'});await pending;
+   assert.equal(r.native.messages.at(-1).pending,true);
+   assert.equal(port.messages.some(message=>message.operation==='read-primary'),false);
+   assert.equal(r.created.length,1);
+ }
 });
 test('router binds authorization and results to active owned tab and rejects replay',async()=>{
  const r=router(),p=r.connect(1); await r.request('one');
