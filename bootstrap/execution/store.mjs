@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { existsSync, mkdirSync, lstatSync, realpathSync, readFileSync, readdirSync,
   openSync, readSync, closeSync, fsyncSync, writeFileSync, linkSync, unlinkSync } from 'node:fs';
 import { change, create, evaluate } from './graph.mjs';
+import { refreshPrivateDashboard, schedulePrivateDashboard } from './persistent-dashboard.mjs';
 
 export const digest = data => createHash('sha256').update(data).digest('hex');
 export const home = () => join(homedir(), '.agent-os', 'executions');
@@ -64,14 +65,21 @@ export function read(session) {
 }
 
 export function save(row, event) {
-  const dir = join(store(true), key(row.session));
+  const root = store(true);
+  const dir = join(root, key(row.session));
   directory(dir, true);
   const version = row.version + 1;
   const next = { ...row, version, updated: new Date().toISOString(), event };
   // Preserve graph history for continuity and audit validation.
   delete next.result;
   publish(join(dir, String(version).padStart(12,'0') + '.json'), JSON.stringify(next));
+  schedulePrivateDashboard(root);
   return next;
+}
+
+// Explicit requests revalidate evidence; later saves refresh only journal state.
+export async function refreshDashboard() {
+  return refreshPrivateDashboard(store(true), rows);
 }
 
 export function begin(session, input, previous) {
