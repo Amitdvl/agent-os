@@ -1,19 +1,38 @@
 import {readFileSync,writeFileSync,renameSync,lstatSync,existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {join} from 'node:path';
+import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const home=fileURLToPath(new URL('.',import.meta.url));
 const read=path=>{
-  const info=lstatSync(path);
-  if(!info.isFile()||info.isSymbolicLink()||info.size>2_097_152)throw Error('file');
+  let current=resolve(path),leaf=true;
+  while(true){
+    const info=lstatSync(current);
+    if(info.isSymbolicLink()||(leaf?(!info.isFile()||info.size>2_097_152):!info.isDirectory()))throw Error('file');
+    const parent=dirname(current);if(parent===current)break;current=parent;leaf=false;
+  }
   return readFileSync(path);
 };
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const binding=JSON.parse(read(join(home,'binding.json')));
-if(process.argv[2]!==binding.origin)process.exit(2);
-const operations=new Set(['inspect','probe','apply-start','publish','verify-fresh']);
+if(process.argv[2]!==binding.origin||!/^[a-f0-9]{64}$/.test(binding.buildId??''))process.exit(2);
+const operations=new Set(['inspect','probe','apply-start','publish','verify-fresh','read-primary']);
 let input=Buffer.alloc(0),ready=false,current=null,lastHeartbeat=0;
+
+// Recheck the installed copies and the independently pinned manifest at every phase.
+function assetsIntact(expectedHash){
+  try{
+    const bytes=read(join(home,'assets.json')),manifest=JSON.parse(bytes);
+    if(expectedHash&&hash(bytes)!==expectedHash)return false;
+    if(manifest.schemaVersion!==1||manifest.buildId!==binding.buildId||!Array.isArray(manifest.assets))return false;
+    const paths=manifest.assets.map(entry=>entry.path);
+    const expected=['native.mjs','binding.json','extension/manifest.json','extension/target.js',
+      'extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js',
+      ...(paths.includes('tunnel.json')?['tunnel-proxy.mjs','tunnel.json','setup.ssh']:[])].sort();
+    if(JSON.stringify([...paths].sort())!==JSON.stringify(expected))return false;
+    return manifest.assets.every(entry=>/^[a-f0-9]{64}$/.test(entry.sha256??'')&&hash(read(join(home,entry.path)))===entry.sha256);
+  }catch{return false;}
+}
 
 // Native messaging uses framed stdout exclusively. Evidence stays in the private bridge.
 function send(value){
@@ -29,6 +48,8 @@ function permitted(job){
     if(existsSync(binding.stopPath))return false;
     const admissionBytes=read(join(home,job.id+'.admission.json'));
     const a=JSON.parse(admissionBytes);
+    if(a.buildId!==binding.buildId||!/^[a-f0-9]{64}$/.test(a.packageManifestSha256??'')||
+      !assetsIntact(a.packageManifestSha256))return false;
     const review=read(a.reviewFile);
     const accepted=JSON.parse(review);
     return a.decision==='GO'&&a.id===job.id&&a.expires>=job.expiry&&job.expiry>Date.now()&&
@@ -45,9 +66,10 @@ function permitted(job){
 
 // Atomically consume one request so a disconnected browser cannot cause a duplicate save.
 function tick(){
+  if(ready&&!assetsIntact())process.exit(3);
   if(ready&&Date.now()-lastHeartbeat>10000){
     lastHeartbeat=Date.now();
-    writeFileSync(join(home,'status.json'),JSON.stringify({protocol:6,status:'ready',
+    writeFileSync(join(home,'status.json'),JSON.stringify({protocol:6,status:'ready',buildId:binding.buildId,
       at:new Date().toISOString(),busy:current?.id??null}));
   }
   if(!ready||current)return;
@@ -69,9 +91,10 @@ function tick(){
 // Only the extension bound by the native host origin can deliver phase or result packets.
 function accept(message){
   if(!ready){
-    if(message.type!=='hello'||message.url!==binding.task||message.protocol!==6)process.exit(3);
+    if(message.type!=='hello'||message.url!==binding.task||message.protocol!==6||
+      message.buildId!==binding.buildId||!assetsIntact())process.exit(3);
     ready=true;
-    writeFileSync(join(home,'status.json'),JSON.stringify({protocol:6,status:'ready',at:new Date().toISOString()}));
+    writeFileSync(join(home,'status.json'),JSON.stringify({protocol:6,status:'ready',buildId:binding.buildId,at:new Date().toISOString()}));
     tick();return;
   }
   if(!current||message.id!==current.id)process.exit(3);

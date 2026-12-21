@@ -18,7 +18,12 @@ The scheduler, discovery, SSH, browser navigation, publication and receipt valid
 deterministic programs. They do not require a parent Codex conversation to navigate the UI.
 The supported product does not expose every required primary Cloud field through a public
 local CLI. Bounded automatic Cloud turns provide those fields and the fresh restoration
-capture. The adapter caches unchanged primary observations for at most five minutes and
+capture. These turns run one fixed command and return only a nonce, task ID and kind.
+The extension opens the completed turn's supported raw tool disclosures and shell output;
+the native driver correlates their task, turn and call IDs, complete tool representations,
+exact command and original output. It derives the archive directly from that output.
+Assistant summaries, copied JSON and copied Base64 cannot replace these originals.
+The adapter caches unchanged primary observations for at most five minutes and
 invalidates that cache after Apply. Same-release native polls start no model task.
 Before either automatic turn, the browser checks the visible assignment is
 GPT-6.3 Astra Medium. An unavailable or different assignment leaves the operation
@@ -34,7 +39,12 @@ or credit savings need account evidence and must not be inferred from test count
 
 Windows and the owner's existing signed-in Chrome profile must be available. Browser
 downtime waits without starting a publication journal or model task. Authentication and
-unknown runtime/host-key changes require the existing authorized exception lane. No
+unknown runtime changes require the existing authorized exception lane. A configured
+`runtimeKeyRefresh: "authenticated-same-runtime"` permits only a fresh attempt-specific
+pin obtained from correlated authenticated native status and public-key command results
+for the same configured setup, runtime, saved configuration and version. It independently
+recomputes the complete key fingerprint and preserves the previous pin. Without that
+explicit enrollment policy, a changed key stays pending. No
 cookie, token, browser-storage or private-key extraction is used. SSH host checking stays
 strict and pins a complete public key independently obtained from authenticated runtime
 tools. The publisher never trusts a new network scan as a replacement pin.
@@ -66,6 +76,12 @@ It uses native messaging and the existing ChatGPT origin. Page content is inspec
 after background ownership assignment. Existing user tabs and drafts are preserved.
 The worker opens the exact setup only when absent and creates its own verification tab.
 Native admission binds every job to the independent review and immediate STOP state.
+Preparation also binds the generated package to a source-and-scope build ID and an exact
+asset manifest. Native authorization and browser admission check installed copies on every
+operation. Content already injected by another build cannot establish readiness. Reuse the
+existing extension identity and reload its owned setup tab at the reviewed activation boundary;
+do not reload unrelated tabs or discard a draft. Idle content reconnects without replaying
+an interrupted operation. Missing or stale readiness waits with zero model turns.
 
 Before activation, independently review the full source, installer plan, private scope,
 rollback and authority inputs. Run the normal full Agent OS checks and configured twin

@@ -14,7 +14,7 @@ $config=Get-Content -LiteralPath $plan.config -Raw|ConvertFrom-Json
 $writer=Join-Path $config.stateDirectory 'writer.lock'
 if(Test-Path -LiteralPath $writer){throw 'Active lifecycle or installer must retire'}
 foreach($entry in $plan.entries){
-  if($entry.path -notin @('native.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','tunnel-proxy.mjs','tunnel.json','setup.ssh')){throw 'Unexpected restore target'}
+  if($entry.path -notin @('native.mjs','binding.json','assets.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js','tunnel-proxy.mjs','tunnel.json','setup.ssh')){throw 'Unexpected restore target'}
   $target=Join-Path $bridge $entry.path
   if(-not (Test-Path -LiteralPath $target)){
     if($entry.oldHash){throw 'Missing prior file must be preserved for investigation'}
@@ -22,6 +22,7 @@ foreach($entry in $plan.entries){
   }
   if((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected target'}
   $current=(Get-FileHash -LiteralPath $target).Hash
+  if($entry.sddl -and (Get-Acl -LiteralPath $target).Sddl -ne $entry.sddl){throw 'Unknown live permissions must be preserved'}
   if($current -ne $entry.newHash -and $current -ne $entry.oldHash){throw 'Unknown live value must be preserved'}
   if($entry.oldHash -and $current -ne $entry.oldHash -and (Get-FileHash -LiteralPath (Join-Path $backupRoot $entry.path)).Hash -ne $entry.oldHash){throw 'Backup bytes changed'}
 }
@@ -47,7 +48,10 @@ try{
     if(-not $entry.oldHash){continue}
     $target=Join-Path $bridge $entry.path
     $current=(Get-FileHash -LiteralPath $target).Hash
-    if($current -eq $entry.oldHash){continue}
+    if($current -eq $entry.oldHash){
+      if((Get-Acl -LiteralPath $target).Sddl -ne $entry.sddl){throw 'Original bytes have unknown permissions'}
+      continue
+    }
     if($current -ne $entry.newHash -and $current -ne $entry.oldHash){throw 'Live file changed during restore'}
     Copy-Item -LiteralPath (Join-Path $backupRoot $entry.path) -Destination $target
     $acl=Get-Acl -LiteralPath $target

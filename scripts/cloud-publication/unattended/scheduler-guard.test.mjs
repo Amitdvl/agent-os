@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,readFile,writeFile,copyFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,writeFile,copyFile,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
@@ -8,11 +8,11 @@ import {createHash} from 'node:crypto';
 import {createBinding,verifyBinding} from './scheduler-guard.mjs';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
-const gitPath=execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8',windowsHide:true}).trim().split(/\r?\n/)[0];
+const gitPath=await realpath(execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8',windowsHide:true}).trim().split(/\r?\n/)[0]);
 
 // Each fixture is its own committed detached checkout; no installed task or owner source is touched.
 async function fixture(t){
-  const root=await mkdtemp(join(tmpdir(),'cloud-scheduler-')),source=join(root,'source');
+  const root=await realpath(await mkdtemp(join(tmpdir(),'cloud-scheduler-'))),source=join(root,'source');
   t.after(()=>rm(root,{recursive:true,force:true}));
   const entry=join(source,'scripts','cloud-publication','unattended');await mkdir(entry,{recursive:true});
   await copyFile(new URL('./scheduler-guard.mjs',import.meta.url),join(entry,'scheduler-guard.mjs'));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,writeFile,readFile,copyFile,rm} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,copyFile,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -9,6 +9,8 @@ import {createHash,randomUUID} from 'node:crypto';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
 const origin='chrome-extension://abcdefghijklmnopabcdefghijklmnop/';
+const buildId='e'.repeat(64);
+const required=['native.mjs','binding.json','extension/manifest.json','extension/target.js','extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js'];
 
 // Wait for the child-owned receipt, rather than assuming process startup fits 100 ms.
 async function resultFile(path){
@@ -24,8 +26,12 @@ async function resultFile(path){
 async function fixture(t,overrides={}){
   const home=await mkdtemp(join(tmpdir(),'cloud-native-'));
   await copyFile(new URL('native.mjs',import.meta.url),join(home,'native.mjs'));
-  const binding={task,origin,sourceConfig:'cfg',reviewer:'peer',stopPath:join(home,'STOP'),...overrides};
+  const binding={task,origin,buildId,sourceConfig:'cfg',reviewer:'peer',stopPath:join(home,'STOP'),...overrides};
   await writeFile(join(home,'binding.json'),JSON.stringify(binding));
+  await mkdir(join(home,'extension'));
+  for(const path of required.filter(x=>x.startsWith('extension/')))await writeFile(join(home,path),'fixture '+path);
+  const manifestBytes=JSON.stringify({schemaVersion:1,buildId,assets:await Promise.all(required.map(async path=>({path,sha256:hash(await readFile(join(home,path)))})))});
+  await writeFile(join(home,'assets.json'),manifestBytes);
   const child=spawn(process.execPath,[join(home,'native.mjs'),origin],{windowsHide:true,stdio:['pipe','pipe','pipe']});
   let buffered=Buffer.alloc(0),messages=[],waiters=[];
   child.stdout.on('data',data=>{
@@ -51,7 +57,7 @@ async function fixture(t,overrides={}){
     await writeFile(reviewFile,reviewBytes);
     const request={id:randomUUID(),operation:'publish',expiry:Date.now()+60000,plan:{task,revision:'a'.repeat(40),tree:'b'.repeat(40)}};
     const admission={id:request.id,decision:'GO',expires:request.expiry,setupUrl:task,revision:request.plan.revision,
-      sourceConfig:'cfg',tree:review.tree,reviewFile,reviewSha256:hash(reviewBytes),planSha256:hash(JSON.stringify(request)),...admissionChange};
+      sourceConfig:'cfg',buildId,packageManifestSha256:hash(manifestBytes),tree:review.tree,reviewFile,reviewSha256:hash(reviewBytes),planSha256:hash(JSON.stringify(request)),...admissionChange};
     await writeFile(join(home,request.id+'.admission.json'),JSON.stringify(admission));
     await writeFile(join(home,'job.json'),JSON.stringify(request));
     return request;
@@ -61,7 +67,7 @@ async function fixture(t,overrides={}){
 
 test('native gate rechecks the original review and STOP at each real phase',async t=>{
   const f=await fixture(t),j=await f.job();
-  f.send({type:'hello',url:task,protocol:6});
+  f.send({type:'hello',url:task,protocol:6,buildId});
   assert.equal((await f.next()).id,j.id);
   f.send({type:'authorize',id:j.id,requestId:'first',phase:'publish'});
   assert.equal((await f.next()).allowed,true);
@@ -75,13 +81,13 @@ test('native gate rechecks the original review and STOP at each real phase',asyn
 
 test('a different reviewer or tampered admission never reaches the browser',async t=>{
   const f=await fixture(t),j=await f.job({reviewChange:{reviewer:'publisher'}});
-  f.send({type:'hello',url:task,protocol:6});
+  f.send({type:'hello',url:task,protocol:6,buildId});
   const result=await resultFile(join(f.home,j.id+'.result'));
   assert.equal(result.ok,false);assert.equal(result.error,'admission');
 });
 
 test('a mutated original review revokes a previously admitted operation',async t=>{
-  const f=await fixture(t),j=await f.job();f.send({type:'hello',url:task,protocol:6});await f.next();
+  const f=await fixture(t),j=await f.job();f.send({type:'hello',url:task,protocol:6,buildId});await f.next();
   await writeFile(join(f.home,'review.json'),'{}');
   f.send({type:'authorize',id:j.id,requestId:'changed',phase:'save-start'});
   assert.equal((await f.next()).allowed,false);
@@ -90,13 +96,33 @@ test('a mutated original review revokes a previously admitted operation',async t
 test('a foreign setup URL is rejected before any job dispatch',async t=>{
   const f=await fixture(t);
   const exited=new Promise(resolve=>f.child.once('exit',resolve));
-  f.send({type:'hello',url:task+'?other=1',protocol:6});
+  f.send({type:'hello',url:task+'?other=1',protocol:6,buildId});
   assert.equal(await exited,3);
 });
 
 test('an accepted unrelated revision/tree cannot admit or authorize a publication',async t=>{
   const f=await fixture(t),j=await f.job({reviewChange:{revision:'c'.repeat(40),tree:'d'.repeat(40)}});
-  f.send({type:'hello',url:task,protocol:6});
+  f.send({type:'hello',url:task,protocol:6,buildId});
   const result=await resultFile(join(f.home,j.id+'.result'));
   assert.equal(result.ok,false);assert.equal(result.error,'admission');
+});
+
+test('an old loaded worker hello is refused even when copied assets match the new build',async t=>{
+  for(const supplied of [undefined,'f'.repeat(64)]){
+    const f=await fixture(t),exited=new Promise(resolve=>f.child.once('exit',resolve));
+    f.send({type:'hello',url:task,protocol:6,buildId:supplied});
+    assert.equal(await exited,3);
+    await assert.rejects(readFile(join(f.home,'status.json')),{code:'ENOENT'});
+  }
+});
+
+test('copied asset or manifest drift revokes a real admitted native phase',async t=>{
+  for(const path of ['extension/setup.js','assets.json']){
+    const f=await fixture(t),j=await f.job();
+    f.send({type:'hello',url:task,protocol:6,buildId});await f.next();
+    assert.equal((await resultFile(join(f.home,'status.json'))).buildId,buildId);
+    await writeFile(join(f.home,path),'changed copied asset');
+    f.send({type:'authorize',id:j.id,requestId:'changed-asset',phase:'publish'});
+    assert.equal((await f.next()).allowed,false);
+  }
 });

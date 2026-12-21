@@ -16,12 +16,16 @@
     }
   };
   const connect = () => {
-    port = chrome.runtime.connect({name:'agent-os-unattended'});
+    port = chrome.runtime.connect({name:'agent-os-unattended:'+publisherBuildId});
     port.onDisconnect.addListener(() => {
       void chrome.runtime.lastError;
       // A newly created tab can boot before tabs.create resolves in the worker.
       // Retry ownership only; no operation, DOM read or prompt has begun.
-      if (!assignment && !active && ++assignmentAttempts < 10) { setTimeout(connect, 250); return; }
+      if (!active && ++assignmentAttempts < 10) {
+        // Reacquire idle ownership without touching the page or replaying work.
+        // A stale build still fails the worker's exact build-ID assignment gate.
+        assignment=undefined;setTimeout(connect,250);return;
+      }
       stop('assigned connection lost');
     });
     port.onMessage.addListener(async m => {
@@ -96,6 +100,12 @@
           if(assignment.role!=='setup' || m.plan.task!==assignment.task)throw Error('wrong setup assignment');
           const {setupOperation}=await import(chrome.runtime.getURL('setup.js'));
           result=await setupOperation(document,{operation:m.operation,plan:m.plan,authorize,cancelled:()=>active!==current||stopped,wait});
+        } else if(m.operation==='read-primary') {
+          if(!['setup','fresh'].includes(assignment.role)||location.href.split('?')[0]!==m.plan.readTaskUrl)
+            throw Error('wrong native evidence ownership');
+          const {readPrimaryToolResults}=await import(chrome.runtime.getURL('primary.js'));
+          result=await readPrimaryToolResults(document,{taskId:m.plan.primaryTaskId,turnId:m.plan.primaryTurnId,
+            expected:m.plan.primaryExpected,expiry:m.expiry,authorize,cancelled:()=>active!==current||stopped,wait});
         } else if(['probe','verify-fresh'].includes(m.operation)) {
           const fresh=m.operation==='verify-fresh', p=m.plan;
           if((fresh&&assignment.role!=='fresh')||(!fresh&&assignment.role!=='setup'))throw Error('wrong composer ownership');

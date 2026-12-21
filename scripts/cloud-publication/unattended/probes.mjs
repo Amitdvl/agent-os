@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {isDeepStrictEqual} from 'node:util';
 import {verifyCapture} from '../publish.mjs';
+import {buildProbeCommand} from './probe-command.mjs';
 
 const ORIGIN = 'https://github.com/Amitdvl/agent-os.git';
 const REVISION = /^[a-f0-9]{40}$/;
@@ -31,11 +32,13 @@ export function buildProbe(plan, nonce) {
     'Missing known probe revision or Start');
   requireThat(plan.draftSettings && typeof plan.draftSettings === 'object' && !Array.isArray(plan.draftSettings),
     'Missing original persisted draft projection');
-  return `Perform ONE bounded read-only Agent OS primary probe in this existing dedicated setup. Do not publish, Apply, edit files/configuration, fetch, install, or run Start. Do not inspect credentials, cookies, environment variables, private keys, or secret values. Use the supported environment_status call and supported current setup draft reader. Retain their complete original responses in this task. Copy full nonsecret original structuredContent, not summary booleans; report mismatches as observed, never replace observations with expected values. No model/quota savings claim.
-Expected assertions only: ${JSON.stringify({sourceConfig:plan.sourceConfig, version:plan.previousVersion, revision,
-    startHash:plan.probeStartHash ?? plan.previousStartHash, draftSettings:plan.draftSettings})}.
-In the selected runtime, run read-only shell calls from /workspace/agent-os: git --no-replace-objects rev-parse HEAD; git --no-replace-objects symbolic-ref --short HEAD; git --no-replace-objects remote get-url origin; git --no-replace-objects --no-optional-locks status --porcelain --untracked-files=all --ignored=traditional; id -un; cat /run/codex-ssh/host_key.pub; ssh-keygen -lf /run/codex-ssh/host_key.pub -E sha256. Read only that public key, never its private counterpart. Report actual exits/errors; do not repair or retry. SSH must be the status-reported port22 portal. Copy draft as the COMPLETE ORIGINAL nonsecret structuredContent returned by read_environment_config_draft, preserving every key/type (including draft_id,revision,base_version_id,start_skill,install_script and all persisted settings). Do not rename fields, project settings yourself, add sourceConfig/disabled flags, or infer UI state from the draft. Stop without success if a required supported reader is unavailable.
-Return exactly BEGIN_AGENT_OS_${nonce}\n followed by one JSON object ${JSON.stringify({nonce,kind:'probe',status:'FULL original nonsecret structuredContent object',draft:'FULL original nonsecret draft structuredContent object without renaming or dropping keys',source:{revision:'actual HEAD',branch:'actual branch',origin:'actual origin',porcelain:'exact original porcelain including ignored/untracked'},ssh:{username:'actual id -un',port:22,publicKey:'complete actual OpenSSH host public key',fingerprint:'actual SHA256 fingerprint token from retained original command'}})}\nEND_AGENT_OS_${nonce}. Preserve errors and primary calls in this task. Do not claim primary status from a summary.`;
+  const command=buildProbeCommand({...plan,nonce},nonce);
+  return `Perform ONE bounded Agent OS primary probe in this existing dedicated setup. Do not publish, Apply, edit repository/settings, fetch, install, or run Start. Never inspect credentials, cookies, environment-variable dumps, private keys or secret values. Use the supported environment_status call and current setup draft reader once each, retaining full original nonsecret results. Do not rename fields or replace observations with expected values. Expected assertions only, never replace observations with expected values: ${JSON.stringify({sourceConfig:plan.sourceConfig,version:plan.previousVersion,revision,startHash:plan.probeStartHash??plan.previousStartHash,draftSettings:plan.draftSettings})}.
+Then execute exactly ONE native shell command below, without prefix/suffix/rewriting or separate shell queries. It guards pristine source, runs execution status first, creates a tracked private preflight contract, reads only the public /run/codex-ssh/host_key.pub and source identity, rechecks them, and closes only after verified success. Its private temporary evidence and execution records are authorized; no source/settings edits are authorized. Use the supported writable execution context for these private records. Preserve nonzero exits and do not repair/retry checks. The owner browser will independently read the raw native tool and command outputs.
+BEGIN_EXACT_NATIVE_COMMAND
+${command}
+END_EXACT_NATIVE_COMMAND
+Return only BEGIN_AGENT_OS_${nonce}\n one JSON object {"nonce":${JSON.stringify(nonce)},"kind":"probe","task":"THIS actual task ID"}\nEND_AGENT_OS_${nonce}. Do not copy full status, draft, source, public key, command output or archive into your final reply. No token/quota savings claim.`;
 }
 
 // Enforce current runtime status, including type-preserving spec convergence.
@@ -117,9 +120,9 @@ export function validateProbe(payload, plan) {
     startHash:hash(logical(draft.start_skill)),fingerprint};
 }
 
-// Embed the reviewed portable helper because the release being qualified may
-// predate this file. Only the owned temporary copy is executed on the runtime.
-export function buildFreshVerification(plan, nonce) {
+// One native command creates every shell receipt and its canonical archive itself.
+// Older releases receive complete pinned bytes; newer releases reuse the exact helper.
+export function buildFreshCommand(plan, nonce) {
   checkPlan(plan, nonce);
   const shell = readFileSync(new URL('./verify-runtime.sh', import.meta.url), 'utf8').replace(/\r/g, '');
   const delimiter = 'AGENT_OS_HELPER_' + nonce.replace(/-/g, '_');
@@ -127,21 +130,36 @@ export function buildFreshVerification(plan, nonce) {
   // Qualified releases carry this exact helper. Reuse its hash-checked bytes
   // instead of sending the full program through every model context again.
   const materialize = plan.helperInSource === true
-    ? `printf '%s  %s\\n' '${hash(shell)}' '/workspace/agent-os/scripts/cloud-publication/unattended/verify-runtime.sh' | sha256sum -c - || exit 1\ncp /workspace/agent-os/scripts/cloud-publication/unattended/verify-runtime.sh "$PRIVATE_HELPER"`
+    ? `printf '%s  %s\\n' '${hash(shell)}' '/workspace/agent-os/scripts/cloud-publication/unattended/verify-runtime.sh' | sha256sum -c - >/dev/null || exit 1\ncp /workspace/agent-os/scripts/cloud-publication/unattended/verify-runtime.sh "$PRIVATE_HELPER"`
     : `cat > "$PRIVATE_HELPER" <<'${delimiter}'\n${shell}${shell.endsWith('\n') ? '' : '\n'}${delimiter}`;
-  return `Perform ONE bounded fresh restoration verification in this new task, exclusively for attempt ${nonce}. Do not fetch, pull, checkout, reset, edit the repository, install, publish, Apply, rerun Start, repair failures or retry checks. This is a tool verification task, with no zero-quota claim. Keep every original supported response/command/exit in this task.
-FIRST call supported environment_status and retain FULL original nonsecret structuredContent. Before executing any helper, capture four separate original read-only commands from /workspace/agent-os into untouched.head/origin/branch/status .stdout/.stderr/.exit: git --no-replace-objects rev-parse HEAD; git --no-replace-objects remote get-url origin; git --no-replace-objects symbolic-ref --short HEAD; git --no-replace-objects --no-optional-locks status --porcelain --untracked-files=all --ignored=traditional. Require exact ${plan.revision}, work, ${ORIGIN}, empty porcelain and exits0. Require connected/current sourceConfig ${JSON.stringify(plan.sourceConfig)}, equal source/latest versions different from ${JSON.stringify(plan.previousVersion)}${plan.publishedVersion ? ' and exactly ' + JSON.stringify(plan.publishedVersion) : ''}. Report actual mismatches and preserve failure; do not substitute expected strings. If this pristine gate fails, STOP and return failure originals, never mutate the checkout.
-Only after that gate passes, create one private directory outside the repository with umask077, write this exact reviewed helper to a file there, and run bash --noprofile --norc that temporary file ${plan.revision} ${nonce}. Preserve the helper invocation stdout/stderr/exit. The helper prints its receipt directory immediately; retain it even on failure. Execute this wrapper once:
+  return `set -euo pipefail
 umask 077
 helper_dir=$(mktemp -d /tmp/agent-os-helper.XXXXXXXX)
 PRIVATE_HELPER="$helper_dir/verify-runtime.sh"
 ${materialize}
-helper_exit=0
-bash --noprofile --norc "$PRIVATE_HELPER" ${plan.revision} ${nonce} >"$helper_dir/helper.stdout" 2>"$helper_dir/helper.stderr" || helper_exit=$?
-printf '%s\\n' "$helper_exit" >"$helper_dir/helper.exit"
-cat "$helper_dir/helper.stdout"
-After the helper, call supported environment_status again. Preserve both complete nonsecret structuredContent objects without dropping fields, as root archive files environment_status.json and after.environment_status.json each with {"structuredContent": ORIGINAL_OBJECT}. Export all original helper receipt files (runtime/ and capture/), the untouched.* receipts, and helper.stdout/helper.stderr/helper.exit into one JSON map of relative filenames to exact original UTF8 text; never export credentials, environment-variable dumps, cookies or private keys. Do not replace failing streams or exits. Use Python json.dumps(files,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode('utf-8'), then gzip.compress(bytes,compresslevel=9,mtime=0). Return the compressed base64 and SHA256 of compressed bytes. Bound archive to128 files/8MiB expanded/2MiB compressed, with no symlinks or nonregular receipt leaves. Do not export unrelated /tmp files. Read full Start separately through the owner's DOM adapter, never substitute the Git blob.
-Return exactly BEGIN_AGENT_OS_${nonce}\n one JSON object {"nonce":${JSON.stringify(nonce)},"kind":"fresh","task":"THIS actual task ID","archiveBase64":"...","archiveSha256":"..."}\nEND_AGENT_OS_${nonce}. Retain originals and all failures; do not label a staged or repaired task pristine.`;
+printf '%s  %s\\n' '${hash(shell)}' "$PRIVATE_HELPER" | sha256sum -c - >/dev/null || exit 1
+bash --noprofile --norc "$PRIVATE_HELPER" ${plan.revision} ${nonce}`;
+}
+
+// A model invokes fixed tools only; it does not assemble archives or synthesize primary receipts.
+export function buildFreshVerification(plan, nonce) {
+  const command=buildFreshCommand(plan,nonce);
+  return `Perform ONE bounded fresh restoration verification for attempt ${nonce}. Do not fetch, pull, checkout, reset, edit repository/configuration, install, publish, Apply, rerun Start, repair or retry. No quota-savings claim. FIRST call supported environment_status and retain its full original nonsecret structuredContent. Require same sourceConfig ${JSON.stringify(plan.sourceConfig)}, connected/current and equal source/latest versions different from ${JSON.stringify(plan.previousVersion)}${plan.publishedVersion ? ' and exactly '+JSON.stringify(plan.publishedVersion) : ''}; stop on mismatch. Then invoke exactly ONE native shell command containing the following exact text, with no prefix, suffix, rewriting, extra shell checks or separate receipt creation. Its helper enforces untouched HEAD/origin/work/clean status, runs execution status first, and creates a private tracked contract only for local functional checks. It preserves failures and exports its own original receipts. Publication, native saved-version and DOM Start acceptance remain with the parent. Do not copy expected observations into files.\nBEGIN_EXACT_NATIVE_COMMAND\n${command}\nEND_EXACT_NATIVE_COMMAND\nAfter this command, call supported environment_status again and retain the complete original response. Original command/output/Success and both native status results will be read independently from this task's activity UI. Do not copy the archive, Base64, hash or command output into your reply; the controller derives those bytes from the original native command output. Read full Start through the owner's DOM adapter, never from a Git blob. Return ONLY BEGIN_AGENT_OS_${nonce}\n one JSON object {"nonce":${JSON.stringify(nonce)},"kind":"fresh","task":"THIS actual task ID"}\nEND_AGENT_OS_${nonce}. Retain every failure; do not create a second archive or repair a stale source.`;
+}
+
+// Parse only the exact nonce-bound original stdout, never a prose or assistant extraction.
+export function parseFreshCommandOutput(output, plan) {
+  checkPlan(plan,plan.nonce);
+  const begin='BEGIN_AGENT_OS_ARCHIVE_'+plan.nonce+'\n',end='\nEND_AGENT_OS_ARCHIVE_'+plan.nonce+'\n';
+  requireThat(typeof output==='string'&&output.startsWith(begin)&&output.endsWith(end)&&output.length<=2_810_000,
+    'Missing original native archive markers');
+  const text=output.slice(begin.length,-end.length);
+  requireThat(!text.includes('\n'),'Ambiguous native archive output');
+  const envelope=JSON.parse(text);
+  requireThat(envelope?.nonce===plan.nonce&&Number.isInteger(envelope.runnerExit)&&envelope.runnerExit>=0&&envelope.runnerExit<=255&&
+    Object.keys(envelope).sort().join(',')==='archiveBase64,archiveSha256,nonce,runnerExit','Invalid native archive envelope');
+  unpack(envelope);
+  return envelope;
 }
 
 // Reject decompression bombs, duplicate/noncanonical map keys and path escapes
@@ -158,7 +176,7 @@ function unpack(payload) {
   const expanded = gunzipSync(compressed, {maxOutputLength:8_388_608});
   const original = new TextDecoder('utf-8', {fatal:true}).decode(expanded);
   const files = JSON.parse(original);
-  requireThat(files && typeof files === 'object' && !Array.isArray(files) && Object.keys(files).length <= 128,
+  requireThat(files && typeof files === 'object' && !Array.isArray(files) && Object.keys(files).length <= 192,
     'Invalid fresh archive map');
   for (const [name, value] of Object.entries(files)) requireThat(
     /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name) && !name.split('/').some(part => !part || part === '.' || part === '..') &&
@@ -168,19 +186,69 @@ function unpack(payload) {
   return files;
 }
 
+// Correlate original activity records, with statuses bracketing the one exact native command.
+export function correlateFreshPrimary(native, plan, payload) {
+  checkPlan(plan,plan.nonce);
+  const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+  const call=/^exec-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+  requireThat(native?.taskId===payload.task&&uuid.test(payload.task??'')&&uuid.test(native.turnId??'')&&
+    isDeepStrictEqual(native.expected,{status:2,commands:1})&&Array.isArray(native.records)&&native.records.length===3,
+    'Missing original native command/status activity');
+  const calls=new Set();
+  for(const record of native.records){
+    requireThat(record.taskId===payload.task&&record.turnId===native.turnId&&call.test(record.callId??'')&&
+      !calls.has(record.callId)&&Array.isArray(record.groupCallIds)&&record.groupCallIds.includes(record.callId)&&
+      typeof record.groupKey==='string'&&record.groupKey.startsWith('activity-agent-activity-group:'),
+      'Native command/status attribution mismatch');
+    const group=JSON.parse(record.groupKey.slice('activity-agent-activity-group:'.length));
+    requireThat(Array.isArray(group)&&group.length===3&&group[0]===payload.task&&group[1]===native.turnId&&
+      call.test(group[2]),'Foreign native activity group');
+    calls.add(record.callId);
+  }
+  const [first,command,last]=native.records;
+  requireThat(first.kind==='status'&&command.kind==='commands'&&last.kind==='status'&&command.success===true&&
+    command.command===buildFreshCommand(plan,plan.nonce),'Original native command differs from reviewed command');
+  const envelope=parseFreshCommandOutput(command.output,plan);
+  requireThat(envelope.runnerExit===0&&envelope.archiveBase64===payload.archiveBase64&&
+    envelope.archiveSha256===payload.archiveSha256,'Original native archive differs from assistant payload or failed');
+  const status=record=>{
+    const original=JSON.parse(record.rawText);
+    requireThat(isDeepStrictEqual(original,record.envelope)&&original.callId===record.callId&&
+      original.invocation?.server==='codex_apps'&&original.invocation.tool==='cloud_environment.environment_status'&&
+      isDeepStrictEqual(original.invocation.arguments,{})&&original.result?.type==='success',
+      'Original native status envelope mismatch');
+    const result=original.result;
+    const content=value=>{
+      requireThat(Array.isArray(value)&&value.length===1&&value[0]?.type==='text'&&typeof value[0].text==='string',
+        'Missing original native status representation');
+      return JSON.parse(value[0].text);
+    };
+    const values=[result.structuredContent,content(result.content),result.raw?.structuredContent,content(result.raw?.content)];
+    requireThat(values[0]&&typeof values[0]==='object'&&!Array.isArray(values[0])&&
+      values.every(value=>isDeepStrictEqual(value,values[0])),'Native status representations disagree');
+    return values[0];
+  };
+  return {before:status(first),after:status(last),commandEnvelope:envelope};
+}
+
 // Accept only original runtime, Git, execution and trial receipts, paired with
 // the same fresh task's independently retained complete DOM Start observation.
 export async function validateFresh(payload, plan, primaryArtifact) {
   checkPlan(plan, plan.nonce);
   requireThat(payload?.nonce === plan.nonce && payload.kind === 'fresh' && typeof payload.task === 'string' &&
     payload.task && payload.task !== (plan.task?.id ?? plan.setupUrl?.split('/').at(-1)?.split('?')[0]), 'Fresh nonce/task mismatch');
+  const primary=correlateFreshPrimary(primaryArtifact?.native,plan,payload);
   const files = unpack(payload);
   const receipt = name => {
     requireThat(Object.hasOwn(files, name), 'Missing fresh receipt: ' + name);
     return files[name];
   };
-  const before = JSON.parse(receipt('environment_status.json')).structuredContent;
-  const after = JSON.parse(receipt('after.environment_status.json')).structuredContent;
+  const {before,after}=primary;
+  // Legacy archives may contain native status copies, but they never establish primary provenance.
+  for(const [name,original]of [['environment_status.json',before],['after.environment_status.json',after]]){
+    if(Object.hasOwn(files,name))requireThat(isDeepStrictEqual(JSON.parse(files[name]).structuredContent,original),
+      'Archived status differs from original native status');
+  }
   const version = before?.source_config_version_id;
   requireThat(typeof version === 'string' && version !== plan.previousVersion &&
     (!plan.publishedVersion || version === plan.publishedVersion), 'Fresh task restored the wrong publication');
@@ -204,20 +272,38 @@ export async function validateFresh(payload, plan, primaryArtifact) {
   requireThat(/^\/tmp\/agent-os-runtime\.[A-Za-z0-9]+\n$/.test(command('helper')) &&
     /^\/tmp\/agent-os-fresh\.[A-Za-z0-9]+\n$/.test(command('runtime/restoration')), 'Fresh receipt namespace mismatch');
   command('runtime/resolve', '/workspace/agent-os/bin/agent-os\n');
-  requireThat(receipt('runtime/resolve.command') === 'command -v agent-os \n' &&
-    receipt('runtime/execution-help.command') === 'agent-os execution help \n' &&
-    receipt('runtime/execution-status.command') === 'agent-os execution status \n', 'Fresh execution command identity mismatch');
+  const session='cloud-fresh-verification-'+plan.nonce;
+  requireThat(receipt('runtime/execution-session')===session+'\n'&&
+    receipt('runtime/resolve.command') === 'command -v agent-os \n' &&
+    receipt('runtime/execution-help.command') === 'agent-os execution help --session '+session+' \n' &&
+    receipt('runtime/execution-status.command') === 'agent-os execution status --session '+session+' \n', 'Fresh execution command identity mismatch');
   const executionHelp = JSON.parse(command('runtime/execution-help'));
   const executionStatus = JSON.parse(command('runtime/execution-status'));
+  command('runtime/trial-acceptance','');
   requireThat(typeof executionHelp.start === 'string' && executionHelp.start.includes('create --input') &&
     typeof executionHelp.inspect === 'string' && executionHelp.inspect.includes('status') &&
-    executionStatus && typeof executionStatus === 'object' && !Array.isArray(executionStatus) &&
-    Object.keys(executionStatus).length > 0 && !Object.hasOwn(executionStatus, 'error'), 'Fresh initialized execution output missing');
+    isDeepStrictEqual(executionStatus,{status:'untracked'}), 'Fresh initialized execution output missing');
+  const lifecycle={};
+  for(const step of ['create','start','next','verify','next-complete','finish','final-status']){
+    lifecycle[step]=JSON.parse(command('runtime/execution-'+step));
+    requireThat(lifecycle[step].tier==='tracked'&&lifecycle[step].owner==='fresh-verifier'&&
+      typeof lifecycle[step].id==='string'&&lifecycle[step].id===lifecycle.create.id,
+      'Fresh functional contract identity or scope changed');
+  }
+  const localContract=JSON.parse(receipt('runtime/execution-contract.json'));
+  requireThat(localContract.tier==='tracked'&&localContract.owner==='fresh-verifier'&&
+    localContract.tasks?.length===1&&localContract.tasks[0].id==='functional'&&
+    isDeepStrictEqual(localContract.tasks[0].requires,['local'])&&localContract.requirements?.length===1&&
+    localContract.requirements[0].id==='local'&&
+    lifecycle.create.complete===false&&lifecycle.start.complete===false&&
+    lifecycle['next-complete'].complete===true&&lifecycle.finish.closed==='verified'&&
+    lifecycle['final-status'].closed==='verified'&&lifecycle['final-status'].complete===true&&
+    !Object.hasOwn(files,'runtime/execution-block.stdout'), 'Fresh functional contract is not verified and closed');
   for (const step of ['before.head','before.origin','before.status','after.head','after.origin','after.status','help','trials','resolve','node']) {
     command('capture/' + step);
   }
   const captureVersion = await verifyCapture(name => Promise.resolve(name === 'environment_status.json' || name === 'after.environment_status.json'
-    ? receipt(name) : receipt('capture/' + name)), {revision:plan.revision,sourceConfig:plan.sourceConfig,priorVersion:plan.previousVersion});
+    ? JSON.stringify({structuredContent:name==='environment_status.json'?before:after}) : receipt('capture/' + name)), {revision:plan.revision,sourceConfig:plan.sourceConfig,priorVersion:plan.previousVersion});
   requireThat(captureVersion === version, 'Capture publication mismatch');
   requireThat(primaryArtifact?.nonce === plan.nonce && primaryArtifact.task === payload.task &&
     primaryArtifact.applyDisabled === true && primaryArtifact.repository === 'Amitdvl/agent-os' &&
@@ -231,5 +317,6 @@ export async function validateFresh(payload, plan, primaryArtifact) {
     primaryArtifact:copy(primaryArtifact),archiveSha256:payload.archiveSha256,sourceConfig:plan.sourceConfig,
     sourceVersion:version,latestVersion:version,revision:plan.revision,startHash:plan.startHash,
     arms:8,trials,clean:true,pristine:true,executionHelp:true,executionStatus:true,contextHelp:true,checkoutCli:true,
+    functionalSession:session,functionalExecutionId:lifecycle.create.id,functionalContractClosed:true,
     connected:true,current:true,beforeRevision:plan.revision,afterRevision:plan.revision,beforeClean:true,afterClean:true};
 }

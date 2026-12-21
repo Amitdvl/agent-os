@@ -49,7 +49,7 @@ async function fixture(t) {
   await writeFile(paths.knownHostsFile, 'bound-runtime ' + publicKey + '\n');
   const state = { remote: previous, hash: hash(oldStart), footer: 'All changes saved', time: 1000000,
     main: revision, runtimeId: config.expectedRuntimeId, fingerprint, publicKey, freshVersion: 'v2' };
-  const calls = [], commands = [], proofs = [];
+  const calls = [], commands = [], proofs = [], correlations = [];
   const ok = stdout => ({ exitCode: 0, stdout, stderr: '' });
   const command = async (file, args, options = {}) => {
     commands.push({ file, args: [...args], options: { ...options } });
@@ -98,6 +98,7 @@ async function fixture(t) {
   const envelope = (plan, payload, fresh) => ({ rawResponse: 'BEGIN_AGENT_OS_' + plan.nonce + '\n' + JSON.stringify(payload) + '\nEND_AGENT_OS_' + plan.nonce,
     payload, task: fresh ? freshId : setupId, taskUrl: 'https://chatgpt.com/local/' + (fresh ? freshId : setupId), turn: 'actual-turn', responseId: 'actual-response' });
   const archive = gzipSync(Buffer.from('{}'), { mtime: 0 });
+  let latestResponse, latestProbe;
   const browser = async (_config, operation, plan, control) => {
     calls.push(operation);
     assert.equal(Object.hasOwn(plan, 'sshConfig'), false);
@@ -106,11 +107,16 @@ async function fixture(t) {
     await control?.assertActive?.();
     let result;
     if (operation === 'inspect') result = ui();
-    else if (operation === 'probe') result = envelope(plan, { nonce: plan.nonce, kind: 'probe', status: status(),
-      draft: { draft_id: 'actual-draft', revision: 1, base_version_id: 'v1',
-        start_skill: state.hash === hash(start) ? start : oldStart, install_script: '', ...structuredClone(config.draftSettings) },
-      source: { revision: state.remote, branch: 'work', origin: 'https://github.com/Amitdvl/agent-os.git', porcelain: '' },
-      ssh: { username: 'agent', port: 22, publicKey: state.publicKey, fingerprint: state.fingerprint } }, false);
+    else if (operation === 'probe') {
+      // The final assistant item carries only metadata. Observations belong to
+      // the independent native fixture records returned by read-primary below.
+      latestProbe = { nonce: plan.nonce, kind: 'probe', task: setupId, status: status(),
+        draft: { draft_id: 'actual-draft', revision: 1, base_version_id: 'v1',
+          start_skill: state.hash === hash(start) ? start : oldStart, install_script: '', ...structuredClone(config.draftSettings) },
+        source: { revision: state.remote, branch: 'work', origin: 'https://github.com/Amitdvl/agent-os.git', porcelain: '' },
+        ssh: { username: 'agent', port: 22, publicKey: state.publicKey, fingerprint: state.fingerprint } };
+      result = envelope(plan, {nonce: plan.nonce, kind: 'probe', task: setupId}, false);
+    }
     else if (operation === 'apply-start') { state.hash = plan.hash; result = ui(); }
     else if (operation === 'publish') {
       state.footer = 'Published';
@@ -118,11 +124,49 @@ async function fixture(t) {
     } else if (operation === 'verify-fresh') result = { ...envelope(plan, { nonce: plan.nonce, kind: 'fresh', task: freshId,
       archiveBase64: archive.toString('base64'), archiveSha256: hash(archive), version: state.freshVersion }, true),
       startText: start, startHash: hash(start), startedFrom: 'agent-os', applyDisabled: true };
+    else if(operation==='read-primary') {
+      const record=(kind,value,index)=>{
+        const callId='exec-'+index,tool=kind==='status'?'cloud_environment.environment_status':'cloud_environment_onboarding.read_environment_config_draft';
+        const content=[{type:'text',text:JSON.stringify(value)}];
+        const original={callId,invocation:{server:'codex_apps',tool,arguments:{}},durationMs:1,
+          result:{type:'success',structuredContent:value,content,raw:{structuredContent:value,content}}};
+        return {kind,taskId:plan.primaryTaskId,turnId:plan.primaryTurnId,callId,groupCallIds:[callId],rawText:JSON.stringify(original),envelope:original};
+      };
+      result={taskId:plan.primaryTaskId,turnId:plan.primaryTurnId,expected:plan.primaryExpected,
+        records:plan.primaryExpected.draft?[record('status',latestProbe.status,1),record('draft',latestProbe.draft,2),
+          {kind:'commands',taskId:plan.primaryTaskId,turnId:plan.primaryTurnId,callId:'exec-3',success:true,
+            output:JSON.stringify({nonce:latestProbe.nonce,source:latestProbe.source,ssh:latestProbe.ssh})+'\n'}]:[
+          {kind:'commands',output:'BEGIN_AGENT_OS_ARCHIVE_'+latestResponse.payload.nonce+'\n'+JSON.stringify({nonce:latestResponse.payload.nonce,runnerExit:0,archiveBase64:archive.toString('base64'),archiveSha256:hash(archive)})+'\nEND_AGENT_OS_ARCHIVE_'+latestResponse.payload.nonce+'\n'}]};
+    }
     else throw Error('Unexpected fixture browser operation');
+    if(operation==='probe'||operation==='verify-fresh')latestResponse=result;
     return { ...result, browserReceipt: '/fixture/original-browser-receipt', browserJobId: 'browser-job-' + calls.length };
   };
   const dependencies = { command, browser, now: () => state.time,
     proof: async value => { proofs.push(value); return { tree, runId: 123, attempt: 1, workflowBlob: 'd'.repeat(40) }; },
+    // This is an explicit unit-test boundary, not production correlation proof.
+    // The actual original-envelope/command/key correlation is exercised by the
+    // separate probe-command.test.mjs suite, included in the root aggregator.
+    correlateProbeNative: (native, plan, metadata) => {
+      assert.deepEqual(native.expected, {status:1,draft:1,commands:1});
+      assert.equal(native.taskId, setupId);
+      assert.equal(native.turnId, latestResponse.turn);
+      assert.deepEqual(metadata, {nonce:plan.nonce,kind:'probe',task:setupId});
+      assert.equal(plan.nonce, latestProbe.nonce);
+      assert.deepEqual(native.records.map(record=>record.kind), ['status','draft','commands']);
+      for(const record of native.records) {
+        assert.equal(record.taskId,native.taskId);
+        assert.equal(record.turnId,native.turnId);
+      }
+      const [statusRecord,draftRecord,commandRecord]=native.records;
+      const originalCommand=JSON.parse(commandRecord.output);
+      assert.equal(commandRecord.success,true);
+      assert.equal(originalCommand.nonce,plan.nonce);
+      correlations.push({taskId:native.taskId,turnId:native.turnId,nonce:plan.nonce,expected:structuredClone(native.expected)});
+      return {payload:{...metadata,status:structuredClone(statusRecord.envelope.result.structuredContent),
+        draft:structuredClone(draftRecord.envelope.result.structuredContent),source:originalCommand.source,ssh:originalCommand.ssh},
+        provenance:{kind:'explicit-adapter-unit-correlator-stub',taskId:native.taskId,turnId:native.turnId,nonce:plan.nonce}};
+    },
     validateFresh: async (payload, plan, primaryUI) => {
       assert.equal(primaryUI.task, payload.task);
       assert.equal(primaryUI.startHash, plan.startHash);
@@ -141,7 +185,7 @@ async function fixture(t) {
   const makePlan = discovered => ({ ...config, ...discovered, nonce: '00000000-0000-4000-8000-000000000003',
     task: { id: setupId }, sourceConfig: config.sourceConfig, previousVersion: config.previousVersion,
     previousRevision: config.previousRevision, previousStartHash: config.previousStartHash });
-  return { root, config, state, calls, commands, proofs, dependencies, make, makePlan, review, archive };
+  return { root, config, state, calls, commands, proofs, correlations, dependencies, make, makePlan, review, archive };
 }
 
 test('production adapters complete one driver lifecycle with two setup probes and one immutable fresh task', async t => {
@@ -153,6 +197,8 @@ test('production adapters complete one driver lifecycle with two setup probes an
   assert.equal(f.calls.filter(op => op === 'probe').length, 2);
   assert.equal(f.calls.filter(op => op === 'publish').length, 1);
   assert.equal(f.calls.filter(op => op === 'verify-fresh').length, 1);
+  assert.equal(f.correlations.length,2);
+  assert(f.correlations.every(row=>row.taskId===setupId&&row.nonce&&row.turnId==='actual-turn'));
   const journal = JSON.parse(await readFile(join(f.config.stateDirectory, 'journal.json')));
   const beforeCalls = f.calls.length;
   const fresh = await adapters.verifyFresh({ ...journal.plan, publication: journal.publication });
@@ -171,7 +217,7 @@ test('fresh DOM and strict SSH occur each inspect while bounded primary probes a
   await adapters.discover();
   await adapters.inspect();
   await adapters.inspect();
-  assert.deepEqual(f.calls, ['inspect', 'probe', 'inspect']);
+  assert.deepEqual(f.calls, ['inspect', 'probe', 'read-primary', 'inspect']);
   assert.equal(f.commands.filter(command => command.file === 'ssh').length, 2);
   f.state.time += 300000;
   await adapters.inspect();
@@ -184,6 +230,20 @@ test('fresh DOM and strict SSH occur each inspect while bounded primary probes a
     assert(command.args.includes('GlobalKnownHostsFile=none'));
     assert.equal(command.options.timeout, 120000);
   }
+});
+
+test('an original-probe correlator refusal stops the adapter before any SSH connection', async t => {
+  const f=await fixture(t);
+  f.dependencies.correlateProbeNative=(native,plan,metadata)=>{
+    assert.deepEqual(native.expected,{status:1,draft:1,commands:1});
+    assert.equal(native.taskId,setupId);
+    assert.equal(metadata.nonce,plan.nonce);
+    throw Error('Original native probe correlation rejected this occurrence');
+  };
+  const adapters=f.make();await adapters.discover();
+  await assert.rejects(adapters.inspect(),/Original native probe correlation rejected/);
+  assert.equal(f.commands.some(command=>command.file==='ssh'),false);
+  assert.equal(f.calls.includes('publish'),false);
 });
 
 test('single Start Apply invalidates the cached primary probe without launching another fresh task', async t => {
@@ -340,7 +400,7 @@ test('a substituted response payload cannot replace its original nonce-delimited
   const f = await fixture(t), original = f.dependencies.browser;
   f.dependencies.browser = async (...args) => {
     const value = await original(...args);
-    if (args[1] === 'probe') value.payload.status.source_config_version_id = 'substituted';
+    if (args[1] === 'probe') value.payload.task = freshId;
     return value;
   };
   const adapters = f.make(); await adapters.discover();

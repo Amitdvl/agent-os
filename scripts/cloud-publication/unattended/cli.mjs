@@ -3,6 +3,7 @@ import {join,isAbsolute,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {runLifecycle} from './driver.mjs';
+import {verifyAssets,validBuildId} from './assets.mjs';
 
 // CLI results are compact. The journal and original command/browser receipts retain full evidence.
 export async function main([mode,configPath]){
@@ -27,8 +28,11 @@ export async function main([mode,configPath]){
     revision:journal?.plan?.revision??null,evidencePath:journalPath};
   const status=await optional(join(config.bridge,'status.json'));
   // A sleeping/closed browser is a normal wait. No model or durable publication attempt starts here.
-  if(status?.protocol!==6||status.status!=='ready'||Date.now()-Date.parse(status.at)>30000)
+  if(status?.protocol!==6||status.status!=='ready'||!Number.isFinite(Date.parse(status.at))||
+    Date.now()-Date.parse(status.at)>30000||Date.parse(status.at)>Date.now()+5000||
+    !validBuildId(config.publisherBuildId)||status.buildId!==config.publisherBuildId)
     return {status:'waiting-for-browser',evidencePath:join(config.bridge,'status.json'),modelTurns:0};
+  await verifyAssets(config);
   if(journal?.status==='verified'){
     config.previousRevision=journal.plan.revision;
     config.previousVersion=journal.publication.version;

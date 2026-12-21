@@ -13,9 +13,9 @@ function router({existing=[],manualTimers=false,hostPermission=true}={}) {
   const makeNative=()=>({onMessage:event(),onDisconnect:event(),messages:[],postMessage(m){this.messages.push(m);}});
   const chrome={runtime:{id:'extension',onConnect:event(),connectNative:()=>{const native=makeNative();channels.push(native);return native;}},tabs:{onRemoved:event(),onUpdated:event(),async query(query){assert.equal(query.url,task);return existing;},async create(options){created.push(options);return {id:99};}}};
   chrome.permissions={async contains(){return hostPermission;}};
-  runInNewContext(worker,{task,importScripts(){},chrome,TextEncoder,Date,setTimeout:(fn,ms)=>{if(manualTimers){const timer={fn,ms};timers.push(timer);return timer;}return setTimeout(fn,ms).unref();},clearTimeout});
+  runInNewContext(worker,{task,publisherBuildId:'e'.repeat(64),importScripts(){},chrome,TextEncoder,Date,setTimeout:(fn,ms)=>{if(manualTimers){const timer={fn,ms};timers.push(timer);return timer;}return setTimeout(fn,ms).unref();},clearTimeout});
   const connect=(id,url=task,extra={})=>{
-    const p={name:'agent-os-unattended',sender:{id:'extension',frameId:0,url,tab:{id,url},...extra},onDisconnect:event(),onMessage:event(),messages:[],postMessage(m){this.messages.push(m);},disconnect(){this.disconnected=true;}};
+    const p={name:'agent-os-unattended:'+'e'.repeat(64),sender:{id:'extension',frameId:0,url,tab:{id,url},...extra},onDisconnect:event(),onMessage:event(),messages:[],postMessage(m){this.messages.push(m);},disconnect(){this.disconnected=true;}};
     chrome.runtime.onConnect.fire(p);return p;
   };
   const request=(id,operation='probe')=>channels.at(-1).onMessage.fire({id,operation,plan:{task},expiry:Date.now()+10000});
@@ -27,6 +27,37 @@ test('router rejects other tasks and subframes before assignment',()=>{
  assert.equal(r.connect(3,task,{frameId:1}).disconnected,true);
  const p=r.connect(1);assert.equal(p.messages[0].role,'setup');
  assert.equal(r.native.messages[0].url,task);
+ assert.equal(r.native.messages[0].buildId,'e'.repeat(64));
+});
+
+test('already injected old content ports are rejected before any assignment',()=>{
+ const r=router();
+ for(const name of ['agent-os-unattended','agent-os-unattended:'+'f'.repeat(64)]){
+   const port={name,sender:{id:'extension',frameId:0,url:task,tab:{id:7,url:task}},messages:[],
+     postMessage(m){this.messages.push(m);},disconnect(){this.disconnected=true;}};
+   r.chrome.runtime.onConnect.fire(port);
+   assert.equal(port.disconnected,true);assert.equal(port.messages.length,0);
+ }
+});
+
+test('primary reads use a unique already assigned setup or owned fresh port without navigation',async()=>{
+ const r=router(),setup=r.connect(1);
+ await r.native.onMessage.fire({id:'read-setup',operation:'read-primary',plan:{task,readTaskUrl:task},expiry:Date.now()+10000});
+ assert.equal(setup.messages.at(-1).operation,'read-primary');assert.equal(r.created.length,0);
+ await setup.onMessage.fire({type:'result',id:'read-setup',ok:true,result:{primary:true}});
+ await r.native.onMessage.fire({id:'foreign',operation:'read-primary',plan:{task,readTaskUrl:task.replace('11111111','22222222')},expiry:Date.now()+10000});
+ assert.match(r.native.messages.at(-1).error,/primary read target/);assert.equal(r.created.length,0);
+ r.connect(2);
+ await r.native.onMessage.fire({id:'ambiguous',operation:'read-primary',plan:{task,readTaskUrl:task},expiry:Date.now()+10000});
+ assert.match(r.native.messages.at(-1).error,/primary read target/);assert.equal(r.created.length,0);
+ const queried=router();queried.connect(1,task+'?hostId=local');
+ await queried.native.onMessage.fire({id:'nonexact',operation:'read-primary',plan:{task,readTaskUrl:task+'?hostId=local'},expiry:Date.now()+10000});
+ assert.match(queried.native.messages.at(-1).error,/primary read target/);
+ const fresh=router();await fresh.request('fresh-task','verify-fresh');
+ const freshURL='https://chatgpt.com/local/22222222-2222-2222-2222-222222222222',port=fresh.connect(99,freshURL);
+ await port.onMessage.fire({type:'result',id:'fresh-task',ok:true,result:{}});
+ await fresh.native.onMessage.fire({id:'read-fresh',operation:'read-primary',plan:{task,readTaskUrl:freshURL},expiry:Date.now()+10000});
+ assert.equal(port.messages.at(-1).operation,'read-primary');assert.equal(fresh.created.length,1);
 });
 test('router binds authorization and results to active owned tab and rejects replay',async()=>{
  const r=router(),p=r.connect(1); await r.request('one');
@@ -49,10 +80,112 @@ test('fresh root tab is assigned only after owned creation; navigation and disco
  assert.match(r2.native.messages.at(-1).error,/disconnected/);
 });
 const nonce='a'.repeat(32);
-async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,existing=false,activeTurn=false,nonempty=false,wrongHash=false,navigate=false,panel=false}={}) {
+
+// Drive the actual content script with owned ports and manually advanced timers only.
+function reconnectingContent(){
+ const ports=[],timers=[],counters={reads:0,inserts:0,sends:0},now=1700000000000;
+ const elem=(label,extra={})=>({innerText:label,textContent:label,getClientRects:()=>[{}],
+   getAttribute:name=>name==='aria-label'?label:null,...extra});
+ const field=elem('',{getAttribute:name=>name==='aria-label'?'Ask for follow-up changes':null,focus(){}});
+ const sendButton=elem('Send',{click(){counters.sends++;}});
+ const document={addEventListener(){},removeEventListener(){},
+   querySelectorAll(selector){
+     counters.reads++;
+     if(selector==='button')return [sendButton,elem('GPT-6.3 Astra Medium')];
+     if(selector==='[role="textbox"],textarea')return [field];
+     return [];
+   },
+   execCommand(_command,_showUI,text){counters.inserts++;field.innerText=text;return true;}};
+ const chrome={runtime:{connect(options){
+   const port={name:options.name,onMessage:event(),onDisconnect:event(),messages:[],
+     postMessage(message){this.messages.push(message);}};
+   ports.push(port);return port;
+ }}};
+ runInNewContext(content,{publisherBuildId:'e'.repeat(64),chrome,document,location:{href:task},
+   getComputedStyle:()=>({visibility:'visible',display:'block'}),
+   crypto:{subtle:{async digest(algorithm,bytes){assert.equal(algorithm,'SHA-256');return createHash('sha256').update(bytes).digest();}}},
+   TextEncoder,URL,Date:{now:()=>now},Set,Map,JSON,addEventListener(){},removeEventListener(){},
+   setTimeout(fn,ms){const timer={fn,ms,fired:false};timers.push(timer);return timer;}});
+ const request=(port,id)=>{
+   const prompt='Return BEGIN_AGENT_OS_'+nonce+' and END_AGENT_OS_'+nonce,expiry=now+60000;
+   return port.onMessage.fire({type:'request',id,operation:'probe',expiry,
+     plan:{task,expiry,nonce,prompt,promptHash:createHash('sha256').update(prompt).digest('hex')}});
+ };
+ const assign=port=>port.onMessage.fire({type:'assignment',role:'setup',task});
+ const advance=ms=>{
+   const timer=timers.find(value=>value.ms===ms&&!value.fired);
+   if(!timer)return false;timer.fired=true;timer.fn();return true;
+ };
+ return {ports,timers,counters,request,assign,advance};
+}
+
+test('idle content disconnect clears ownership and requires reassignment on the exact build port',async()=>{
+ const f=reconnectingContent(),old=f.ports[0];await f.assign(old);await old.onDisconnect.fire();
+ assert.equal(f.timers.length,1);assert.equal(f.timers[0].ms,250);
+ await f.request(old,'old-assignment-must-not-survive');
+ assert.equal(f.counters.reads,0);assert.equal(old.messages.length,0);
+ assert.equal(f.advance(250),true);const current=f.ports[1];
+ assert.equal(current.name,'agent-os-unattended:'+'e'.repeat(64));
+ await f.request(current,'unassigned-reconnect');
+ assert.equal(f.counters.reads,0);assert.equal(current.messages.length,0);
+ await f.assign(current);await tick();
+ assert.equal(f.counters.reads,0);assert.equal(current.messages.length,0);
+ const operation=f.request(current,'explicit-after-reassignment');await tick();
+ const authorization=current.messages.find(message=>message.type==='authorize');
+ assert.equal(authorization.phase,'send-probe');assert.ok(f.counters.reads>0);
+ await current.onMessage.fire({...authorization,type:'authorization',allowed:false});await operation;
+ assert.equal(f.counters.inserts,0);assert.equal(f.counters.sends,0);
+ assert.match(current.messages.at(-1).error,/authorization denied/);
+});
+
+test('content idle ownership retries stop after ten exact-build connections without DOM access',async()=>{
+ const f=reconnectingContent();
+ for(let attempt=0;attempt<10;attempt++){
+   const port=f.ports.at(-1);await f.assign(port);await port.onDisconnect.fire();
+   await f.request(port,'disconnected-'+attempt);
+   assert.equal(f.counters.reads,0);assert.equal(port.messages.length,0);
+   assert.equal(f.advance(250),attempt<9);
+ }
+ assert.equal(f.ports.length,10);assert.equal(f.timers.length,9);
+ assert.equal(f.ports.every(port=>port.name==='agent-os-unattended:'+'e'.repeat(64)),true);
+ assert.equal(f.advance(250),false);assert.equal(f.counters.inserts,0);assert.equal(f.counters.sends,0);
+});
+
+test('content never reconnects or replays an interrupted active operation before or after send',async()=>{
+ for(const afterSend of [false,true]){
+   const f=reconnectingContent(),port=f.ports[0];await f.assign(port);
+   const operation=f.request(port,'interrupted');await tick();
+   const authorization=port.messages.find(message=>message.type==='authorize');
+   assert.equal(authorization.phase,'send-probe');
+   if(afterSend){await port.onMessage.fire({...authorization,type:'authorization',allowed:true});await tick();}
+   assert.equal(f.counters.sends,afterSend?1:0);
+   await port.onDisconnect.fire();
+   // Wake an already-running response wait after its ownership was revoked.
+   if(afterSend)assert.equal(f.advance(150),true);
+   await operation;
+   assert.equal(f.timers.some(timer=>timer.ms===250),false);assert.equal(f.ports.length,1);
+   const results=port.messages.filter(message=>message.type==='result');
+   assert.equal(results.length,1);assert.equal(results[0].pending,true);
+   assert.match(results[0].error,/assigned connection lost/);
+   const reads=f.counters.reads;
+   await port.onMessage.fire({...authorization,type:'authorization',allowed:true});
+   await f.request(port,'interrupted');
+   while(f.advance(30000)){}await tick();
+   assert.equal(f.ports.length,1);assert.equal(f.counters.reads,reads);
+   assert.equal(f.counters.inserts,afterSend?1:0);assert.equal(f.counters.sends,afterSend?1:0);
+   assert.equal(port.messages.filter(message=>message.type==='authorize').length,1);
+   assert.equal(port.messages.filter(message=>message.type==='result').length,1);
+ }
+});
+
+async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,existing=false,activeTurn=false,nonempty=false,wrongHash=false,navigate=false,panel=false,suggestion=false}={}) {
  const results=[],listeners=new Map();let reads=0,inserts=0,sends=0;
  const elem=(label,extra={})=>({innerText:label,textContent:label,getClientRects:()=>[{}],getAttribute:n=>n==='aria-label'?label:null,...extra});
- const field=elem(nonempty?'user draft':'',{getAttribute:n=>n==='aria-label'?'Ask for follow-up changes':null,focus(){}});
+ const ghostText='Suggested follow-up\nPress Tab to accept';
+ const field=elem(nonempty?'user draft':suggestion?ghostText:'',{getAttribute:n=>n==='aria-label'?'Ask for follow-up changes':null,focus(){}});
+ field.querySelector=()=>suggestion&&field.innerText===ghostText?{}:null;
+ field.querySelectorAll=()=>suggestion?[{}]:[];
+ field.cloneNode=()=>({textContent:'',querySelectorAll:()=>[{remove(){}}]});
  const raw='BEGIN_AGENT_OS_'+nonce+'\n'+JSON.stringify({nonce:wrongNonce?'b'.repeat(32):nonce,original:'retained'})+'\nEND_AGENT_OS_'+nonce;
  const inner=elem(raw);
  const response=elem('',{id:'message-1',getAttribute:n=>({'data-response-annotation-conversation':task.split('/').at(-1),'data-response-annotation-turn':'turn-1'})[n],querySelectorAll:()=>[inner]});
@@ -67,7 +200,7 @@ async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,e
   if(m.type==='result')results.push(m);
  }};
  const timers=[];
- runInNewContext(content,{chrome:{runtime:{connect:()=>port}},document,location,getComputedStyle:()=>({visibility:'visible',display:'block'}),crypto:webcrypto,TextEncoder,URL,Date,Set,Map,JSON,
+ runInNewContext(content,{publisherBuildId:'e'.repeat(64),chrome:{runtime:{connect:()=>port}},document,location,getComputedStyle:()=>({visibility:'visible',display:'block'}),crypto:webcrypto,TextEncoder,URL,Date,Set,Map,JSON,
   addEventListener(){},removeEventListener(){},setTimeout(fn,ms){const timer=setTimeout(fn,Math.min(ms,5));timer.unref();timers.push(timer);return timer;}});
  if(assigned)await port.onMessage.fire({type:'assignment',role:'setup',task});
  const prompt='Return BEGIN_AGENT_OS_'+nonce+' and END_AGENT_OS_'+nonce;
@@ -92,6 +225,10 @@ test('native denial and trusted activity stop before insertion or send',async()=
 test('an owned setup panel hiding a narrow composer closes before the single probe send',async()=>{
  const r=await probe({panel:true});assert.equal(r.panel,false);assert.equal(r.sends,1);assert.equal(r.results.at(-1).ok,true);
  const denied=await probe({panel:true,deny:true});assert.equal(denied.panel,true);assert.equal(denied.sends,0);
+});
+test('an inert empty-editor suggestion is not treated as a user draft',async()=>{
+ const r=await probe({suggestion:true});assert.equal(r.sends,1);assert.equal(r.results.at(-1).ok,true);
+ const actualDraft=await probe({nonempty:true});assert.equal(actualDraft.sends,0);
 });
 test('wrong nonce and preexisting assistant result cannot qualify',async()=>{
  for(const args of [{wrongNonce:true},{existing:true}]){const r=await probe(args);assert.equal(r.results.at(-1).ok,false);assert.equal(r.results.at(-1).pending,true);}
@@ -146,7 +283,7 @@ async function freshRead({wrongStart=false,enabledApply=false,wrongRepo=false,ex
  }};
  const port={onMessage:event(),onDisconnect:event(),postMessage(m){if(m.type==='authorize')queueMicrotask(()=>port.onMessage.fire({...m,type:'authorization',allowed:true}));if(m.type==='result')results.push(m);}};
  const timers=[];
- runInNewContext(content,{chrome:{runtime:{connect:()=>port}},document,location,getComputedStyle:()=>({visibility:'visible',display:'block'}),crypto:webcrypto,TextEncoder,URL,Date,Set,Map,JSON,MouseEvent:class{},KeyboardEvent:class{},addEventListener(){},removeEventListener(){},setTimeout(fn,ms){const id=setTimeout(fn,Math.min(ms,5));id.unref();timers.push(id);return id;}});
+ runInNewContext(content,{publisherBuildId:'e'.repeat(64),chrome:{runtime:{connect:()=>port}},document,location,getComputedStyle:()=>({visibility:'visible',display:'block'}),crypto:webcrypto,TextEncoder,URL,Date,Set,Map,JSON,MouseEvent:class{},KeyboardEvent:class{},addEventListener(){},removeEventListener(){},setTimeout(fn,ms){const id=setTimeout(fn,Math.min(ms,5));id.unref();timers.push(id);return id;}});
  await port.onMessage.fire({type:'assignment',role:'fresh'});
  const prompt='Return BEGIN_AGENT_OS_'+nonce+' and END_AGENT_OS_'+nonce;
  const pending=port.onMessage.fire({type:'request',id:'fresh-read',operation:'verify-fresh',expiry,plan:{task,expiry,nonce,prompt,promptHash:createHash('sha256').update(prompt).digest('hex'),text:startText,hash:createHash('sha256').update(startText).digest('hex')}});

@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { proof as promotionProof } from '../../promotion/trust.mjs';
 import { requestBrowser } from './bridge.mjs';
 import { defaultSettingsSelectors } from './setup.js';
-import { buildProbe, validateProbe, buildFreshVerification, validateFresh } from './probes.mjs';
+import {correlateProbeNative,createAttemptHostPin} from './probe-command.mjs';
+import { buildProbe, validateProbe, buildFreshVerification, validateFresh, parseFreshCommandOutput } from './probes.mjs';
 
 const REPO = 'Amitdvl/agent-os';
 const ORIGIN = 'https://github.com/Amitdvl/agent-os.git';
@@ -55,6 +56,7 @@ export function createAdapters(input, dependencies = {}) {
   const probeValidator = dependencies.validateProbe ?? validateProbe;
   const freshBuilder = dependencies.buildFreshVerification ?? buildFreshVerification;
   const freshValidator = dependencies.validateFresh ?? validateFresh;
+  const correlateProbe = dependencies.correlateProbeNative ?? correlateProbeNative;
   const now = dependencies.now ?? Date.now;
   for (const field of ['stateDirectory', 'reviewDirectory', 'sourceRepository', 'checkoutRoot',
     'promotionEnrollment', 'sshConfig', 'knownHostsFile']) check(isAbsolute(config[field] ?? ''), 'Missing absolute ' + field);
@@ -84,6 +86,7 @@ export function createAdapters(input, dependencies = {}) {
   let primaryCache;
   let staged = false;
   let trustFiles;
+  let activeKnownHosts=config.knownHostsFile;
   let freshCache;
   let snapshotStarted = false;
   const noOp = async () => {};
@@ -155,17 +158,38 @@ export function createAdapters(input, dependencies = {}) {
       'Original response differs from supplied payload');
   };
 
+  // Read raw tool disclosures from the exact completed turn, independently of
+  // the assistant's copied payload. The browser cannot select an unowned task.
+  const primaryFor = async (response, plan, expected, control) => {
+    const original=await browser('read-primary',{...uiPlan(plan),readTaskUrl:response.taskUrl,
+      primaryTaskId:response.task,primaryTurnId:response.turn,primaryExpected:expected},control);
+    check(original.taskId===response.task&&original.turnId===response.turn&&
+      isDeepStrictEqual(original.expected,expected)&&Array.isArray(original.records),'Native evidence turn mismatch');
+    return original;
+  };
+
   // Bind the complete primary public key to unchanged existing private SSH files; never scan or write trust.
   const checkHost = async primary => {
-    check(primary.runtimeId === config.expectedRuntimeId && primary.fingerprint === config.expectedSshFingerprint,
+    check(primary.runtimeId === config.expectedRuntimeId,
       'Runtime/key identity changed; retain pending for independent reconciliation');
+    let expectedFingerprint=config.expectedSshFingerprint;
+    if(config.runtimeKeyRefresh==='authenticated-same-runtime'){
+      check(primaryCache?.primary===primary&&primaryCache.correlated,'Missing original native host provenance');
+      if(!primaryCache.hostPin)primaryCache.hostPin=await createAttemptHostPin(config,primaryCache.correlated,evidence);
+      const pin=primaryCache.hostPin;
+      check(hash(await readRegular(pin.knownHostsFile))===pin.sha256,'Attempt host pin changed');
+      activeKnownHosts=pin.knownHostsFile;expectedFingerprint=pin.fingerprint;
+      await record('attempt-host-pin',pin);
+    }else{
+      check(primary.fingerprint===expectedFingerprint,'SSH key changed; explicit same-runtime policy is required');
+    }
     const parts = primary.ssh.publicKey.trim().split(/\s+/);
-    check(parts.length >= 2 && 'SHA256:' + createHash('sha256').update(Buffer.from(parts[1], 'base64')).digest('base64').replace(/=+$/, '') === config.expectedSshFingerprint,
+    check(parts.length >= 2 && 'SHA256:' + createHash('sha256').update(Buffer.from(parts[1], 'base64')).digest('base64').replace(/=+$/, '') === expectedFingerprint,
       'Complete public key does not match independently trusted fingerprint');
     const configBytes = await readRegular(config.sshConfig), knownBytes = await readRegular(config.knownHostsFile);
     const actual = { sshConfig: hash(configBytes), knownHosts: hash(knownBytes) };
     check(!trustFiles || isDeepStrictEqual(actual, trustFiles), 'Existing SSH configuration/trust changed during operation');
-    const found = await run('ssh-keygen', ['-F', config.sshHostKeyAlias, '-f', config.knownHostsFile]);
+    const found = await run('ssh-keygen', ['-F', config.sshHostKeyAlias, '-f', activeKnownHosts]);
     const matchedKeys = found.stdout.split(/\r?\n/).filter(line => line && !line.startsWith('#'));
     check(matchedKeys.length > 0 && matchedKeys.every(line => {
       const fields = line.trim().split(/\s+/);
@@ -180,7 +204,7 @@ export function createAdapters(input, dependencies = {}) {
   const ssh = async (script, args = [], control = {}) => {
     await (control.assertActive ?? noOp)();
     return run('ssh', ['-F', config.sshConfig, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-      '-o', 'UpdateHostKeys=no', '-o', 'GlobalKnownHostsFile=none', '-o', 'UserKnownHostsFile=' + config.knownHostsFile,
+      '-o', 'UpdateHostKeys=no', '-o', 'GlobalKnownHostsFile=none', '-o', 'UserKnownHostsFile=' + activeKnownHosts,
       '-o', 'HostKeyAlias=' + config.sshHostKeyAlias, '-o', 'ConnectTimeout=10', config.sshAlias,
       'bash', '--noprofile', '--norc', '-s', '--', ...args], { input: script, timeout: 120000 });
   };
@@ -280,9 +304,12 @@ export function createAdapters(input, dependencies = {}) {
       const prompt = probeBuilder(probePlan, nonce);
       const result = await browser('probe', { ...uiPlan(probePlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 600000 }, control);
       checkEnvelope(result, nonce, false);
-      const primary = probeValidator(result.payload, probePlan);
+      const original=await primaryFor(result,probePlan,{status:1,draft:1,commands:1},control);
+      const correlated=correlateProbe(original,probePlan,result.payload);
+      const primary = probeValidator(correlated.payload, probePlan);
+      await record('primary-correlation',correlated.provenance);
       await record('primary-probe', primary);
-      primaryCache = { primary, signature, at: now(), applied: expectedHash === discovery.startHash, receipt: result.adapterReceipt };
+      primaryCache = { primary, correlated, signature, at: now(), applied: expectedHash === discovery.startHash, receipt: result.adapterReceipt };
     }
     await checkHost(primaryCache.primary);
     const source = await remoteSource(control);
@@ -336,12 +363,19 @@ export function createAdapters(input, dependencies = {}) {
     const prompt = freshBuilder(freshPlan, nonce);
     const response = await browser('verify-fresh', { ...uiPlan(freshPlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 720000 }, control);
     checkEnvelope(response, nonce, true);
+    const native=await primaryFor(response,freshPlan,{status:2,commands:1},control);
     const primaryUI = { nonce, task: response.task, startText: response.startText, startHash: response.startHash,
-      applyDisabled: response.applyDisabled, repository: REPO, footer: response.startedFrom === 'agent-os' ? 'Started from agent-os' : null };
-    const normalized = await freshValidator(response.payload, freshPlan, primaryUI);
+      applyDisabled: response.applyDisabled, repository: REPO, footer: response.startedFrom === 'agent-os' ? 'Started from agent-os' : null,native };
+    const commands=native.records.filter(item=>item.kind==='commands');
+    check(commands.length===1,'Missing original fresh command output');
+    const originalArchive=parseFreshCommandOutput(commands[0].output,freshPlan);
+    for(const field of ['archiveBase64','archiveSha256'])if(response.payload[field]!==undefined)
+      check(response.payload[field]===originalArchive[field],'Legacy archive copy differs from native stdout');
+    const payload={...response.payload,archiveBase64:originalArchive.archiveBase64,archiveSha256:originalArchive.archiveSha256};
+    const normalized = await freshValidator(payload, freshPlan, primaryUI);
     check(normalized.sourceVersion === normalized.latestVersion && normalized.sourceVersion !== config.previousVersion,
       'Fresh primary evidence did not establish a new current publication');
-    const archive = Buffer.from(response.payload.archiveBase64, 'base64');
+    const archive = Buffer.from(originalArchive.archiveBase64, 'base64');
     const archivePath = await record('fresh-original.json.gz', archive, true);
     const fullReceipt = await record('fresh-validated', normalized);
     const normalizedForDriver = { ...normalized, task: response.task, attemptNonce: plan.nonce, primary: true, receipt: fullReceipt };

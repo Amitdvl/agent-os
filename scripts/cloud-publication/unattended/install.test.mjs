@@ -134,6 +134,16 @@ test('Windows installer previews and applies only reviewed hashes in an owned te
   assert.equal(restored.ok,true);
   assert.equal(await readFile(join(f.bridge,'native.mjs'),'utf8'),'original native bytes');
   assert.equal(await readFile(join(f.bridge,'binding.json'),'utf8'),'original binding bytes');
+  // Original content does not authorize accepting a third permission state.
+  const native=join(f.bridge,'native.mjs'),quote=x=>"'"+x.replaceAll("'","''")+"'";
+  const changeAcl="$p="+quote(native)+";$a=Get-Acl -LiteralPath $p;$r=New-Object Security.AccessControl.FileSystemAccessRule([Security.Principal.WindowsIdentity]::GetCurrent().Name,'Read','Allow');$a.AddAccessRule($r);Set-Acl -LiteralPath $p -AclObject $a";
+  execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',changeAcl],{windowsHide:true,stdio:'pipe'});
+  try{
+    assert.throws(()=>execFileSync('pwsh',['-NoProfile','-NonInteractive','-File',restore,'-Backup',applied.backup,'-PlanDigest',preview.digest,'-Apply'],{windowsHide:true,stdio:'pipe'}),/Unknown live permissions/);
+  }finally{
+    const sddl=preview.plan.entries.find(x=>x.path==='native.mjs').sddl;
+    execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',"$p="+quote(native)+";$a=Get-Acl -LiteralPath $p;$a.SetSecurityDescriptorSddlForm("+quote(sddl)+");Set-Acl -LiteralPath $p -AclObject $a"],{windowsHide:true,stdio:'pipe'});
+  }
 });
 
 test('partial file-copy failure restores changed prior leaves while tolerating only absent new leaves',{

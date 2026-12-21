@@ -2,6 +2,7 @@ import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {resolve,isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {assetHash} from './assets.mjs';
 
 // Prepare an inspectable successor using the already installed extension identity.
 export async function prepare(config,out){
@@ -21,11 +22,20 @@ export async function prepare(config,out){
     permissions:['nativeMessaging'],host_permissions:['https://chatgpt.com/*'],
     background:{service_worker:'browser-worker.js'},
     content_scripts:[{matches:['https://chatgpt.com/','https://chatgpt.com/local/*'],
-      js:['browser-content.js'],run_at:'document_idle'}],
-    web_accessible_resources:[{resources:['setup.js'],matches:['https://chatgpt.com/*']}]};
+      js:['target.js','browser-content.js'],run_at:'document_idle'}],
+    web_accessible_resources:[{resources:['setup.js','primary.js'],matches:['https://chatgpt.com/*']}]};
+  // Canonical source bytes and the complete target scope identify the loaded worker build.
+  const sourceNames=['native.mjs','browser-worker.js','browser-content.js','setup.js','primary.js',
+    ...(config.tunnel?['tunnel-proxy.mjs']:[])];
+  const sources=await Promise.all(sourceNames.map(async name=>({name,
+    sha256:assetHash((await readFile(new URL(name,import.meta.url),'utf8')).replace(/\r\n/g,'\n'))})));
+  const buildId=assetHash(JSON.stringify({schemaVersion:1,sources,manifest,scope:{origin,
+    task:config.setupUrl,sourceConfig:config.sourceConfig,reviewer:config.reviewer,stopPath:config.stopPath,
+    bridge:config.bridge,tunnel:config.tunnel,knownHostsFile:config.knownHostsFile,
+    sshAlias:config.sshAlias,sshHostKeyAlias:config.sshHostKeyAlias,node:config.tunnel?process.execPath:undefined}}));
   await write(join(out,'extension','manifest.json'),JSON.stringify(manifest,null,2));
-  await write(join(out,'extension','target.js'),'const task='+JSON.stringify(config.setupUrl)+';\n');
-  for(const name of ['browser-worker.js','browser-content.js','setup.js'])
+  await write(join(out,'extension','target.js'),'const task='+JSON.stringify(config.setupUrl)+';\nconst publisherBuildId='+JSON.stringify(buildId)+';\n');
+  for(const name of ['browser-worker.js','browser-content.js','setup.js','primary.js'])
     await copyFile(new URL(name,import.meta.url),join(out,'extension',name),1);
   await copyFile(new URL('native.mjs',import.meta.url),join(out,'native.mjs'),1);
   if(config.tunnel){
@@ -46,8 +56,16 @@ export async function prepare(config,out){
     await write(join(out,'setup.ssh'),profile);
   }
   await write(join(out,'binding.json'),JSON.stringify({origin,task:config.setupUrl,
-    sourceConfig:config.sourceConfig,reviewer:config.reviewer,stopPath:config.stopPath},null,2));
+    sourceConfig:config.sourceConfig,reviewer:config.reviewer,stopPath:config.stopPath,buildId},null,2));
+  const assetNames=['native.mjs','binding.json','extension/manifest.json','extension/target.js',
+    'extension/browser-worker.js','extension/browser-content.js','extension/setup.js','extension/primary.js',
+    ...(config.tunnel?['tunnel-proxy.mjs','tunnel.json','setup.ssh']:[])];
+  const assets=await Promise.all(assetNames.map(async path=>({path,sha256:assetHash(await readFile(join(out,path)))})));
+  const manifestPath=join(out,'assets.json'),assetBytes=JSON.stringify({schemaVersion:1,buildId,assets},null,2);
+  await write(manifestPath,assetBytes);
   return {id,origin,out,existingManifest:config.existingManifest,
+    publisherBuildId:buildId,packageManifest:join(config.bridge??out,'assets.json'),
+    packageManifestSha256:assetHash(assetBytes),preparedManifest:manifestPath,
     permissions:manifest.permissions,matches:manifest.content_scripts[0].matches};
 }
 

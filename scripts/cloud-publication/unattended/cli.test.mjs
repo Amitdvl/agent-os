@@ -32,3 +32,14 @@ test('pause and resume are idempotent without clearing an uncertain journal',asy
   assert.equal((await main(['resume',config])).pending,true);
   assert.equal(await readFile(join(stateDirectory,'journal.json'),'utf8'),original);
 });
+
+test('fresh status from an older loaded worker remains model-free and never starts an operation',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cloud-cli-build-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const config=join(dir,'config.json'),stateDirectory=join(dir,'state'),bridge=join(dir,'bridge');await mkdir(bridge);
+  await writeFile(config,JSON.stringify({stateDirectory,bridge,publisherBuildId:'e'.repeat(64)}));
+  for(const buildId of [undefined,'f'.repeat(64)]){
+    await writeFile(join(bridge,'status.json'),JSON.stringify({protocol:6,status:'ready',at:new Date().toISOString(),buildId}));
+    const result=await main(['run',config]);assert.equal(result.status,'waiting-for-browser');assert.equal(result.modelTurns,0);
+    await assert.rejects(readFile(join(stateDirectory,'journal.json')),{code:'ENOENT'});
+  }
+});
