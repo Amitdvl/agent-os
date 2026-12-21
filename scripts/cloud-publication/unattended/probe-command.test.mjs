@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, readdir, rm, writeFile, realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, rmSync, realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {buildProbeCommand, correlateProbeNative, createAttemptHostPin} from './probe-command.mjs';
 
@@ -109,7 +109,7 @@ test('command is deterministic, nonce-bound and contains only the fixed read-onl
 // Every subprocess is intercepted; this never queries or changes the real host.
 function executeProgram(f, failure) {
   const program = buildProbeCommand(f.plan, nonce).split("<<'AGENT_OS_READ_ONLY_PROBE'\n")[1].split('\nAGENT_OS_READ_ONLY_PROBE')[0];
-  const directory = mkdtempSync(join(tmpdir(), 'probe-script-fixture-'));
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'probe-script-fixture-')));
   const wrapper = `import json, pathlib, subprocess, tempfile, types
 rows = json.loads(${JSON.stringify(JSON.stringify(f.output.commands.slice(0, 8)))})
 private_root = ${JSON.stringify(directory)}
@@ -305,7 +305,7 @@ test('a complete original public-key file without a final newline remains valid'
 });
 
 test('real checkout CLI status-first contracts close verified only with successful original evidence and retain blocks', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'probe-real-execution-'));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'probe-real-execution-')));
   t.after(() => rm(directory, {recursive: true, force: true}));
   const cli = fileURLToPath(new URL('../../../bootstrap/cli.mjs', import.meta.url));
   const run = (session, action, args = [], input, expectedExit = 0) => {
@@ -344,7 +344,7 @@ test('real checkout CLI status-first contracts close verified only with successf
 });
 
 test('same-key pin is exclusively new and never changes original trust or config', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'agent-os-probe-pin-')); t.after(() => rm(directory, {recursive: true, force: true}));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'agent-os-probe-pin-'))); t.after(() => rm(directory, {recursive: true, force: true}));
   const f = fixture(), prior = join(directory, 'original-known-hosts'); await writeFile(prior, 'immutable original\n');
   const config = {...f.config, knownHostsFile: prior}, before = JSON.stringify(config);
   const correlated = correlateProbeNative(f.native, f.plan, f.payload);
@@ -360,7 +360,7 @@ test('same-key pin is exclusively new and never changes original trust or config
 });
 
 test('a rotated same-runtime key needs explicit policy and original correlated provenance', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'agent-os-probe-rotation-')); t.after(() => rm(directory, {recursive: true, force: true}));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'agent-os-probe-rotation-'))); t.after(() => rm(directory, {recursive: true, force: true}));
   const f = fixture(publicKey(8)), correlated = correlateProbeNative(f.native, f.plan, f.payload);
   const config = {...f.config, expectedSshFingerprint: publicKey(7).fingerprint};
   await assert.rejects(createAttemptHostPin(config, correlated, directory), /pending explicit same-runtime policy/);
@@ -373,7 +373,7 @@ test('a rotated same-runtime key needs explicit policy and original correlated p
 });
 
 test('unknown runtime/config/task or unsafe alias cannot create a host pin even with key-refresh policy', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'agent-os-probe-refusal-')); t.after(() => rm(directory, {recursive: true, force: true}));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'agent-os-probe-refusal-'))); t.after(() => rm(directory, {recursive: true, force: true}));
   const f = fixture(), correlated = correlateProbeNative(f.native, f.plan, f.payload);
   for (const override of [{expectedRuntimeId: 'ccarenv_other'}, {sourceConfig: 'other'}, {previousVersion: 'other'},
     {setupUrl: 'https://chatgpt.com/local/' + turnId}, {sshHostKeyAlias: '*.wildcard'}, {sshHostKeyAlias: 'line\nbreak'}]) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm,copyFile,readdir} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,copyFile,readdir, realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -12,7 +12,7 @@ const task='https://chatgpt.com/local/11111111-1111-1111-1111-111111111111';
 
 // Every fixture path is exclusively created under the operating system's temporary directory.
 async function fixture(t){
-  const root=await mkdtemp(join(tmpdir(),'cloud-install-'));
+  const root=await realpath(await mkdtemp(join(tmpdir(),'cloud-install-')));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const bridge=join(root,'bridge'),stateDirectory=join(root,'state');
   await mkdir(join(bridge,'extension'),{recursive:true});await mkdir(stateDirectory);

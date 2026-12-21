@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync,existsSync} from 'node:fs';
+import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync,existsSync, realpathSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -189,16 +189,18 @@ test('native stdout parser refuses extra prose, wrong archive, nonce and ambiguo
 test('deterministic helper exports its own success and pristine-gate failure receipts in one command',t=>{
   const bash=process.platform==='win32'?'C:/Program Files/Git/bin/bash.exe':'/bin/bash';
   if(!existsSync(bash)){t.skip('A supported local Bash runtime is unavailable');return;}
-  const root=mkdtempSync(join(tmpdir(),'fresh-native-fixture-'));
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'fresh-native-fixture-')));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const toPosix=path=>process.platform==='win32'?spawnSync(bash,['-c','cygpath -u "$1"','fixture',path],{encoding:'utf8',windowsHide:true}).stdout.trim():path;
   const source=join(root,'source'),bin=join(source,'bin'),tools=join(root,'tools');
   mkdirSync(join(source,'scripts','cloud-publication'),{recursive:true});mkdirSync(bin);mkdirSync(tools);
   const posix=toPosix(source),toolPath=toPosix(tools);
-  const shell=readFileSync(new URL('./verify-runtime.sh',import.meta.url),'utf8').replace(/\r/g,'').replaceAll('/workspace/agent-os',posix);
+  const receiptTmp=join(root,'receipts');mkdirSync(receiptTmp);
+  const receiptPrefix=toPosix(receiptTmp)+'/';
+  const shell=readFileSync(new URL('./verify-runtime.sh',import.meta.url),'utf8').replace(/\r/g,'').replaceAll('/tmp/',receiptPrefix).replaceAll('/workspace/agent-os',posix);
   const helper=join(root,'verify-runtime.sh');writeFileSync(helper,shell);
   writeFileSync(join(source,'scripts','cloud-publication','capture-restoration.sh'),
-    readFileSync(new URL('../capture-restoration.sh',import.meta.url),'utf8').replace(/\r/g,'').replaceAll('/workspace/agent-os',posix));
+    readFileSync(new URL('../capture-restoration.sh',import.meta.url),'utf8').replace(/\r/g,'').replaceAll('/tmp/',receiptPrefix).replaceAll('/workspace/agent-os',posix));
   writeFileSync(join(root,'execution-help.json'),actualHelp.stdout);writeFileSync(join(root,'trials.json'),actualTrials.stdout);
   const rejected=JSON.parse(actualTrials.stdout);rejected.report.cases[0].runs.candidate.accepted=false;
   writeFileSync(join(root,'rejected-trials.json'),JSON.stringify(rejected)+'\n');
@@ -250,7 +252,8 @@ test('deterministic helper exports its own success and pristine-gate failure rec
     }
     // Retire only exact namespaces emitted by this owned fixture invocation.
     for(const key of ['helper.stdout','runtime/restoration.stdout'])if(files[key]){
-      const path=files[key].trim();assert.match(path,/^\/tmp\/agent-os-(runtime|fresh)\.[A-Za-z0-9]+$/);
+      const path=files[key].trim();assert.equal(path.startsWith(receiptPrefix),true);
+      assert.match(path.slice(receiptPrefix.length),/^agent-os-(runtime|fresh)\.[A-Za-z0-9]+$/);
       const native=process.platform==='win32'?spawnSync(bash,['-c','cygpath -w "$1"','fixture',path],{encoding:'utf8',windowsHide:true}).stdout.trim():path;
       t.after(()=>rmSync(native,{recursive:true,force:true}));
     }

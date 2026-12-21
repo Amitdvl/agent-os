@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, readdir, rm, mkdir } from 'node:fs/promises';
+import {mkdtemp, readFile, writeFile, readdir, rm, mkdir, realpath} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -18,7 +18,7 @@ const setupUrl = `https://chatgpt.com/local/${taskId}`;
 
 // Each fixture owns only a disposable private state directory and deterministic primary adapter doubles.
 async function fixture(t, options = {}) {
-  const stateDirectory = await mkdtemp(resolve(tmpdir(), 'cloud-lifecycle-test-'));
+  const stateDirectory = await realpath(await mkdtemp(resolve(tmpdir(), 'cloud-lifecycle-test-')));
   t.after(() => rm(stateDirectory, { recursive: true, force: true }));
   const settings = { repository: 'Amitdvl/agent-os', branch: 'main', private: true, install: '', network: 'unchanged' };
   const config = { stateDirectory, repository: 'Amitdvl/agent-os', branch: 'main', setupUrl, settings,

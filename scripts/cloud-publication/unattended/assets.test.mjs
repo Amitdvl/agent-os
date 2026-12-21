@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,rm,mkdir,link,unlink,symlink} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,rm,mkdir,link,unlink,symlink, realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {prepare} from './prepare.mjs';
@@ -11,7 +11,7 @@ import {randomUUID} from 'node:crypto';
 
 // Prepare actual portable modules in a disposable private bridge without installing anything.
 async function fixture(t){
-  const root=await mkdtemp(join(tmpdir(),'cloud-assets-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const root=await realpath(await mkdtemp(join(tmpdir(),'cloud-assets-')));t.after(()=>rm(root,{recursive:true,force:true}));
   const bridge=join(root,'bridge'),existingManifest=join(root,'prior.json');
   await writeFile(existingManifest,JSON.stringify({key:Buffer.from('fixture-key').toString('base64'),name:'Fixture',manifest_version:3}));
   const config={bridge,stateDirectory:root,existingManifest,setupUrl:'https://chatgpt.com/local/11111111-1111-1111-1111-111111111111',
@@ -98,4 +98,12 @@ test('rewritten manifest, missing coverage and redirected leaves fail while inst
   await unlink(target);
   try{await symlink(copy,target,'file');}catch(error){if(error.code==='EPERM'){await writeFile(target,original);return;}throw error;}
   await assert.rejects(verifyAssets(f.config),/unsafe publisher asset/);
+});
+
+test('canonical task-owned fixture roots preserve explicit redirected state refusal',async t=>{
+  const f=await fixture(t);
+  assert.equal(await realpath(f.root),f.root);
+  const redirected=join(f.root,'intentional-state-alias');
+  await symlink(f.root,redirected,process.platform==='win32'?'junction':'dir');
+  assert.throws(()=>enrolledStopPath({...f.config,stateDirectory:redirected,stopPath:join(redirected,'STOP')}),/Redirected enrolled stateDirectory/);
 });

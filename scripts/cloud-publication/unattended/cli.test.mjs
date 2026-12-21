@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,mkdir,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,writeFile,mkdir,readFile,rm, realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {main} from './cli.mjs';
 
 test('offline browser waits without starting a journal, model, or transport',async t=>{
-  const dir=await mkdtemp(join(tmpdir(),'cloud-cli-'));
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'cloud-cli-')));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const config=join(dir,'config.json'),stateDirectory=join(dir,'state'),bridge=join(dir,'bridge');
   await mkdir(bridge);
@@ -19,7 +19,7 @@ test('offline browser waits without starting a journal, model, or transport',asy
 });
 
 test('pause and resume are idempotent without clearing an uncertain journal',async t=>{
-  const dir=await mkdtemp(join(tmpdir(),'cloud-cli-'));
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'cloud-cli-')));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const config=join(dir,'config.json'),stateDirectory=join(dir,'state'),bridge=join(dir,'bridge');
   await mkdir(stateDirectory);await mkdir(bridge);
@@ -34,7 +34,7 @@ test('pause and resume are idempotent without clearing an uncertain journal',asy
 });
 
 test('fresh status from an older loaded worker remains model-free and never starts an operation',async t=>{
-  const dir=await mkdtemp(join(tmpdir(),'cloud-cli-build-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'cloud-cli-build-')));t.after(()=>rm(dir,{recursive:true,force:true}));
   const config=join(dir,'config.json'),stateDirectory=join(dir,'state'),bridge=join(dir,'bridge');await mkdir(bridge);
   await writeFile(config,JSON.stringify({stateDirectory,bridge,publisherBuildId:'e'.repeat(64)}));
   for(const buildId of [undefined,'f'.repeat(64)]){
@@ -45,7 +45,7 @@ test('fresh status from an older loaded worker remains model-free and never star
 });
 
 test('resume reports a paused in-flight journal as requiring reconciliation',async t=>{
-  const dir=await mkdtemp(join(tmpdir(),'cloud-cli-paused-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'cloud-cli-paused-')));t.after(()=>rm(dir,{recursive:true,force:true}));
   const stateDirectory=join(dir,'state'),bridge=join(dir,'bridge');await mkdir(stateDirectory);await mkdir(bridge);
   const config=join(dir,'config.json');await writeFile(config,JSON.stringify({stateDirectory,bridge}));
   const original=JSON.stringify({status:'paused',phase:'snapshot-pending'});

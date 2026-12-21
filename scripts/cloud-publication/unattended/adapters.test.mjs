@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -17,7 +17,7 @@ const start = 'new complete Start', oldStart = 'previous complete Start';
 
 // Fixtures use no network or browser; the real adapter validation, evidence writes and driver run locally.
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'cloud-adapters-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'cloud-adapters-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const paths = { stateDirectory: join(root, 'private'), reviewDirectory: join(root, 'reviews'),
     sourceRepository: join(root, 'source'), checkoutRoot: join(root, 'candidates'),

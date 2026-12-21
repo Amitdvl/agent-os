@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,writeFile,readFile,copyFile,rm,mkdir} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,copyFile,rm,mkdir, realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -24,7 +24,7 @@ async function resultFile(path){
 
 // Exercise actual native framing and on-disk revocation without a browser or account.
 async function fixture(t,overrides={}){
-  const home=await mkdtemp(join(tmpdir(),'cloud-native-'));
+  const home=await realpath(await mkdtemp(join(tmpdir(),'cloud-native-')));
   await copyFile(new URL('native.mjs',import.meta.url),join(home,'native.mjs'));
   await copyFile(new URL('stop-policy.mjs',import.meta.url),join(home,'stop-policy.mjs'));
   const binding={task,origin,buildId,sourceConfig:'cfg',reviewer:'peer',stateDirectory:home,stopPath:join(home,'STOP'),...overrides};
