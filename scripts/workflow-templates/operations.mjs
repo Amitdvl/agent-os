@@ -571,11 +571,42 @@ async function complete(config, state, project, target, actor) {
   return { ...goal, status: 'complete', completion: { contractHash: digest(config), acceptance: accepted }, updatedAt: new Date().toISOString() };
 }
 
+// Fold related changes for one reader. Keep each event retrievable, including
+// intervening failures, even when the latest state has already been corrected.
+export function inbox(state, reader, since) {
+  assert(Number.isSafeInteger(since) && since >= 0 && since <= state.revision, 'Invalid inbox cursor');
+  const batches = new Map();
+  const priorRecipients = new Map();
+  for (const { sequence, type, id, record } of state.journal) {
+    if (!['request', 'handoff', 'dependency'].includes(type)) continue;
+    const { status, owner } = record;
+    let recipients;
+    if (type === 'request') {
+      recipients = TERMINAL.has(status) ? [record.from, owner]
+        : [owner, record.decisionOwner, record.nextActor ?? record.next];
+    } else if (type === 'handoff') {
+      recipients = status === 'submitted' ? [record.receiver] : [owner, ...(record.consumers ?? [])];
+    } else {
+      recipients = [record.producer, record.consumer, record.next];
+    }
+    const key = type + '/' + id;
+    const previous = priorRecipients.get(key) ?? [];
+    priorRecipients.set(key, recipients);
+    if (sequence <= since || ![...recipients, ...previous].includes(reader)) continue;
+    if (!batches.has(key)) batches.set(key, { type, id, events: [] });
+    const batch = batches.get(key);
+    batch.events.push({ sequence, status });
+    batch.current = state.records[type][id];
+  }
+  return { reader, since, revision: state.revision, batches: [...batches.values()], sendsNotification: false };
+}
+
 function parse(args) {
   const result = { verb: args.shift() ?? 'help' };
   for (let i = 0; i < args.length; i++) {
     const key = args[i]; assert(key.startsWith('--') && !Object.hasOwn(result, key.slice(2)), 'Use unique named operations options');
     if (key === '--apply') result.apply = true;
+    else if (key === '--since' && result.verb === 'inbox') { result.since = args[++i]; assert(/^(0|[1-9][0-9]*)$/.test(result.since), 'Invalid inbox cursor'); }
     else { assert(['--project', '--input', '--type', '--id', '--by', '--plan-digest', '--authority'].includes(key) && args[i + 1] && !args[i + 1].startsWith('--'), 'Unknown or missing operations option'); result[key.slice(2)] = args[++i]; }
   }
   return result;
@@ -590,7 +621,7 @@ async function locked(folder, run) {
 
 export async function operations(root, args = []) {
   const opt = parse([...args]); root = resolve(root);
-  if (opt.verb === 'help') return { verbs: ['setup', 'amend-config', 'rollback-config', 'validate', 'bootstrap', 'health', 'status', 'record', 'transition', 'complete', 'show', 'history'], config: CONFIG,
+  if (opt.verb === 'help') return { verbs: ['setup', 'amend-config', 'rollback-config', 'validate', 'bootstrap', 'health', 'status', 'inbox', 'record', 'transition', 'complete', 'show', 'history'], config: CONFIG,
     limit: 'This portable adapter records explicit supported-tool evidence. It never creates chats, resumes goals, sends messages or executes verification commands.' };
   assert(opt.project && isAbsolute(opt.project) && await regular(opt.project, true), 'Use an absolute regular project directory');
   const project = await realpath(opt.project), configPath = join(project, CONFIG), folder = join(await projectState(project), 'operations'), statePath = join(folder, 'journal.json');
@@ -620,6 +651,12 @@ export async function operations(root, args = []) {
       existingAssignments: Object.values(state.records.assignment).filter(a => a.role === item.id && a.status === 'allocated').map(a => a.id),
       next: 'Reuse a verified existing owner or journal an authorized intent before the supported host action' })) };
     return view;
+  }
+  if (opt.verb === 'inbox') {
+    assert(Object.keys(opt).every(k => ['project', 'verb', 'by', 'since'].includes(k)), 'Read-only inbox accepts project, by and since only');
+    assert(state.configHash === digest(config), 'Reconcile changed configuration before routing');
+    role(config, opt.by);
+    return inbox(state, opt.by, Number(opt.since ?? 0));
   }
   if (opt.verb === 'show') return reference(state, opt.type, opt.id);
   if (opt.verb === 'history') return { revision: state.revision, events: state.journal.filter(event => (!opt.id || event.id === opt.id) && (!opt.type || event.type === opt.type)) };
