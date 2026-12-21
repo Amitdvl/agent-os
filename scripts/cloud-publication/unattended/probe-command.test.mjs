@@ -316,12 +316,13 @@ test('compact native command retains the same exact original status/source/key c
 });
 
 test('compact metadata derives canonical observations only from original native tool and command results', () => {
-  const f = fixture(), compact = {nonce, kind: 'probe', task: taskId};
+  const f = fixture(), compact = {nonce, kind: 'probe'};
   const result = correlateProbeNative(f.native, f.plan, compact);
   assert.deepEqual(result.payload, f.payload);
-  assert.deepEqual(compact, {nonce, kind: 'probe', task: taskId});
+  assert.deepEqual(compact, {nonce, kind: 'probe'});
   assert.throws(() => correlateProbeNative(f.native, f.plan, {...compact, task: turnId}), /binding/);
-  assert.throws(() => correlateProbeNative(f.native, f.plan, {nonce, kind: 'probe'}), /binding/);
+  const foreign=fixture();foreign.native.taskId=turnId;
+  assert.throws(() => correlateProbeNative(foreign.native,foreign.plan,compact), /binding/);
   const legacy = copy(f.payload); delete legacy.task;
   assert.deepEqual(correlateProbeNative(f.native, f.plan, legacy).payload, f.payload);
   assert.throws(() => correlateProbeNative(f.native, f.plan, {...compact, ssh: null}), /values differ/);

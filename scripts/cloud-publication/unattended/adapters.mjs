@@ -164,6 +164,8 @@ export function createAdapters(input, dependencies = {}) {
     const text = value.rawResponse.split(begin)[1].split(end)[0].trim().replace(/^```(?:json)?\s*\n/, '').replace(/\n```$/, '');
     check(isDeepStrictEqual(JSON.parse(text), value.payload) && value.payload.nonce === nonce,
       'Original response differs from supplied payload');
+    check(value.payload.kind === (fresh ? 'fresh' : 'probe') &&
+      (value.payload.task === undefined || value.payload.task === value.task), 'Completion marker task/kind differs from authenticated browser identity');
     return {...value,taskUrl:routed,observedTaskUrl:observed};
   };
 
@@ -388,7 +390,7 @@ export function createAdapters(input, dependencies = {}) {
     const originalArchive=parseFreshCommandOutput(commands[0].output,freshPlan);
     for(const field of ['archiveBase64','archiveSha256'])if(response.payload[field]!==undefined)
       check(response.payload[field]===originalArchive[field],'Legacy archive copy differs from native stdout');
-    const payload={...response.payload,archiveBase64:originalArchive.archiveBase64,archiveSha256:originalArchive.archiveSha256};
+    const payload={...response.payload,task:response.task,archiveBase64:originalArchive.archiveBase64,archiveSha256:originalArchive.archiveSha256};
     const normalized = await freshValidator(payload, freshPlan, primaryUI);
     check(normalized.sourceVersion === normalized.latestVersion && normalized.sourceVersion !== config.previousVersion,
       'Fresh primary evidence did not establish a new current publication');

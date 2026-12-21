@@ -18,7 +18,9 @@ The scheduler, discovery, SSH, browser navigation, publication and receipt valid
 deterministic programs. They do not require a parent Codex conversation to navigate the UI.
 The supported product does not expose every required primary Cloud field through a public
 local CLI. Bounded automatic Cloud turns provide those fields and the fresh restoration
-capture. These turns run one fixed command and return only a nonce, task ID and kind.
+capture. These turns run one fixed command and return only a nonce and kind. The
+controller derives the actual task and turn identity from its owned permanent page
+and original activity; it does not ask the model to discover its ID or inspect Start.
 The extension opens the completed turn's supported raw tool disclosures and shell output;
 the native driver correlates their task, turn and call IDs, complete tool representations,
 exact command and original output. It derives the archive directly from that output.

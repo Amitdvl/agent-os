@@ -340,9 +340,11 @@ test('oversized requests and native disconnection fail pending without another d
  assert.equal(r2.native.messages.at(-1).pending,true);assert.equal(p2.messages.filter(m=>m.type==='request').length,1);
 });
 
-async function freshRead({wrongStart=false,enabledApply=false,wrongRepo=false,existingModal=false}={}) {
+async function freshRead({wrongStart=false,enabledApply=false,wrongRepo=false,existingModal=false,summaryRoute=false,
+ ambiguousSummary=false,ambiguousRegion=false,wrongSummaryEntry=false,extraSummaryEntry=false,denySummary=false,
+ foreignSummarySection=false,summaryDialog=null,delayedTransition=false,lateTransition=false}={}) {
  const expiry=Date.now()+1000,results=[],location={href:'https://chatgpt.com/'};
- let sent=false,panelOpen=false,modal=existingModal,cancels=0,menu=false;
+ let sent=false,panelOpen=false,modal=existingModal,cancels=0,menu=false,summaryOpen=false,summaryClicks=0,environmentClicks=0,unrelatedClicks=0,transition=false,transitionReads=0,startClicks=0,startBehindDialog=0,lateQueued=false;
  const uuid='22222222-2222-2222-2222-222222222222',url='https://chatgpt.com/local/'+uuid;
  const elem=(label,extra={})=>({innerText:label,textContent:label,getClientRects:()=>[{}],getAttribute:n=>n==='aria-label'?label:null,...extra});
  const startText='the full\nStart text';
@@ -355,37 +357,133 @@ async function freshRead({wrongStart=false,enabledApply=false,wrongRepo=false,ex
  const bar={children:[{},{}],firstElementChild:elem('Started from agent-os'),lastElementChild:{contains:el=>el===apply}};
  apply.parentElement={parentElement:{parentElement:bar}};
  const repo=elem(wrongRepo?'Remove other/repo':'Remove Amitdvl/agent-os');
- const start=elem('Start skill',{click(){modal=true;}});
+ const start=elem('Start skill',{click(){startClicks++;if(transition)startBehindDialog++;modal=true;}});
  const panel=elem('Cloud environment',{contains:el=>el===bar,querySelectorAll(selector){return selector==='button'?[apply,start,repo]:selector.startsWith('button[aria-label')?[repo]:[];}});
- const open=elem('agent-os',{click(){panelOpen=true;}});
+ const open=elem('Open environment panel',{click(){panelOpen=true;}});
+ const summaryButton=elem('Summary',{getAttribute:n=>n==='aria-pressed'?String(summaryOpen):n==='aria-label'?'Summary':null,
+   click(){summaryOpen=true;summaryClicks++;}});
+ const environment=elem('Environment',{getAttribute:n=>n==='aria-expanded'?'true':n==='aria-label'?'Environment':null});
+ const environmentEntry=elem(wrongSummaryEntry?'unrelated':'agent-os',{click(){panelOpen=true;environmentClicks++;transition=!!summaryDialog;
+   if(delayedTransition){panelOpen=false;transition=false;queueMicrotask(()=>{panelOpen=true;transition=!!summaryDialog;});}}});
+ const branchLabel=['zero','zero-sources'].includes(summaryDialog)?'agent-os \u00b7 work +0 -0':['loading','loading-sources'].includes(summaryDialog)?'Loading branch\u2026 +0 -0':
+   summaryDialog==='nonzero'?'agent-os \u00b7 work +1 -0':summaryDialog==='foreign-branch'?'other \u00b7 work':'agent-os \u00b7 work';
+ const noSources=['no-sources','zero','loading'].includes(summaryDialog);
+ const transientButtons=(summaryDialog==='unrelated'?['Unrelated settings']:['Changes',branchLabel,
+   ...(noSources?[]:['Sources','Attach files or connect apps','View all']),'Environment','agent-os','Desktop'])
+   .map(name=>elem(name,{getAttribute:n=>n==='aria-label'?name:n==='aria-expanded'?(summaryDialog==='collapsed'&&name==='Environment'?'false':'true'):null,
+     click(){throw Error('Summary transition modal must not be clicked');}}));
+ const transient=elem('',{querySelectorAll:selector=>selector==='button'?transientButtons:[]});
+ const unrelated=elem('agent-os',{click(){unrelatedClicks++;}});
+ const desktopEntry=elem('Desktop');
+ const sectionContent={tagName:'DIV'};
+ const environmentHeader={tagName:'HEADER',contains:el=>el===environment,parentElement:null};
+ const environmentSection={tagName:'SECTION',getAttribute:n=>n==='role'?(foreignSummarySection?'group':'presentation'):null,
+   contains:el=>[sectionContent,environmentHeader,environment,environmentEntry,desktopEntry].includes(el),
+   querySelectorAll:selector=>selector==='[data-slot="thread-summary-panel-item-button"]'?[environmentEntry,desktopEntry,...(extraSummaryEntry?[unrelated]:[])]:[]};
+ environment.parentElement=environmentHeader;environmentHeader.parentElement=environmentSection;
+ for(const item of [environmentEntry,desktopEntry]) {
+   item.tagName='BUTTON';item.parentElement=sectionContent;
+   item.querySelectorAll=selector=>selector==='[data-slot="thread-summary-panel-item-label"]'?[elem(item.innerText)]:[];
+ }
+ const summaryPanel=elem('',{querySelectorAll(selector){
+   if(selector==='[role="separator"],hr')return [elem('Resize summary panel')];
+   if(selector==='button')return [elem('Changes'),elem('Loading branch… +0 -0'),environment,environmentEntry,...(extraSummaryEntry?[unrelated]:[]),desktopEntry];
+   return [];
+ },contains:el=>el===environmentSection||el===environmentHeader||environmentSection.contains(el)});
+ const main=elem('',{querySelectorAll(selector){
+   if(selector==='[role="heading"],h1,h2,h3')return summaryOpen?[elem('Summary')]:[];
+   if(selector==='aside,[role="complementary"]')return summaryOpen?(ambiguousRegion?[summaryPanel,summaryPanel]:[summaryPanel]):[];
+   return [];
+ }});
  const locationButton=elem('Location',{click(){menu=true;}});
  const cloud=elem('Cloud agent-os',{focus(){},dispatchEvent(){}});
  const entry=elem('agent-os',{click(){menu=false;}});
- const raw='BEGIN_AGENT_OS_'+nonce+'\n'+JSON.stringify({nonce})+'\nEND_AGENT_OS_'+nonce;
+ const raw='BEGIN_AGENT_OS_'+nonce+'\n'+JSON.stringify({nonce,kind:'fresh'})+'\nEND_AGENT_OS_'+nonce;
  const response=elem('',{id:'new-response',getAttribute:n=>({'data-response-annotation-conversation':uuid,'data-response-annotation-turn':'fresh-turn'})[n],querySelectorAll:()=>[elem(raw)]});
  const send=elem('Send',{click(){sent=true;location.href='https://chatgpt.com/local/client-new-thread:'+uuid;queueMicrotask(()=>{location.href=url;});}});
  const document={addEventListener(){},removeEventListener(){},execCommand(_c,_u,value){field.innerText=value;return true;},querySelectorAll(selector){
-  if(selector==='button')return [send,locationButton,open,elem('GPT-6.3 Astra Medium')];
+  if(selector==='button')return [send,locationButton,...(summaryRoute?[summaryButton,unrelated,...(ambiguousSummary?[summaryButton]:[])]:[open]),elem('GPT-6.3 Astra Medium')];
+  if(selector==='main,[role="main"]')return summaryRoute?[main]:[];
   if(selector==='[role="menuitem"]')return menu?[cloud,entry]:[];
   if(selector==='[role="textbox"],textarea')return [field];
-  if(selector==='[role="dialog"]')return modal?[dialog]:[];
-  if(selector.startsWith('[role="tabpanel"]'))return panelOpen?[panel]:[];
+  if(selector==='[role="dialog"]'){
+    if(transition&&transitionReads++<2)return summaryDialog==='ambiguous'?[transient,transient]:[transient];
+    transition=false;return modal?[dialog]:[];
+  }
+  if(selector.startsWith('[role="tabpanel"]')){
+    if(panelOpen&&lateTransition&&!lateQueued){lateQueued=true;queueMicrotask(()=>{transition=!!summaryDialog;});}
+    return panelOpen?[panel]:[];
+  }
   if(selector.startsWith('[data-final-response'))return sent?[response]:[];
   return [];
  }};
- const port={onMessage:event(),onDisconnect:event(),postMessage(m){if(m.type==='authorize')queueMicrotask(()=>port.onMessage.fire({...m,type:'authorization',allowed:true}));if(m.type==='result')results.push(m);}};
+ const port={onMessage:event(),onDisconnect:event(),postMessage(m){if(m.type==='authorize')queueMicrotask(()=>port.onMessage.fire({...m,type:'authorization',allowed:!(denySummary&&m.phase==='show-fresh-summary')}));if(m.type==='result')results.push(m);}};
  const timers=[];
  runInNewContext(content,{publisherBuildId:'e'.repeat(64),chrome:{runtime:{connect:()=>port}},document,location,getComputedStyle:()=>({visibility:'visible',display:'block'}),crypto:webcrypto,TextEncoder,URL,Date,Set,Map,JSON,MouseEvent:class{},KeyboardEvent:class{},addEventListener(){},removeEventListener(){},setTimeout(fn,ms){const id=setTimeout(fn,Math.min(ms,5));id.unref();timers.push(id);return id;}});
  await port.onMessage.fire({type:'assignment',role:'fresh'});
  const prompt='Return BEGIN_AGENT_OS_'+nonce+' and END_AGENT_OS_'+nonce;
  const pending=port.onMessage.fire({type:'request',id:'fresh-read',operation:'verify-fresh',expiry,plan:{task,expiry,nonce,prompt,promptHash:createHash('sha256').update(prompt).digest('hex'),text:startText,hash:createHash('sha256').update(startText).digest('hex')}});
  const keep=setTimeout(()=>{},1100);await pending;clearTimeout(keep);timers.forEach(clearTimeout);
- return {result:results.at(-1),cancels,sent,modal};
+ return {result:results.at(-1),cancels,sent,modal,summaryClicks,environmentClicks,unrelatedClicks,startClicks,startBehindDialog};
 }
 test('fresh verification directly reads full restored Start and cancels its own modal',async()=>{
  const r=await freshRead();assert.equal(r.result.ok,true,r.result.error);assert.equal(r.result.result.startText,'the full\nStart text');
  assert.equal(r.result.result.startedFrom,'agent-os');assert.equal(r.result.result.applyDisabled,true);assert.equal(r.cancels,1);
 });
+
+test('initially closed Summary opens only its scoped Environment entry and reads full Start',async()=>{
+ const r=await freshRead({summaryRoute:true});
+ assert.equal(r.result.ok,true,r.result.error);assert.equal(r.summaryClicks,1);assert.equal(r.environmentClicks,1);
+ assert.equal(r.unrelatedClicks,0);assert.equal(r.cancels,1);
+ assert.equal(r.result.result.task,'22222222-2222-2222-2222-222222222222');
+ assert.equal(Object.hasOwn(r.result.result.payload,'task'),false);
+});
+
+test('ambiguous or unrelated Summary controls never select an arbitrary agent-os button',async()=>{
+ for(const options of [{ambiguousSummary:true},{ambiguousRegion:true},{wrongSummaryEntry:true},{extraSummaryEntry:true},{denySummary:true},{foreignSummarySection:true}]){
+   const r=await freshRead({summaryRoute:true,...options});
+   assert.equal(r.result.ok,false);assert.equal(r.environmentClicks,0);assert.equal(r.unrelatedClicks,0);assert.equal(r.cancels,0);
+ }
+});
+
+test('owned matched Summary transition converges without dismissing its dialog',async()=>{
+ const r=await freshRead({summaryRoute:true,summaryDialog:'owned'});
+ assert.equal(r.result.ok,true,r.result.error);assert.equal(r.cancels,1);assert.equal(r.environmentClicks,1);
+});
+
+test('unrelated and ambiguous transition dialogs are rejected without modal actions',async()=>{
+ for(const summaryDialog of ['unrelated','ambiguous']) {
+   const r=await freshRead({summaryRoute:true,summaryDialog});
+   assert.equal(r.result.ok,false);assert.match(r.result.error,/transition dialog/);assert.equal(r.cancels,0);
+ }
+});
+test('finite self-owned no-Sources and zero-change Summary transitions wait without dialog clicks',async()=>{
+ // The settled five-button modal is inferred from the directly observed initial
+ // no-Sources Summary. Loading is an observed temporary wait-only branch state.
+ for(const summaryDialog of ['no-sources','zero','zero-sources','loading','loading-sources']) {
+   const r=await freshRead({summaryRoute:true,summaryDialog});
+   assert.equal(r.result.ok,true,r.result.error);assert.equal(r.startClicks,1);assert.equal(r.startBehindDialog,0);
+   assert.equal(r.cancels,1);assert.equal(r.environmentClicks,1);
+ }
+});
+
+test('a delayed populated panel and owned Summary dialog converge jointly before Start',async()=>{
+ for(const summaryDialog of ['owned','no-sources','zero','zero-sources','loading','loading-sources']) {
+   const r=await freshRead({summaryRoute:true,summaryDialog,delayedTransition:true});
+   assert.equal(r.result.ok,true,r.result.error);assert.equal(r.startClicks,1);assert.equal(r.startBehindDialog,0);
+ }
+});
+
+test('delayed unrelated or ambiguous dialogs never allow Start behind a modal',async()=>{
+ for(const delayed of [{delayedTransition:true},{lateTransition:true}]) {
+   for(const summaryDialog of ['unrelated','ambiguous','nonzero','foreign-branch','collapsed']) {
+     const r=await freshRead({summaryRoute:true,summaryDialog,...delayed});
+     assert.equal(r.result.ok,false,summaryDialog);assert.match(r.result.error,/transition dialog/);
+     assert.equal(r.startClicks,0,summaryDialog);assert.equal(r.startBehindDialog,0);assert.equal(r.cancels,0);
+   }
+ }
+});
+
 test('fresh wrong Start, enabled Apply and wrong repository never qualify',async()=>{
  for(const options of [{wrongStart:true},{enabledApply:true},{wrongRepo:true}]){const r=await freshRead(options);assert.equal(r.result.ok,false);assert.equal(r.result.pending,true);if(options.wrongStart)assert.equal(r.cancels,1);}
 });

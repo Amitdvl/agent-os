@@ -14,7 +14,8 @@ export async function readPrimaryToolResults(document, {
   const combinedLaunchers = ['Used Cloud Environment and Cloud Environment Onboarding integrations',
     'Used Cloud Environment Onboarding and Cloud Environment integrations'];
   const launchers = [...combinedLaunchers, ...combinedLaunchers.map(value => value + ', ran a command'),
-    'Used Cloud Environment integration', 'Used Cloud Environment Onboarding integration'];
+    'Used Cloud Environment integration', 'Used Cloud Environment integration, ran a command',
+    'Used Cloud Environment Onboarding integration'];
   if (!uuid.test(taskId) || !uuid.test(turnId) || !Number.isSafeInteger(expiry) ||
       typeof authorize !== 'function' || typeof requireFullCoverage !== 'boolean' || !expected || Array.isArray(expected) ||
       !Object.keys(expected).length || Object.keys(expected).some(kind => !definitions[kind] ||

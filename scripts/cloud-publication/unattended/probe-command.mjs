@@ -250,7 +250,7 @@ function originalTool(record, kind) {
 export function correlateProbeNative(native, plan, payload) {
   const taskId = plan?.task?.id ?? (typeof plan?.setupUrl === 'string' ? new URL(plan.setupUrl).pathname.split('/').at(-1) : undefined);
   requireThat(UUID.test(taskId ?? '') && NONCE.test(plan?.nonce ?? '') && payload?.nonce === plan.nonce && payload.kind === 'probe' &&
-    (payload.task === taskId || (payload.task === undefined && ['status', 'draft', 'source', 'ssh'].every(key => Object.hasOwn(payload, key)))) &&
+    (payload.task === undefined || payload.task === taskId) &&
     typeof plan.sourceConfig === 'string' && plan.sourceConfig && typeof plan.previousVersion === 'string' && plan.previousVersion &&
     plan.settings?.private === true && plan.settings.repository === 'Amitdvl/agent-os' && plan.settings.branch === 'main' &&
     plan.draftSettings && typeof plan.draftSettings === 'object' && !Array.isArray(plan.draftSettings) &&

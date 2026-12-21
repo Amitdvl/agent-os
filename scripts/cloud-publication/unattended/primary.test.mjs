@@ -355,6 +355,27 @@ test('both observed integration orders support the observed ran-a-command suffix
   }
 });
 
+test('observed single Cloud Environment command launcher captures exactly the original three fresh calls',async()=>{
+  const f=fixture({kinds:['status','commands','status']});
+  f.integration.attributes['aria-label']='Used Cloud Environment integration, ran a command';
+  const result=await readPrimaryToolResults(f.document,f.options);
+  assert.equal(result.coverage.complete,true);
+  assert.deepEqual(result.records.map(row=>row.kind),['status','commands','status']);
+  assert.deepEqual(result.coverage.targetIds,[id(1),id(2),id(3)]);
+});
+
+test('Codex Tasks launcher and a fourth metadata target never qualify as automatic fresh proof',async()=>{
+  for(const expanded of [false,true]) {
+    const f=fixture({kinds:['status','commands','status'],integrationOpen:expanded});
+    f.integration.attributes['aria-label']='Used Cloud Environment and Codex Tasks integrations, ran a command';
+    const metadata=button('Read task metadata');
+    f.targets.append(new Element('div',{'data-local-conversation-item-target-ids':id(99)}).append(metadata));
+    await assert.rejects(readPrimaryToolResults(f.document,f.options),/unrecognized or undisclosed native activity group|unaccounted native target activity/);
+    assert.equal(metadata.clicked,undefined);
+    if(!expanded)assert.equal(f.integration.clicked,undefined);
+  }
+});
+
 test('a collapsed Ran activity launcher cannot substitute for an expanded command leaf', async () => {
   const f = fixture({kinds: ['commands'], activityOpen: true, integrationOpen: false});
   f.integration.attributes['aria-label'] = 'Ran a command';

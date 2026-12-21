@@ -142,6 +142,31 @@ test('fixed prompts bind nonce and expected assertions while embedding helper ou
   assert.ok(!reply.includes('"archiveSha256"'));
 });
 
+test('probe and fresh completion markers need no model-discovered task ID or extra metadata tools',()=>{
+  for(const [kind,prompt] of [['probe',buildProbe(plan,nonce)],['fresh',buildFreshVerification(plan,nonce)]]) {
+    const tail=prompt.split('END_EXACT_NATIVE_COMMAND')[1];
+    assert(tail.includes(JSON.stringify({nonce,kind})));
+    assert(!tail.includes('THIS actual task ID'));
+    assert(tail.includes('Do not call Codex Tasks metadata, task-discovery tools or Question'));
+    assert(tail.includes('you do not need it'));
+  }
+});
+
+test('fresh validator binds an unknown-to-model task from the authenticated UI and original native records',async()=>{
+  const f=fixtures(),marker=payload(f.files);delete marker.task;
+  const accepted=await validateFresh(marker,plan,f.artifact);
+  assert.equal(accepted.task,f.artifact.task);
+  assert.equal(Object.hasOwn(marker,'task'),false);
+  for(const defect of ['ui-task','native-task','native-turn','legacy-task']) {
+    const current=structuredClone(f.artifact),metadata={...marker};
+    if(defect==='ui-task')current.task='22222222-2222-3333-4444-555555555555';
+    if(defect==='native-task')current.native.taskId='22222222-2222-3333-4444-555555555555';
+    if(defect==='native-turn')current.native.turnId='22222222-2222-3333-4444-555555555555';
+    if(defect==='legacy-task')metadata.task='22222222-2222-3333-4444-555555555555';
+    await assert.rejects(validateFresh(metadata,plan,current),/authenticated UI task|native command\/status activity|attribution mismatch/,defect);
+  }
+});
+
 test('compact probe prompt keeps primary assertions and exact-command contract with less source text',()=>{
   const embedded=buildProbe(plan,nonce),compact=buildProbe({...plan,probeHelperInSource:true},nonce);
   assert(compact.length<embedded.length);
@@ -344,7 +369,7 @@ test('fresh validator rejects summary-only Start and wrong task/nonce/content/co
   for (const mutate of [a => { delete a.startText; },a => { a.task = 'other'; },a => { a.nonce = 'other'; },
     a => { a.startText = 'other'; },a => { a.applyDisabled = false; },a => { a.footer = 'No pending edits'; }]) {
     const {files,artifact} = fixtures(); mutate(artifact);
-    await assert.rejects(validateFresh(payload(files),plan,artifact),/primary Start/);
+    await assert.rejects(validateFresh(payload(files),plan,artifact),/primary Start|authenticated UI task/);
   }
 });
 

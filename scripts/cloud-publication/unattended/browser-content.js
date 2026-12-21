@@ -184,23 +184,101 @@
             // Read the restored panel directly, independently of model output.
             // Never close a preexisting modal or apply an existing draft.
             idle();
+            let summaryTransition=false;
             const panelSelector='[role="tabpanel"][aria-label="Cloud environment"]';
             if(!all(panelSelector).length) {
               const openers=all('button').filter(el=>label(el)==='Open environment panel');
-              click(openers.length?one(openers,'fresh environment launcher'):control('button','agent-os'));
+              if(openers.length)click(one(openers,'fresh environment launcher'));
+              else {
+                // Ordinary restored tasks expose the environment through Summary.
+                // Bind the observed Environment header and presentation section,
+                // rather than any same-named repository or page-wide control.
+                const summary=control('button','Summary');
+                if(summary.getAttribute('aria-pressed')!=='true') {
+                  await authorize('show-fresh-summary');idle();click(summary);
+                }
+                const summaryPanel=await wait(()=>{
+                  const mains=all('main,[role="main"]').filter(el=>all('[role="heading"],h1,h2,h3',el).some(h=>label(h)==='Summary'));
+                  if(mains.length>1)throw Error('ambiguous fresh Summary main');
+                  if(!mains.length||summary.getAttribute('aria-pressed')!=='true')return null;
+                  const panels=all('aside,[role="complementary"]',mains[0]).filter(el=>
+                    all('[role="separator"],hr',el).some(s=>label(s)==='Resize summary panel'));
+                  if(panels.length>1)throw Error('ambiguous fresh Summary region');
+                  return panels[0];
+                });
+                const environment=one(all('button',summaryPanel).filter(el=>label(el)==='Environment'),'Summary Environment');
+                const summaryEntry=()=>{
+                  guard();
+                  if(!visible(summaryPanel)||summary.getAttribute('aria-pressed')!=='true'||
+                    one(all('button',summaryPanel).filter(el=>label(el)==='Environment'),'Summary Environment')!==environment)
+                    throw Error('Summary Environment scope changed');
+                  if(environment.getAttribute('aria-expanded')!=='true')throw Error('unknown Summary Environment state');
+                  let header=environment.parentElement;
+                  while(header&&summaryPanel.contains(header)&&header.tagName!=='HEADER')header=header.parentElement;
+                  const section=header?.parentElement;
+                  if(!header||section?.tagName!=='SECTION'||section.getAttribute('role')!=='presentation'||!summaryPanel.contains(section))
+                    throw Error('unexpected Summary Environment section');
+                  const items=all('[data-slot="thread-summary-panel-item-button"]',section);
+                  if(items.length!==2||items.some(el=>el.tagName!=='BUTTON'))throw Error('ambiguous Summary Environment items');
+                  const itemName=el=>label(one(all('[data-slot="thread-summary-panel-item-label"]',el),'Summary item label'));
+                  const entry=one(items.filter(el=>itemName(el)==='agent-os'),'scoped Summary environment entry');
+                  const desktop=one(items.filter(el=>itemName(el)==='Desktop'),'Summary Desktop item');
+                  const content=entry.parentElement;
+                  if(content?.tagName!=='DIV'||desktop.parentElement!==content||!section.contains(content)||header.contains(content))
+                    throw Error('unexpected Summary Environment content');
+                  return entry;
+                };
+                const entry=summaryEntry();await authorize('open-fresh-environment');idle();
+                if(summaryEntry()!==entry)throw Error('Summary environment entry changed');
+                click(entry);summaryTransition=true;
+              }
             }
-            const panel=await wait(()=>{const panels=all(panelSelector);if(panels.length>1)throw Error('ambiguous fresh panel');return panels[0];});
-            const panelButton=name=>one(all('button',panel).filter(el=>label(el)===name),name);
-            const panelState=()=>{
+            // Only the Summary surface opened above may wait for convergence.
+            // The no-Sources settled shape is bounded from the observed initial
+            // Summary; Loading branch is accepted only while waiting, never ready.
+            const transitionClear=()=>{
+              guard();
+              const dialogs=all('[role="dialog"]');if(!dialogs.length)return true;
+              if(!summaryTransition||dialogs.length!==1)throw Error('unexpected or ambiguous fresh transition dialog');
+              const buttons=all('button',dialogs[0]),names=buttons.map(label);
+              const branchNames=['agent-os \u00b7 work','agent-os \u00b7 work +0 -0','Loading branch\u2026 +0 -0'];
+              const suffix=['Environment','agent-os','Desktop'];
+              const sources=['Sources','Attach files or connect apps','View all'];
+              const expected=['Changes',names[1],...(names.length===8?sources:[]),...suffix];
+              if(![5,8].includes(names.length)||!branchNames.includes(names[1])||
+                names.some((name,index)=>name!==expected[index])||
+                buttons.filter(button=>['Changes','Sources','Environment'].includes(label(button))).some(button=>button.getAttribute('aria-expanded')!=='true'))
+                throw Error('unrelated fresh transition dialog');
+              return false;
+            };
+            const panelButton=(panel,name)=>one(all('button',panel).filter(el=>label(el)===name),name);
+            const panelState=panel=>{
               guard();
               const repos=all('button[aria-label^="Remove "]',panel);
               if(repos.length!==1||label(repos[0])!=='Remove Amitdvl/agent-os')throw Error('fresh repository mismatch');
-              const apply=panelButton('Apply to this chat');
+              const apply=panelButton(panel,'Apply to this chat');
               const bar=apply.parentElement?.parentElement?.parentElement;
               if(!bar||!panel.contains(bar)||bar.children.length!==2||!bar.lastElementChild.contains(apply)||label(bar.firstElementChild)!=='Started from agent-os'||!disabled(apply))throw Error('fresh restored footer or Apply mismatch');
               return {startedFrom:'agent-os',applyDisabled:true};
             };
-            panelState();click(panelButton('Start skill'));
+            // Modal classification and populated-panel readiness share one wait.
+            // Repeat it synchronously after await, immediately before Start, so a
+            // panel and modal arriving together cannot bypass the modal guard.
+            const readyPanel=()=>{
+              guard();
+              const panels=all(panelSelector);
+              if(panels.length>1)throw Error('ambiguous fresh panel');
+              if(!transitionClear()||!panels.length)return null;
+              const panel=panels[0],buttons=all('button',panel);
+              if(!['Start skill','Apply to this chat'].every(name=>buttons.some(el=>label(el)===name))||
+                !all('button[aria-label^="Remove "]',panel).length)return null;
+              panelState(panel);panelButton(panel,'Start skill');
+              return transitionClear()?panel:null;
+            };
+            const panel=await wait(readyPanel);
+            const start=panelButton(panel,'Start skill');
+            if(readyPanel()!==panel)throw Error('fresh panel changed before Start');
+            click(start);
             const dialog=await wait(()=>{const dialogs=all('[role="dialog"]');if(dialogs.length>1)throw Error('ambiguous Start modal');return dialogs[0];});
             let closed=false,identified=false;
             try {
@@ -214,9 +292,9 @@
               const startText=logical(lines.join('\n')),startHash=await hashText(startText);
               guard();
               if(startHash!==p.hash||startText!==logical(p.text))throw Error('fresh Start mismatch');
-              Object.assign(result,{startHash,startText,...panelState()});
+              Object.assign(result,{startHash,startText,...panelState(panel)});
               click(one(all('button',dialog).filter(el=>label(el)==='Cancel'),'Start Cancel'));
-              closed=true;await wait(()=>!dialog.isConnected);panelState();
+              closed=true;await wait(()=>!dialog.isConnected);panelState(panel);
             } finally {
               // Cancel only the exact modal opened above, and only while ownership
               // is still current. User activity leaves the user's state intact.

@@ -119,14 +119,13 @@ async function fixture(t) {
           start_skill: state.hash === hash(start) ? start : oldStart, install_script: '', ...structuredClone(config.draftSettings) },
         source: { revision: state.remote, branch: 'work', origin: 'https://github.com/Amitdvl/agent-os.git', porcelain: '' },
         ssh: { username: 'agent', port: 22, publicKey: state.publicKey, fingerprint: state.fingerprint } };
-      result = envelope(plan, {nonce: plan.nonce, kind: 'probe', task: setupId}, false);
+      result = envelope(plan, {nonce: plan.nonce, kind: 'probe'}, false);
     }
     else if (operation === 'apply-start') { state.hash = plan.hash; result = ui(); }
     else if (operation === 'publish') {
       state.footer = 'Published';
       result = { ...ui(), witness: { published: true, saveDisabled: true, applyDisabled: true } };
-    } else if (operation === 'verify-fresh') result = { ...envelope(plan, { nonce: plan.nonce, kind: 'fresh', task: freshId,
-      archiveBase64: archive.toString('base64'), archiveSha256: hash(archive), version: state.freshVersion }, true),
+    } else if (operation === 'verify-fresh') result = { ...envelope(plan, { nonce: plan.nonce, kind: 'fresh' }, true),
       startText: start, startHash: hash(start), startedFrom: 'agent-os', applyDisabled: true };
     else if(operation==='read-primary') {
       const record=(kind,value,index)=>{
@@ -155,7 +154,7 @@ async function fixture(t) {
       assert.deepEqual(native.expected, {status:1,draft:1,commands:1});
       assert.equal(native.taskId, setupId);
       assert.equal(native.turnId, latestResponse.turn);
-      assert.deepEqual(metadata, {nonce:plan.nonce,kind:'probe',task:setupId});
+      assert.deepEqual(metadata, {nonce:plan.nonce,kind:'probe'});
       assert.equal(plan.nonce, latestProbe.nonce);
       assert.deepEqual(native.records.map(record=>record.kind), ['status','draft','commands']);
       for(const record of native.records) {
@@ -167,7 +166,7 @@ async function fixture(t) {
       assert.equal(commandRecord.success,true);
       assert.equal(originalCommand.nonce,plan.nonce);
       correlations.push({taskId:native.taskId,turnId:native.turnId,nonce:plan.nonce,expected:structuredClone(native.expected)});
-      return {payload:{...metadata,status:structuredClone(statusRecord.envelope.result.structuredContent),
+      return {payload:{...metadata,task:native.taskId,status:structuredClone(statusRecord.envelope.result.structuredContent),
         draft:structuredClone(draftRecord.envelope.result.structuredContent),source:originalCommand.source,ssh:originalCommand.ssh},
         provenance:{kind:'explicit-adapter-unit-correlator-stub',taskId:native.taskId,turnId:native.turnId,nonce:plan.nonce}};
     },
@@ -177,8 +176,8 @@ async function fixture(t) {
       assert.equal(primaryUI.startText, start);
       assert.equal(primaryUI.footer, 'Started from agent-os');
       assert.equal(primaryUI.nonce, payload.nonce);
-      return { nonce: plan.nonce, task: payload.task, sourceConfig: plan.sourceConfig, sourceVersion: payload.version,
-        latestVersion: payload.version, revision: plan.revision, startHash: plan.startHash, arms: 8,
+      return { nonce: plan.nonce, task: payload.task, sourceConfig: plan.sourceConfig, sourceVersion: state.freshVersion,
+        latestVersion: state.freshVersion, revision: plan.revision, startHash: plan.startHash, arms: 8,
         trials: Array.from({ length: 8 }, (_, i) => ({ id: 'arm-' + i, accepted: true, exitCode: 0 })), clean: true,
         pristine: true, primary: { before: { original: true }, after: { original: true } }, executionHelp: true,
         executionStatus: true, contextHelp: true, checkoutCli: true, connected: true, current: true,
@@ -214,6 +213,36 @@ test('production adapters complete one driver lifecycle with two setup probes an
   const archiveNames = (await readdir(adapters.evidenceDirectory)).filter(name => name.endsWith('.gz'));
   assert.equal(archiveNames.length, 1);
   assert.deepEqual(await readFile(join(adapters.evidenceDirectory, archiveNames[0])), f.archive);
+});
+
+test('minimal fresh marker binds controller-known page identity without a model task ID',async t=>{
+  const f=await fixture(t),browser=f.dependencies.browser;let marker;
+  f.dependencies.browser=async(...args)=>{
+    const result=await browser(...args);
+    if(args[1]==='verify-fresh') {marker=structuredClone(result.payload);assert.equal(result.task,freshId);}
+    return result;
+  };
+  const result=await runLifecycle(f.config,f.make());
+  assert.equal(result.status,'verified');assert.equal(marker.kind,'fresh');
+  assert.deepEqual(Object.keys(marker).sort(),['kind','nonce']);
+});
+
+test('forged model task and mismatched actual fresh native task cannot receive publication credit',async t=>{
+  for(const defect of ['model-task','native-task']) {
+    const f=await fixture(t),browser=f.dependencies.browser;
+    f.dependencies.browser=async(...args)=>{
+      const result=await browser(...args);
+      if(defect==='model-task'&&args[1]==='verify-fresh') {
+        result.payload.task=setupId;
+        result.rawResponse='BEGIN_AGENT_OS_'+result.payload.nonce+'\n'+JSON.stringify(result.payload)+'\nEND_AGENT_OS_'+result.payload.nonce;
+      }
+      if(defect==='native-task'&&args[1]==='read-primary'&&args[2].primaryExpected.status===2)result.taskId=setupId;
+      return result;
+    };
+    const result=await runLifecycle(f.config,f.make());
+    assert.equal(result.status,'pending',defect);assert.equal(f.calls.filter(op=>op==='publish').length,1);
+    assert.equal(f.calls.filter(op=>op==='verify-fresh').length,1);
+  }
 });
 
 test('fresh DOM and strict SSH occur each inspect while bounded primary probes are cached for at most five minutes', async t => {
