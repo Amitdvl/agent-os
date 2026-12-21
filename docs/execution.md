@@ -1,7 +1,7 @@
 # Execution supervisor
 
-Use `agent-os execution status` in the owning thread. Direct questions need no
-registration. For actionable tasks, the lead creates a private contract before
+Use `agent-os execution status` in the owning thread. Direct questions need no task graph. When prompted, acknowledge a
+conversation-only turn with the supplied `agent-os execution direct --ticket HASH`. For actionable tasks, the lead creates a private contract before
 work and reconciles it on resume. Always respect changes of scope, explicit
 stops, budgets, protected actions and existing goals. This does not launch a
 model, create a native goal, enable telemetry or schedule work.
@@ -46,9 +46,10 @@ authority from a private record or previous plan.
 - `graph` includes the original scope, amendments, history and evidence.
 - `blockers` distinguishes waits from blocks and lists independent ready tasks.
 - `reconcile` persists detected invalidations. Reads also evaluate current proof.
-- `list` shows all open executions on this machine. `dashboard` writes a new
-  private standalone HTML snapshot. Open the returned file locally. Regenerate
-  to refresh it. Search across projects, click tasks and inspect dependencies.
+- `list` shows all open executions on this machine. `dashboard` creates or refreshes
+  `~/.agent-os/executions/dashboard.html`. Bookmark it locally. Journal saves
+  refresh recorded progress automatically. Run dashboard again to recheck
+  evidence on disk. Search across projects, click tasks and inspect dependencies.
 - `history` lists all recorded generations for this session across objectives.
   Closed outcomes are historical, never current proof for a new execution.
 
@@ -114,12 +115,22 @@ plan covers every semantic requirement.
 ## Codex hooks and recovery
 
 After a verified release run `agent-os execution install-hooks`. Review the
-launcher and groups, then repeat with `--apply DIGEST`. This only creates a
-missing user hooks.json in the default Codex home. Preserve existing config
+launcher and groups, then repeat with `--apply DIGEST`. This creates a missing user
+hooks.json or upgrades the exact three-event Agent OS file in the default Codex home. Preserve existing config
 and merge groups separately if needed. Review exact commands in Codex
-`/hooks`. Untrusted definitions are skipped. Disable these three handlers
+`/hooks`. Untrusted definitions are skipped. Disable these four handlers
 there to roll back. Remove only their exact entries after readback. Check
 client support separately on each host. No hook is required for the CLI.
+
+UserPromptSubmit records a private turn baseline without saving prompt text,
+transcript or reply. Stop checks the baseline even in an old thread with a
+closed task. If the prompt hook was missed, Stop asks for registration itself.
+Only when the exact request already finished during that same turn may the
+agent confirm the verified version after checking history. A prior turn's
+completion is never sufficient. Tickets are scoped to one session and turn.
+These checks require a client delivering turn IDs. Two missing-registration
+retries trigger a warning. The conversational exception depends on honest
+classification. A hook cannot determine the truth of a completion claim.
 
 SessionStart reminds an enrolled session to reconcile after restart or
 compaction. Interrupt records a pause if delivered. Stop asks Codex to continue
