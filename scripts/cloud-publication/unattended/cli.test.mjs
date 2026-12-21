@@ -34,7 +34,7 @@ test('pause and resume are idempotent without clearing an uncertain journal',asy
 });
 
 test('compact status distinguishes accepted publication from pending owned cleanup',async t=>{
-  const dir=await mkdtemp(join(tmpdir(),'cloud-cli-retirement-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'cloud-cli-retirement-')));t.after(()=>rm(dir,{recursive:true,force:true}));
   const config=join(dir,'config.json'),stateDirectory=join(dir,'state'),bridge=join(dir,'bridge');
   await mkdir(stateDirectory);await mkdir(bridge);await writeFile(config,JSON.stringify({stateDirectory,bridge}));
   const retirement={status:'pending',nextAction:'Reconcile the exact owned close without replay.'};
