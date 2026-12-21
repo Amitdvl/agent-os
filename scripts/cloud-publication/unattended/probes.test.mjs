@@ -196,7 +196,15 @@ test('deterministic helper exports its own success and pristine-gate failure rec
   mkdirSync(join(source,'scripts','cloud-publication'),{recursive:true});mkdirSync(bin);mkdirSync(tools);
   const posix=toPosix(source),toolPath=toPosix(tools);
   const receiptTmp=join(root,'receipts');mkdirSync(receiptTmp);
-  const receiptPrefix=toPosix(receiptTmp)+'/';
+  // MSYS can map /tmp back to a Windows 8.3 alias that Node realpath preserves.
+  // Give Python an expanded native spelling, while leaving its redirect guard unchanged.
+  let receiptPath=receiptTmp;
+  if(process.platform==='win32'){
+    const converted=spawnSync(bash,['-c','cygpath -m -l "$1"','fixture',receiptTmp],{encoding:'utf8',windowsHide:true});
+    assert.equal(converted.status,0,converted.stderr);assert.equal(converted.stderr,'');
+    receiptPath=converted.stdout.trim();assert.match(receiptPath,/^[A-Za-z]:\//);
+  }
+  const receiptPrefix=receiptPath+'/';
   const shell=readFileSync(new URL('./verify-runtime.sh',import.meta.url),'utf8').replace(/\r/g,'').replaceAll('/tmp/',receiptPrefix).replaceAll('/workspace/agent-os',posix);
   const helper=join(root,'verify-runtime.sh');writeFileSync(helper,shell);
   writeFileSync(join(source,'scripts','cloud-publication','capture-restoration.sh'),
