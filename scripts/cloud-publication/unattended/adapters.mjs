@@ -58,6 +58,7 @@ export function createAdapters(input, dependencies = {}) {
   const freshValidator = dependencies.validateFresh ?? validateFresh;
   const correlateProbe = dependencies.correlateProbeNative ?? correlateProbeNative;
   const now = dependencies.now ?? Date.now;
+  check(/^https:\/\/chatgpt\.com\/local\/[a-f0-9-]{36}$/.test(config.setupUrl??''), 'Pin the canonical setup URL');
   for (const field of ['stateDirectory', 'reviewDirectory', 'sourceRepository', 'checkoutRoot',
     'promotionEnrollment', 'sshConfig', 'knownHostsFile']) check(isAbsolute(config[field] ?? ''), 'Missing absolute ' + field);
   check(config.repository === REPO && config.branch === 'main' && config.settings?.private === true &&
@@ -137,6 +138,7 @@ export function createAdapters(input, dependencies = {}) {
   // Validate the DOM settings and full logical text independently of the model's primary probe.
   const checkUI = (value, expectedHash) => {
     check(value.task === config.setupUrl && value.hash === expectedHash && typeof value.startText === 'string' &&
+      (value.observedTaskUrl===config.setupUrl||value.observedTaskUrl===config.setupUrl+'?hostId=local')&&
       hash(logical(value.startText)) === expectedHash && value.settingsHash === config.settingsHash &&
       isDeepStrictEqual(value.settings, semanticSettings) && value.applyDisabled === true &&
       ['All changes saved', 'Draft saved · Not published', 'Published'].includes(value.footer),
@@ -146,9 +148,15 @@ export function createAdapters(input, dependencies = {}) {
 
   // Match the returned payload to the exact completed assistant item and its own nonce-delimited original text.
   const checkEnvelope = (value, nonce, fresh) => {
+    const canonical='https://chatgpt.com/local/'+value?.task;
+    const observed=value?.observedTaskUrl;
+    const routed=!fresh&&value?.taskUrl===config.setupUrl+'?hostId=local'?config.setupUrl:value?.taskUrl;
     check(value && typeof value.rawResponse === 'string' && typeof value.task === 'string' && value.task &&
       typeof value.turn === 'string' && value.turn && typeof value.responseId === 'string' && value.responseId &&
-      value.taskUrl === 'https://chatgpt.com/local/' + value.task && (fresh ? value.taskUrl !== config.setupUrl : value.taskUrl === config.setupUrl),
+      /^https:\/\/chatgpt\.com\/local\/[a-f0-9-]{36}$/.test(canonical)&&routed===canonical&&
+      (value.taskUrl===canonical||value.taskUrl===observed)&&
+      (fresh?canonical!==config.setupUrl&&observed===canonical:
+        canonical===config.setupUrl&&(observed===canonical||observed===canonical+'?hostId=local')),
     'Original browser response/task/turn identity missing');
     const begin = 'BEGIN_AGENT_OS_' + nonce, end = 'END_AGENT_OS_' + nonce;
     check(value.rawResponse.split(begin).length === 2 && value.rawResponse.split(end).length === 2,
@@ -156,6 +164,7 @@ export function createAdapters(input, dependencies = {}) {
     const text = value.rawResponse.split(begin)[1].split(end)[0].trim().replace(/^```(?:json)?\s*\n/, '').replace(/\n```$/, '');
     check(isDeepStrictEqual(JSON.parse(text), value.payload) && value.payload.nonce === nonce,
       'Original response differs from supplied payload');
+    return {...value,taskUrl:routed,observedTaskUrl:observed};
   };
 
   // Read raw tool disclosures from the exact completed turn, independently of
@@ -302,8 +311,7 @@ export function createAdapters(input, dependencies = {}) {
       const nonce = randomBytes(24).toString('hex');
       const probePlan = { ...plan, nonce };
       const prompt = probeBuilder(probePlan, nonce);
-      const result = await browser('probe', { ...uiPlan(probePlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 600000 }, control);
-      checkEnvelope(result, nonce, false);
+      const result = checkEnvelope(await browser('probe', { ...uiPlan(probePlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 600000 }, control), nonce, false);
       const original=await primaryFor(result,probePlan,{status:1,draft:1,commands:1},control);
       const correlated=correlateProbe(original,probePlan,result.payload);
       const primary = probeValidator(correlated.payload, probePlan);
@@ -361,8 +369,7 @@ export function createAdapters(input, dependencies = {}) {
     const nonce = hash(plan.nonce + ':fresh').slice(0, 48);
     const freshPlan = { ...plan, nonce, helperInSource: discovery.helperInSource };
     const prompt = freshBuilder(freshPlan, nonce);
-    const response = await browser('verify-fresh', { ...uiPlan(freshPlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 720000 }, control);
-    checkEnvelope(response, nonce, true);
+    const response = checkEnvelope(await browser('verify-fresh', { ...uiPlan(freshPlan), nonce, prompt, promptHash: hash(prompt), timeoutMs: 720000 }, control), nonce, true);
     const native=await primaryFor(response,freshPlan,{status:2,commands:1},control);
     const primaryUI = { nonce, task: response.task, startText: response.startText, startHash: response.startHash,
       applyDisabled: response.applyDisabled, repository: REPO, footer: response.startedFrom === 'agent-os' ? 'Started from agent-os' : null,native };

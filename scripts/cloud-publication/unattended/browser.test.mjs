@@ -256,7 +256,7 @@ test('content never reconnects or replays an interrupted active operation before
  }
 });
 
-async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,existing=false,activeTurn=false,nonempty=false,wrongHash=false,navigate=false,panel=false,suggestion=false}={}) {
+async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,existing=false,activeTurn=false,nonempty=false,wrongHash=false,navigate=false,panel=false,suggestion=false,observedURL=task}={}) {
  const results=[],listeners=new Map();let reads=0,inserts=0,sends=0;
  const elem=(label,extra={})=>({innerText:label,textContent:label,getClientRects:()=>[{}],getAttribute:n=>n==='aria-label'?label:null,...extra});
  const ghostText='Suggested follow-up\nPress Tab to accept';
@@ -267,7 +267,7 @@ async function probe({assigned=true,deny=false,wrongNonce=false,activity=false,e
  const raw='BEGIN_AGENT_OS_'+nonce+'\n'+JSON.stringify({nonce:wrongNonce?'b'.repeat(32):nonce,original:'retained'})+'\nEND_AGENT_OS_'+nonce;
  const inner=elem(raw);
  const response=elem('',{id:'message-1',getAttribute:n=>({'data-response-annotation-conversation':task.split('/').at(-1),'data-response-annotation-turn':'turn-1'})[n],querySelectorAll:()=>[inner]});
- const location={href:task};
+ const location={href:observedURL};
  const send=elem('Send',{click(){sends++;if(navigate)location.href='https://chatgpt.com/settings';}});
  const close=elem('Close panel',{click(){panel=false;}});
  const document={addEventListener(n,fn){listeners.set(n,fn);},removeEventListener(n){listeners.delete(n);},
@@ -296,6 +296,20 @@ test('unassigned content never reads DOM',async()=>{const r=await probe({assigne
 test('authorized probe returns full original text and task/turn identities',async()=>{
  const r=await probe();assert.equal(r.sends,1);assert.equal(r.results.at(-1).ok,true);
  assert.match(r.results.at(-1).result.rawResponse,/retained/);assert.equal(r.results.at(-1).result.turn,'turn-1');
+});
+test('setup probe normalizes only the approved local query and retains the exact observed URL',async()=>{
+ const observedURL=task+'?hostId=local',r=await probe({observedURL});
+ assert.equal(r.results.at(-1).ok,true);assert.equal(r.sends,1);assert.equal(r.inserts,1);
+ const result=r.results.at(-1).result;
+ assert.equal(result.taskUrl,task);assert.equal(result.observedTaskUrl,observedURL);
+ assert.equal(result.task,task.split('/').at(-1));assert.equal(result.turn,'turn-1');
+});
+test('unsupported setup queries and fragments cannot insert or send any model prompt',async()=>{
+ for(const suffix of ['?hostId=foreign','?hostId=local&extra=1','?hostId=local#extra','#extra','?other=1']){
+   const r=await probe({observedURL:task+suffix});
+   assert.equal(r.results.at(-1).ok,false);assert.match(r.results.at(-1).error,/unsupported setup URL/);
+   assert.equal(r.reads,0);assert.equal(r.inserts,0);assert.equal(r.sends,0);
+ }
 });
 test('native denial and trusted activity stop before insertion or send',async()=>{
  for(const args of [{deny:true},{activity:true}]){const r=await probe(args);assert.equal(r.inserts,0);assert.equal(r.sends,0);assert.equal(r.results.at(-1).pending,true);}

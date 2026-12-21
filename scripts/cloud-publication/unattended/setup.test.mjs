@@ -100,6 +100,7 @@ function fixture({start = 'old', published = false, preview = false, actualShape
     Object.assign(selectors, structuredClone(defaultSettingsSelectors));
   }
   let savedStart = start;
+  const startSummary = el('div', {'data-start-summary':''}, savedStart);
   let dialog;
   let editor;
   let publishTicks = 0;
@@ -125,11 +126,12 @@ function fixture({start = 'old', published = false, preview = false, actualShape
     dialog.append(btn('Cancel', () => dialog.remove()));
     dialog.append(btn('Save', () => {
       savedStart = editor.children.map(x => x.textContent).join('\n').replace(/\n$/, '');
+      startSummary.ownText=savedStart;
       saves++; dialog.remove(); status.ownText = '1 change'; apply.disabled = false;
     }));
     document.body.append(dialog);
   });
-  scope.append(startButton, footer);
+  scope.append(startSummary, startButton, footer);
   document.execCommand = (name, _ui, value) => {
     assert.equal(name, 'insertText');
     editor.children = [];
@@ -155,7 +157,7 @@ function fixture({start = 'old', published = false, preview = false, actualShape
     counts:() => ({saves, applies, publications}),
     activity() { listeners.get('keydown')?.({isTrusted:true, type:'keydown'}); },
     revoke() { revoked = true; },
-    setStart(value) { savedStart = value; },
+    setStart(value) { savedStart = value; startSummary.ownText=value; },
     run(operation) { return setupOperation(document, {...api.options, operation, plan:api.plan}); }
   };
   return api;
@@ -311,6 +313,23 @@ test('revocation after the full modal inspection blocks the pending write',async
   f.options.authorize=async()=>++calls===1;
   await assert.rejects(f.run('publish'),/authorization denied/);
   assert.equal(calls,2);assert.equal(f.counts().publications,0);
+});
+
+test('product changes during final native authorization refuse before the snapshot click',async()=>{
+  for(const mutate of [f=>{f.fields.description.value='changed';},f=>{f.status.ownText='Environment changed';},
+    f=>f.setStart('changed Start'),f=>{f.publish.disabled=true;}]){
+    const f=fixture({start:'new'});let calls=0;
+    f.options.authorize=async()=>{if(++calls===2)mutate(f);return true;};
+    await assert.rejects(f.run('publish'),/setup changed|control disabled/);
+    assert.equal(f.counts().publications,0);assert.equal(calls,2);
+  }
+});
+
+test('editor changes during final Save authorization remain unsaved',async()=>{
+  const f=fixture();let saves=0;
+  f.options.authorize=async phase=>{if(phase==='save-start'&&++saves===2)f.fields.description.value='changed';return true;};
+  await assert.rejects(f.run('apply-start'),/setup changed/);
+  assert.deepEqual(f.counts(),{saves:0,applies:0,publications:0});
 });
 
 test('same-operation caller plan changes are refused before its pending write', async () => {

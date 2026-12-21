@@ -88,7 +88,7 @@ export async function setupOperation(document, {
       ['Save for future chats', 'Publishing…', 'Publishing...'].includes(label(el))), 'dedicated publication control');
     return {apply, save, saveLabel: label(save), state: text(bar.firstElementChild), bar};
   };
-  const settings = async scope => {
+  const readSettings = scope => {
     const repos = all(scope, 'button[aria-label^="Remove "]');
     if (repos.length !== 1 || label(repos[0]) !== 'Remove Amitdvl/agent-os') throw Error('wrong setup repository');
     const value = {};
@@ -114,6 +114,10 @@ export async function setupOperation(document, {
     }
     if (value.branch !== 'main' || value.privacy !== 'Only me' || value.install !== 'Not set')
       throw Error('wrong setup branch, privacy or Install');
+    return value;
+  };
+  const settings = async scope => {
+    const value = readSettings(scope);
     const serialized = JSON.stringify(value);
     const hash = await digest(serialized);
     guard();
@@ -135,10 +139,28 @@ export async function setupOperation(document, {
     const after = await state(allowed, phase === 'edit-start' || phase === 'save-start');
     await check?.(after);
     if (after.settingsHash !== before.settingsHash) throw Error('setup settings changed during authorization');
+    const authorizedPanelText = after.scope.textContent;
+    const authorizedControls = [disabled(after.apply),disabled(after.save)];
+    const authorizedModals = modals();
+    const authorizedEditors = authorizedModals.flatMap(editorFields);
+    const authorizedTexts = authorizedEditors.map(editorText);
     // Modal inspection may await hashing and rendering. Recheck machine authority
     // after those reads so a revoked or retired writer cannot perform the click.
     if (await authorize(phase) === false) throw Error('setup authorization denied');
     guard();
+    // Do not await between this exact DOM recheck and the caller's write.
+    // A native authority round trip may allow another product update to render.
+    const scope = panel(), current = footer(scope), dialogs = modals();
+    const editors = dialogs.flatMap(editorFields);
+    if (scope !== after.scope || current.apply !== after.apply || current.save !== after.save ||
+        disabled(current.apply)!==authorizedControls[0] || disabled(current.save)!==authorizedControls[1] ||
+        current.state !== after.state || !allowed.includes(current.state) ||
+        /Environment changed|Load latest base/.test(text(scope)) ||
+        scope.textContent !== authorizedPanelText ||
+        JSON.stringify(readSettings(scope)) !== JSON.stringify(after.settings) ||
+        dialogs.length !== authorizedModals.length || dialogs.some((value,i)=>value!==authorizedModals[i]) ||
+        editors.length !== authorizedEditors.length || editors.some((value,i)=>value!==authorizedEditors[i] || editorText(value)!==authorizedTexts[i]))
+      throw Error('setup changed during final authorization');
     return after;
   };
   const transition = probe => wait(async () => { guard(); return probe(); }, Math.min(120000, plan.expiry - now()));

@@ -48,7 +48,7 @@ async function fixture(t) {
   await writeFile(paths.sshConfig, 'Owner existing configuration');
   await writeFile(paths.knownHostsFile, 'bound-runtime ' + publicKey + '\n');
   const state = { remote: previous, hash: hash(oldStart), footer: 'All changes saved', time: 1000000,
-    main: revision, runtimeId: config.expectedRuntimeId, fingerprint, publicKey, freshVersion: 'v2' };
+    main: revision, runtimeId: config.expectedRuntimeId, fingerprint, publicKey, freshVersion: 'v2',observedSetupUrl:config.setupUrl };
   const calls = [], commands = [], proofs = [], correlations = [];
   const ok = stdout => ({ exitCode: 0, stdout, stderr: '' });
   const command = async (file, args, options = {}) => {
@@ -93,10 +93,12 @@ async function fixture(t) {
     network_policy: { mode: 'unrestricted', state: 'enforced' }, repository_access: 'default',
     runtime_variables: [], secrets: [], outbound_identities: [], portals: [{ port: 22, protocol: 'ssh' }] });
   const ui = () => ({ task: config.setupUrl, hash: state.hash, startText: state.hash === hash(start) ? start : oldStart,
+    observedTaskUrl:state.observedSetupUrl,
     settings: structuredClone(semantic), settingsHash: config.settingsHash, footer: state.footer,
     applyDisabled: true, saveDisabled: false });
   const envelope = (plan, payload, fresh) => ({ rawResponse: 'BEGIN_AGENT_OS_' + plan.nonce + '\n' + JSON.stringify(payload) + '\nEND_AGENT_OS_' + plan.nonce,
-    payload, task: fresh ? freshId : setupId, taskUrl: 'https://chatgpt.com/local/' + (fresh ? freshId : setupId), turn: 'actual-turn', responseId: 'actual-response' });
+    payload, task: fresh ? freshId : setupId, taskUrl: 'https://chatgpt.com/local/' + (fresh ? freshId : setupId),
+    observedTaskUrl:fresh?'https://chatgpt.com/local/'+freshId:state.observedSetupUrl,turn: 'actual-turn', responseId: 'actual-response' });
   const archive = gzipSync(Buffer.from('{}'), { mtime: 0 });
   let latestResponse, latestProbe;
   const browser = async (_config, operation, plan, control) => {
@@ -230,6 +232,68 @@ test('fresh DOM and strict SSH occur each inspect while bounded primary probes a
     assert(command.args.includes('GlobalKnownHostsFile=none'));
     assert.equal(command.options.timeout, 120000);
   }
+});
+
+test('approved local setup query keeps observed provenance through probe and canonical primary collection',async t=>{
+  for(const rawRoute of [false,true]){
+    const f=await fixture(t);f.state.observedSetupUrl=f.config.setupUrl+'?hostId=local';
+    const original=f.dependencies.browser,primaryPlans=[];
+    f.dependencies.browser=async(...args)=>{
+      if(args[1]==='read-primary'){
+        assert.equal(f.commands.some(command=>command.file==='ssh'),false);
+        primaryPlans.push(structuredClone(args[2]));
+      }
+      const result=await original(...args);
+      if(rawRoute&&args[1]==='probe')result.taskUrl=f.state.observedSetupUrl;
+      return result;
+    };
+    const adapters=f.make();await adapters.discover();const current=await adapters.inspect();
+    assert.deepEqual(f.calls,['inspect','probe','read-primary']);assert.equal(f.correlations.length,1);
+    assert.equal(primaryPlans.length,1);assert.equal(primaryPlans[0].readTaskUrl,f.config.setupUrl);
+    assert.equal(primaryPlans[0].primaryTaskId,setupId);assert.equal(primaryPlans[0].primaryTurnId,'actual-turn');
+    assert.equal(current.task.url,f.config.setupUrl);assert.equal(f.commands.filter(command=>command.file==='ssh').length,1);
+    const leaf=(await readdir(adapters.evidenceDirectory)).find(name=>name.endsWith('browser-probe.json'));
+    const receipt=JSON.parse(await readFile(join(adapters.evidenceDirectory,leaf)));
+    assert.equal(receipt.observedTaskUrl,f.state.observedSetupUrl);
+    assert.equal(receipt.taskUrl,rawRoute?f.state.observedSetupUrl:f.config.setupUrl);
+  }
+});
+
+test('unsupported setup queries or fragments fail before any probe, primary collection or SSH',async t=>{
+  for(const suffix of ['?hostId=foreign','?hostId=local&extra=1','?hostId=local#extra','#extra','?other=1']){
+    const f=await fixture(t);f.state.observedSetupUrl=f.config.setupUrl+suffix;
+    const adapters=f.make();await adapters.discover();
+    await assert.rejects(adapters.inspect(),/Visible setup task/);
+    assert.deepEqual(f.calls,['inspect']);assert.equal(f.correlations.length,0);
+    assert.equal(f.commands.some(command=>command.file==='ssh'),false);
+  }
+});
+
+test('probe URL provenance is independently checked before raw primary collection or SSH',async t=>{
+  for(const suffix of ['?other=1','#extra','?hostId=local#extra']){
+    const f=await fixture(t),original=f.dependencies.browser;
+    f.dependencies.browser=async(...args)=>{
+      const result=await original(...args);
+      if(args[1]==='probe')result.observedTaskUrl=f.config.setupUrl+suffix;
+      return result;
+    };
+    const adapters=f.make();await adapters.discover();
+    await assert.rejects(adapters.inspect(),/response\/task\/turn identity/);
+    assert.deepEqual(f.calls,['inspect','probe']);assert.equal(f.correlations.length,0);
+    assert.equal(f.commands.some(command=>command.file==='ssh'),false);
+  }
+});
+
+test('fresh ordinary task URLs remain canonical and cannot inherit the setup query exception',async t=>{
+  const f=await fixture(t),original=f.dependencies.browser;
+  f.dependencies.browser=async(...args)=>{
+    const result=await original(...args);
+    if(args[1]==='verify-fresh')result.observedTaskUrl=result.taskUrl+'?hostId=local';
+    return result;
+  };
+  const result=await runLifecycle(f.config,f.make());
+  assert.equal(result.status,'pending');assert.equal(f.calls.filter(operation=>operation==='verify-fresh').length,1);
+  assert.equal(f.calls.filter(operation=>operation==='read-primary').length,2);
 });
 
 test('an original-probe correlator refusal stops the adapter before any SSH connection', async t => {
