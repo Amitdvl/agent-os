@@ -182,7 +182,14 @@ test('trusted bootstrap gates real pristine Git and regular physical source befo
   const trustedGit=realpathSync(spawnSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8',windowsHide:true}).stdout.trim().split(/\r?\n/)[0]);
   const outcomes=[];
   for(const defect of ['none','invalid-preload','dirty','revision','branch','origin','module','runner','nonregular-runner','redirected-root','redirected-source']) {
-    const root=realpathSync(mkdtempSync(join(tmpdir(),'compact-trust-'))),checkout=join(root,'checkout');
+    // Node can preserve an 8.3 TEMP alias that the bootstrap's Python resolves.
+    // Canonicalize only the owned base before creating any intentional redirects.
+    const allocated=mkdtempSync(join(tmpdir(),'compact-trust-'));
+    const canonical=spawnSync(process.platform==='win32'?'python':'python3',['-I','-c',
+      'import json,pathlib,sys; print(json.dumps(str(pathlib.Path(sys.argv[1]).resolve(strict=True))))',allocated],
+      {encoding:'utf8',windowsHide:true,timeout:10000});
+    assert.equal(canonical.status,0,canonical.stderr);
+    const root=JSON.parse(canonical.stdout),checkout=join(root,'checkout');
     t.after(()=>rmSync(root,{recursive:true,force:true}));
     mkdirSync(checkout);mkdirSync(join(checkout,'scripts/cloud-publication/unattended'),{recursive:true});mkdirSync(join(checkout,'bin'));
     const chain=probeSourceChain(),marker=join(root,'unchecked-binary-entered'),poison=join(root,'unverified-preload.cjs');
