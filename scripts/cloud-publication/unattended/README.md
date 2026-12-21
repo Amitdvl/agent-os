@@ -34,6 +34,12 @@ When the verified target contains the exact reviewed verification helper, the
 fresh task uses its hash-checked source file. Older targets receive the embedded
 helper for qualification. This avoids repeatedly transmitting the program while
 preserving the pristine-source and original-receipt acceptance checks.
+Setup probes likewise use a compact source runner only when both required Git
+blobs match at the probe's current expected revision. Its isolated bootstrap
+checks physical paths, regular source files, hashes and pristine checkout identity
+before loading checkout JavaScript. It excludes checkout tools and Node preloads
+from bootstrap resolution. Older pre-stage baselines retain the identical embedded
+program; target presence alone cannot enable the source path.
 
 Count the complete run, including probes, verification, failures and recovery, before
 reporting efficiency. Tool and turn counts are operational measures. Subscription quota

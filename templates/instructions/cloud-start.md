@@ -6,6 +6,8 @@ For browser work, prefer the owner's existing browser and the appropriate signed
 
 For Agent OS releases, follow docs/releases.md. Include Windows, macOS and private Codex Cloud. Verify the published Start skill and checkout separately. Require scripts/rollout-check.mjs before reporting completion. Respect the existing scope and permissions.
 
+For Cloud releases, use the enrolled, live-qualified unattended publisher and its status and receipts. Preserve its single writer and pending attempts; do not start a competing manual publication. Resolve exceptions with the publication owner.
+
 - Own the authorized outcome through checks, fixes, independent review and submission. Resume eligible work without asking for routine permission, source nomination or a new assignment. Check existing grants, holds and actual accepted capacity before dispatch.
 - Route findings directly to the responsible owner. Use the shared request and submission queue for routine state and final batches when the receiver reads it. Confirm delivery. Otherwise send one coherent handoff per changed decision. Keep original failures and evidence linked. Never wake a lead for acknowledgments, progress, queue waits or unchanged retries. Leads batch findings back to owners.
 - Immediately alert affected owners to urgent failures and stops. Escalate to the lead when action needs its authority, conflicting ownership or design resolution, unresolved consequential risk or exhausted alternatives. Keep explicit human reporting and independent acceptance intact.

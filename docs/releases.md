@@ -28,6 +28,56 @@ revision and [private rollout evidence](rollout-evidence.md). Resolve gaps
 and retry. A failed check leaves the release incomplete. Do not bypass a
 machine hold or expand enrollment to satisfy the check.
 
+## Unattended private Cloud publication
+
+When an owner has enrolled and live-qualified the
+[dedicated Cloud publisher](../scripts/cloud-publication/unattended/README.md),
+use that existing single writer for routine releases. During the normal
+independent source review, the designated reviewer supplies the exact accepted
+revision/tree packet and original review reference. The native publisher consumes
+that packet; it cannot approve its own release. It also verifies current owner
+main, the pinned workflow and both exact hosted jobs before doing any Cloud work.
+
+The native Windows job uses the owner's existing signed-in browser. Programs
+stage the clean descendant, reconcile the full Start, apply a declared Start
+change and use the dedicated setup's single snapshot Save. Bounded automated
+Cloud turns provide original primary observations and one untouched restoration.
+The parent agent does not navigate or click through each routine publication.
+An unchanged verified release starts no model turn. Browser downtime or missing
+review/CI inputs waits without a new publication. Authentication or unknown
+identity/settings changes retain an actionable exception.
+
+Read the enrolled publisher's journal from its clean pinned source:
+
+~~~sh
+node scripts/cloud-publication/unattended/cli.mjs status /absolute/private/config.json
+~~~
+
+The native scheduler normally runs the lifecycle. The following write-capable
+operation requests an immediate authorized check and may stage, apply Start and
+publish after its admission gates pass:
+
+~~~sh
+node scripts/cloud-publication/unattended/cli.mjs run /absolute/private/config.json
+~~~
+
+Keep native scheduling, configuration, review packets and complete evidence
+private. Windows and macOS machine updaters retain their own reviewed supervisor
+and scope; do not create a second Cloud writer on another host. Preserve every
+adopter hold and include all configured targets in the final fleet check.
+
+If an attempt is pending or a Save is uncertain, inspect its journal and original
+product state before taking another action. Never clear the marker, retry Save,
+or publish manually alongside it. A success toast or advanced configuration
+version cannot establish the restored filesystem. Require the new publication,
+full Start, pristine untouched source and measured startup arms in the retained
+receipts, then run the fleet checker above.
+
+Before this publisher is installed and live-qualified, retain the reviewed
+dedicated setup procedure. Any exception recovery belongs to the publication
+owner and must preserve its separate attempt attribution. The historical ordinary
+Update route and its failed attempts are not qualified by this successor.
+
 ## Publish and stage
 
 1. Fetch `origin/main` and compare both sides of any divergence. Save unique
