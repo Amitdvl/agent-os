@@ -4,7 +4,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,realpathSync,mkdirSync,writeFileSync,readFileSync,rmSync,readdirSync} from 'node:fs';
+import {realpath} from 'node:fs/promises';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,readdirSync} from 'node:fs';
 import {runLifecycle} from './driver.mjs';
 import {main} from './cli.mjs';
 
@@ -24,7 +25,8 @@ const discovery=rev=>({revision:rev,tree,checkout:{revision:rev,tree,clean:true,
 
 // Generate real initial journal generations. Only disposable adapter responses stand in for hosts.
 async function fixture(t){
-  const root=realpathSync(mkdtempSync(join(tmpdir(),'first-inspect-')));
+  // Match the driver's native path expansion before deriving proofs, including Windows 8.3 TEMP aliases.
+  const root=await realpath(mkdtempSync(join(tmpdir(),'first-inspect-')));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const dir=name=>{const p=join(root,name);mkdirSync(p);return p;};
   const state=dir('state'),bridge=dir('bridge'),reviews=dir('reviews');
