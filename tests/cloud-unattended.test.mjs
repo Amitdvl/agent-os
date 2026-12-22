@@ -1,5 +1,6 @@
 // Keep the portable unattended publisher's state, authority and browser gates in the normal suite.
 import '../scripts/cloud-publication/unattended/driver.test.mjs';
+import '../scripts/cloud-publication/unattended/preflight.test.mjs';
 import '../scripts/cloud-publication/unattended/retirement.test.mjs';
 import '../scripts/cloud-publication/unattended/setup.test.mjs';
 import '../scripts/cloud-publication/unattended/browser.test.mjs';

@@ -4,6 +4,8 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import {enrolledStopPath,stopRequested} from './stop-policy.mjs';
+import {inspectFailure,checkSuccessor} from './preflight.mjs';
+import {verifyAssets} from './assets.mjs';
 
 const SHA = /^[a-f0-9]{40}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -178,7 +180,7 @@ function failureRecord(error) {
 }
 
 // Run one durable release operation; interrupted attempts require explicit reconciliation, never an automatic repeat save.
-export async function runLifecycle(input, adapters) {
+export async function runLifecycle(input, adapters, approvalHash = undefined) {
   const config = validateConfig(input);
   for (const name of ['discover', 'inspect', 'sshStage', 'applyStart', 'snapshot', 'verifyFresh','retireFresh']) {
     requireThat(typeof adapters?.[name] === 'function', `Missing ${name} adapter`);
@@ -200,6 +202,10 @@ export async function runLifecycle(input, adapters) {
   const lockNonce = randomUUID();
   const authority = new AbortController();
   let journal;
+  const recovering = approvalHash !== undefined;
+  let protectOriginal = recovering;
+  let proof;
+  let original;
   let inAdapter = false;
   let initialDiscovery;
   const result = (status = journal.status, extra = {}) => ({ status, phase: journal.phase, revision: journal.plan?.revision,
@@ -251,18 +257,28 @@ export async function runLifecycle(input, adapters) {
         Number.isSafeInteger(journal.generation) && journal.generation > 0 && Array.isArray(journal.events) &&
         journal.scope && ['running', 'verified', 'paused', 'pending'].includes(journal.status),
       'Invalid journal; reconciliation required', 'invalid-journal');
-      if (journal.status !== 'verified') return result(journal.status === 'paused' ? 'paused' : 'pending', {
+      if (!recovering && journal.status !== 'verified') return result(journal.status === 'paused' ? 'paused' : 'pending', {
         nextAction: 'Reconcile this retained attempt explicitly; no adapter or publication will be repeated.' });
       requireThat(journal.scope.sourceConfig === config.sourceConfig && journal.scope.setupUrl === config.setupUrl &&
         isDeepStrictEqual(journal.scope.settings, config.settings), 'Saved scope differs from the accepted journal');
-      if (config.revision === journal.plan.revision) {
+      if (!recovering && config.revision === journal.plan.revision) {
         await assertActive();
         return result('verified', { idempotent: true });
       }
     }
     await assertActive();
+    if (recovering) {
+      original=journal;
+      proof = inspectFailure(config,journal,approvalHash,lockNonce);
+    }
     initialDiscovery = await adapters.discover();
     const discovery = checkDiscovery(initialDiscovery, config);
+    if (recovering) {
+      await verifyAssets(config);
+      await assertActive();
+      proof = inspectFailure(config,journal,approvalHash,lockNonce);
+      checkSuccessor(proof,discovery);
+    }
     // An independently qualified current baseline needs no publication attempt or journal.
     if (!journal && discovery.revision === config.previousRevision) {
       requireThat(discovery.startHash === config.previousStartHash, 'Current baseline Start differs from the declared saved baseline');
@@ -279,14 +295,33 @@ export async function runLifecycle(input, adapters) {
       requireThat(config.previousRevision === journal.plan.revision && config.previousVersion === journal.publication.version &&
         config.previousStartHash === journal.plan.startHash, 'Successor must continue the accepted publication chain');
     }
-    const predecessor = journal && { nonce: journal.nonce, generation: journal.generation,
+    const predecessor = proof?.predecessor ?? (journal && { nonce: journal.nonce, generation: journal.generation,
       path: resolve(stateDirectory, 'attempts', journal.nonce, `journal-${String(journal.generation).padStart(6, '0')}.json`),
-      sha256: hash(json(journal)) };
-    journal = { schemaVersion: 1, nonce: randomUUID(), status: 'running', phase: 'discovered', generation: 0,
+      sha256: hash(json(journal)) });
+    const nonce=randomUUID();
+    let recoveryLink;
+    if (recovering) {
+      requireThat(nonce!==predecessor.nonce, 'Distinct recovery nonce required');
+      const bytes=json({schemaVersion:1,nonce,writer:lockNonce,...proof});
+      // Exclusive and flushed before any successor pointer. A torn leaf spends this attempt too.
+      await writeNew(proof.record,bytes);
+      await assertActive();
+      requireThat((await readFile(proof.record,'utf8'))===bytes, 'Recovery record drift');
+      checkSuccessor(proof,discovery);
+      recoveryLink={path:proof.record,sha256:hash(bytes)};
+    }
+    journal = { schemaVersion: 1, nonce, status: 'running', phase: 'discovered', generation: 0,
+      ...(recoveryLink ? {recovery: recoveryLink} : {}),
       predecessor,
       createdAt: new Date().toISOString(), scope: copy(config), events: [], plan: null };
     await save();
+    protectOriginal=false;
     await event('discover', discovery);
+    if (recovering) {
+      await verifyAssets(config);
+      await assertActive();
+      checkSuccessor(inspectFailure(config,original,approvalHash,lockNonce,journal),discovery);
+    }
     requireThat(discovery.revision !== config.previousRevision, 'Unchanged source is not a new release');
     const before = checkInspection(await call('inspect'), config, null, config.previousRevision, config.previousStartHash);
     journal.plan = { nonce: journal.nonce, repository: REPOSITORY, branch: 'main', setupUrl: config.setupUrl,
@@ -353,6 +388,8 @@ export async function runLifecycle(input, adapters) {
   } catch (error) {
     authority.abort(error);
     const failure = failureRecord(error);
+    if (protectOriginal) return {status:'pending',reason:failure.message,evidencePath:journalPath,
+      nextAction:'Inspect the original and any one-use record. Never replay or rewrite this operation.'};
     // An idle STOP is reversible control state, not a publication attempt.
     // Preserve the accepted chain (or absence of a journal) so resume can poll.
     if (error.code === 'paused' && (!journal || journal.status === 'verified')) {

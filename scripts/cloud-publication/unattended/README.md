@@ -130,3 +130,54 @@ the separate retirement disposition and recovery action. Do not report the whole
 cleanup as complete while it is pending. This retires a local browser tab only: finishing the
 functional contract or closing the tab does not prove provider runtime retirement or account
 savings. No provider stop operation, extra model turn, recurring job or quota claim is added.
+
+## Single successor for a failed initial inspection
+
+Only the designated operator may invoke
+`node cli.mjs recover-preflight ABSOLUTE_CORRECTED_CONFIG APPROVAL_SHA256`.
+Obtain the lowercase SHA-256 of the raw approval from the independently
+configured receiver through the established review channel. Keep the original
+message. Local JSON alone cannot authenticate a reviewer. No scheduler, normal
+run or resume command can request this operation. All usual assets, browser
+readiness, owner main, CI, review and live acceptance gates still apply.
+
+The receiver must inspect the complete original chain, source throw before the
+first click, original assets, revocation, terminal process identities and lack of
+dependents, outstanding jobs, other writers, scheduler and pauses. Recheck the
+saved setup, baseline and settings. Unknown or post-mutation cases stay pending.
+The receiver writes one private UTF-8 JSON approval at
+`reviewDirectory/<failed-nonce>.preflight.json` with these fields.
+
+- Use `decision=RECOVER_PREFLIGHT`, `independent=true`, configured `reviewer`,
+  nonempty `receipt`, absolute expiry `expires` in Unix milliseconds, original
+  `nonce`, native UUID `job`, consumed job basename `consumed` and true
+  `noClick`, `terminal`, `noDependents`, `noScheduler`, `baselineCurrent`.
+- Bind corrected main `revision`, `tree`, logical `startHash`, exact release
+  `reviewSha256` and `configHash` (SHA-256 of UTF-8 JSON.stringify of the parsed
+  corrected config, preserving property order). Only publisherBuildId,
+  packageManifestSha256 and toolReviewFile may rotate. The no-schedule installer
+  review must match the receiver and corrected revision/tree.
+- `proofs` maps every key below to an object with canonical physical absolute
+  `path` and lowercase raw `sha256`. Use native separators. Bind `config` (original),
+  `installer` (corrected), `source` (original source/build and no-click evidence),
+  `custody` (fresh independent retirement and exclusion proof), `baseline`
+  (current saved setup readback), and `failedReview` (independent
+  RECEIVED_FAILED_OCCURRENCE with reviewer, original revision, nonce, job,
+  archive path/hash and all eleven files). Retain the original release review.
+- The eleven original keys are `journal`, `config`, `0000-discover.json`,
+  `0001-failure.json`, `journal-000001.json`, `journal-000002.json`,
+  `journal-000003.json`, `consumed`, `result`, `admission.json` and `spent`.
+  Also bind `revoked.json`. The journal proof denotes the old pointer's original
+  bytes, preserved permanently in generation 3.
+
+The driver exclusively creates and flushes `recovery-<failed-nonce>.json`
+under writer.lock before publishing any new pointer. It names exactly one new
+nonce and retains the proof map, approval, writer and immutable predecessor.
+The new journal references both that record and the old pending generation.
+An interruption before consumption leaves the old journal untouched. A torn
+or spent record, abandoned lock, interrupted successor or uncertain operation
+requires independent reconciliation. Never delete or reuse them. The fixed
+proof set is rechecked before first browser admission. Retain every original
+failure and count both attempts. Verification can attach only to the successor.
+Directory flush follows the existing platform contract. Process interruption
+tests do not establish power-loss guarantees on unsupported filesystems.

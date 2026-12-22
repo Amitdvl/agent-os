@@ -7,12 +7,14 @@ import {verifyAssets,validBuildId} from './assets.mjs';
 import {enrolledStopPath} from './stop-policy.mjs';
 
 // CLI results are compact. The journal and original command/browser receipts retain full evidence.
-export async function main([mode,configPath]){
-  if(!['run','status','pause','resume'].includes(mode)||!isAbsolute(configPath??''))
-    throw Error('Usage: node cli.mjs run|status|pause|resume ABSOLUTE_PRIVATE_CONFIG');
+export async function main([mode,configPath,approval,...extra]){
+  const recovery=mode==='recover-preflight';
+  if(!['run','status','pause','resume','recover-preflight'].includes(mode)||!isAbsolute(configPath??'')||
+    extra.length||(recovery?!/^[a-f0-9]{64}$/.test(approval??''):approval!==undefined))
+    throw Error('Usage: node cli.mjs run|status|pause|resume ABSOLUTE_PRIVATE_CONFIG or recover-preflight ABSOLUTE_PRIVATE_CONFIG REVIEWER_SHA256');
   const config=JSON.parse(await readFile(configPath,'utf8'));
   if(!isAbsolute(config.stateDirectory??'')||!isAbsolute(config.bridge??''))throw Error('private paths');
-  await mkdir(config.stateDirectory,{recursive:true,mode:0o700});
+  if(!recovery)await mkdir(config.stateDirectory,{recursive:true,mode:0o700});
   const pause=enrolledStopPath(config),journalPath=join(config.stateDirectory,'journal.json');
   const optional=async path=>{try{return JSON.parse(await readFile(path,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
   const journal=await optional(journalPath);
@@ -35,13 +37,15 @@ export async function main([mode,configPath]){
     !validBuildId(config.publisherBuildId)||status.buildId!==config.publisherBuildId)
     return {status:'waiting-for-browser',evidencePath:join(config.bridge,'status.json'),modelTurns:0};
   await verifyAssets(config);
-  if(journal?.status==='verified'){
+  if(!recovery&&journal?.status==='verified'){
     config.previousRevision=journal.plan.revision;
     config.previousVersion=journal.publication.version;
     config.previousStartHash=journal.plan.startHash;
   }
   const {createAdapters}=await import('./adapters.mjs');
   const adapters=createAdapters(config);
+  // Recovery must discover under the exclusive writer, after original evidence validation.
+  if(recovery)return runLifecycle(config,adapters,approval);
   let initial;
   try{initial=await adapters.discover();}
   catch(error){
