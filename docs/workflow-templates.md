@@ -142,6 +142,48 @@ is introduced. Keep frozen project verification checkouts on their recorded
 tool version and never silently mutate an executing controller. Project
 updates need their affected tests before acceptance.
 
+## Compare a proposed claim before opening
+
+Keep intake pending until the prerequisite commits and any managed-only parent
+are present. In a clean, trusted Git checkout, compare the proposed registration
+with the existing authorized grant before running the separate worker open command.
+
+~~~sh
+agent-os templates compare-claim --project ABS_CHECKOUT --grant ABS_GRANT --grant-sha256 REVIEWED_SHA256 --proposal ABS_PROPOSAL
+~~~
+
+Keep both files private, outside the checkout. Use compact UTF-8 JSON
+(`JSON.stringify`, at most 256 KiB per file). Obtain the grant digest over
+the original bytes from the existing independent grant or predecessor review.
+Never derive the authority from the proposal. No additional lead turn is needed
+when the existing grant already establishes the inputs.
+
+Use the following grant shape with the canonical absolute checkout, full
+authorized base and prerequisite commit IDs, exact owner and paths, complete
+original required gates including extras, and gate rules from the pinned
+controller or project configuration. Substitute actual values for placeholders.
+
+~~~json
+{"project":"ABS_CHECKOUT","owner":"author","base":"FULL_HEAD","paths":["src/panel.mjs"],"kinds":["code"],"prerequisites":["FULL_PREREQUISITE"],"required":["focused","consumer","syntax"],"gateRules":{"code":["focused","consumer"]}}
+~~~
+
+The proposal represents the intended open arguments, with the implicit
+`code` kind included. Use empty arrays for absent extras or prerequisites.
+
+~~~json
+{"owner":"author","base":"FULL_HEAD","paths":["src/panel.mjs"],"kinds":["code"],"prerequisites":["FULL_PREREQUISITE"],"extra":["syntax"]}
+~~~
+
+The comparison requires identical sets, including exact path spelling, and
+checks the gate union and local commit ancestry. It refuses staged, modified
+or untracked material visible to Git status. Success reports both input hashes,
+HEAD and resolved gates. Failure exits nonzero. Preserve any draft on refusal.
+The command reads no ledger and grants no ownership. It cannot establish
+grant provenance, check ignored files, prove that supplied rules are current
+or lock a future registration. Recompare after changes and check the actual
+worker readback before editing. Keep existing conflicts and independent
+supersession for already-open mismatches. Never manufacture a freeze.
+
 ## Release frozen source ownership
 
 Runtime version 1.1.0 adds an explicit owner-only release for unchanged frozen

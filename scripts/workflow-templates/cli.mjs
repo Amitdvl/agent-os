@@ -24,6 +24,7 @@ const HELP = {
     diagnose: '--project ABSOLUTE',
     watch: '--project ABSOLUTE --source REPOSITORY-FILE --template-source PACKAGE-FILE [--apply --plan-digest HASH]',
     check: '--project ABSOLUTE',
+    'compare-claim': '--project ABSOLUTE --grant FILE --grant-sha256 HASH --proposal FILE (read-only, see docs/workflow-templates.md)',
     assess: '--project ABSOLUTE --by ROLE --reason TEXT [--classification general|adapter|project|uncertain] [--incident SANITIZED-JSON]',
     propose: '--project ABSOLUTE --assessment ID --input JSON',
     review: '--project ABSOLUTE --id ID --by PEER --decision approve|return|reject --note TEXT [--regression JSON --compatibility JSON]',
@@ -68,6 +69,10 @@ async function validate(root) {
 export async function templates(root, args) {
   const verb = args[0] ?? 'help';
   if (['help', '--help', '-h'].includes(verb)) return HELP;
+  if (verb === 'compare-claim') {
+    const { compareClaim } = await import('./compare-claim.mjs');
+    return compareClaim(args.slice(1));
+  }
   if (verb === 'operations') return operations(root, args.slice(1));
   if (verb === 'enrollment') return enrollmentDisposition(root, args.slice(1));
   if (verb === 'sync-enrolled') return syncEnrolled(root,args.slice(1));
