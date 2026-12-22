@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash, webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {setupOperation, defaultSettingsSelectors} from './setup.js';
 
 const task = 'https://chatgpt.com/local/11111111-2222-3333-4444-555555555555';
@@ -162,6 +164,145 @@ function fixture({start = 'old', published = false, preview = false, actualShape
   };
   return api;
 }
+
+// Hydrate only the exact setup panel/launcher after the first readiness poll.
+function hydratingFixture({directPanel=false, launchers=2, never=false, interrupt=null, afterReady=false}={}) {
+  const f=fixture(),body=f.document.body;f.scope.remove();
+  let launcherClicks=0,polls=0;
+  const hydrate=()=>{
+    if(directPanel){body.append(f.scope);return;}
+    for(let i=0;i<launchers;i++){
+      const launcher=new Element('button',{},'Open environment panel');launcher.document=f.document;
+      launcher.onClick=()=>{launcherClicks++;body.append(f.scope);};body.append(launcher);
+    }
+  };
+  const change=()=>{
+    if(interrupt==='modal'){const d=new Element('div',{role:'dialog'},'Other');d.document=f.document;body.append(d);}
+    if(interrupt==='ambiguous'){body.append(f.scope);const extra=new Element('div',{role:'tabpanel','aria-label':'Cloud environment'});extra.document=f.document;body.append(extra);}
+    if(interrupt==='activity')f.activity();
+    if(interrupt==='cancel')f.revoke();
+    if(interrupt==='expiry')f.options.now=()=>f.plan.expiry;
+    if(interrupt==='navigation')f.document.location.href=task+'?other=1';
+  };
+  const originalNow=f.options.now;
+  f.options.now=()=>interrupt==='expiry'&&polls>0?f.plan.expiry:originalNow();
+  f.options.wait=async probe=>{
+    for(let i=0;i<4;i++){
+      const value=await probe();
+      if(value){if(afterReady){change();interrupt=null;}return value;}
+      if(++polls===1){if(!never)hydrate();if(!afterReady)change();}
+    }
+    throw Error('fixture transition timed out');
+  };
+  return {...f,launcherClicks:()=>launcherClicks,polls:()=>polls};
+}
+
+test('delayed hydration waits for the exact setup launchers or directly populated panel',async()=>{
+  for(const options of [{launchers:1},{launchers:2},{directPanel:true}]){
+    const f=hydratingFixture(options);assert.equal((await f.run('inspect')).startText,'old');
+    assert.equal(f.launcherClicks(),options.directPanel?0:1);assert.ok(f.polls()>0);
+    assert.deepEqual(f.counts(),{saves:0,applies:0,publications:0});
+  }
+});
+
+test('hydration refuses absent or ambiguous surfaces and interruptions before launcher click',async()=>{
+  for(const options of [{never:true},{launchers:3},...['modal','ambiguous','activity','cancel','expiry','navigation'].map(interrupt=>({interrupt}))]){
+    const f=hydratingFixture(options);await assert.rejects(f.run('inspect'));
+    assert.equal(f.launcherClicks(),0);assert.deepEqual(f.counts(),{saves:0,applies:0,publications:0});
+  }
+});
+
+test('modal or ambiguous panel appearing after readiness still prevents the launcher click',async()=>{
+  for(const interrupt of ['modal','ambiguous']){
+    const f=hydratingFixture({interrupt,afterReady:true});await assert.rejects(f.run('inspect'));
+    assert.equal(f.launcherClicks(),0);assert.deepEqual(f.counts(),{saves:0,applies:0,publications:0});
+  }
+});
+
+test('the installed content entry waits for setup launcher hydration without a model send',async()=>{
+  const f=fixture(),body=f.document.body;f.scope.remove();
+  f.plan.expiry=Date.now()+2000;
+  let queued=false,clicks=0;const query=f.document.querySelectorAll.bind(f.document);
+  f.document.querySelectorAll=selector=>{
+    const result=query(selector);
+    if(selector==='button'&&!queued){queued=true;queueMicrotask(()=>{
+      for(let i=0;i<2;i++){
+        const launcher=new Element('button',{},'Open environment panel');launcher.document=f.document;
+        launcher.onClick=()=>{clicks++;body.append(f.scope);};body.append(launcher);
+      }
+    });}
+    return result;
+  };
+  const listeners=[],results=[],port={onMessage:{addListener(fn){listeners.push(fn);}},
+    onDisconnect:{addListener(){}},postMessage(value){results.push(value);}};
+  const original=readFileSync(new URL('./browser-content.js',import.meta.url),'utf8');
+  const seam="await import(chrome.runtime.getURL('setup.js'))";
+  assert.equal(original.split(seam).length,2);
+  // Only the VM's module-loading seam is supplied; the installed entry and its
+  // guarded wait execute unchanged against the actual exported setup routine.
+  runInNewContext(original.replace(seam,'({setupOperation:fixtureSetupOperation})'),{
+    fixtureSetupOperation:setupOperation,publisherBuildId:'e'.repeat(64),
+    chrome:{runtime:{connect:()=>port}},document:f.document,location:f.document.location,
+    addEventListener(){},removeEventListener(){},setTimeout,URL,Date,Map,TextEncoder
+  });
+  await listeners[0]({type:'assignment',role:'setup',task});
+  await listeners[0]({type:'request',id:'hydrate',operation:'inspect',expiry:f.plan.expiry,plan:f.plan});
+  assert.equal(results.length,1);assert.equal(results[0].ok,true,results[0].error);
+  assert.equal(clicks,1);assert.equal(results[0].result.startText,'old');
+  assert.deepEqual(f.counts(),{saves:0,applies:0,publications:0});
+});
+
+test('active turns before readiness, after its wait or during publication authorization block the pending action',async()=>{
+  for(const name of ['Stop','Stop generating']){
+    for(const timing of ['before','after-wait','first-authorization','final-authorization']){
+      const f=fixture({start:'new'}),stop=new Element('button',{},name);stop.document=f.document;
+      const activate=()=>f.document.body.append(stop);
+      if(timing==='before')activate();
+      if(timing==='after-wait'){
+        const wait=f.options.wait;let injected=false;
+        f.options.wait=async(...args)=>{const result=await wait(...args);if(!injected){injected=true;activate();}return result;};
+      }
+      if(timing.endsWith('authorization')){
+        let calls=0;f.options.authorize=async phase=>{
+          if(phase==='publish'&&++calls===(timing==='first-authorization'?1:2))activate();return true;
+        };
+      }
+      await assert.rejects(f.run('publish'),/active setup turn/,name+' '+timing);
+      assert.equal(f.counts().publications,0,name+' '+timing);
+    }
+  }
+});
+
+test('inactive hidden or disabled Stop controls do not block a normal publication',async()=>{
+  for(const mode of ['absent','hidden','disabled']){
+    const f=fixture({start:'new'});
+    if(mode!=='absent'){
+      const stop=new Element('button',{},'Stop generating');stop.document=f.document;
+      stop.hidden=mode==='hidden';stop.disabled=mode==='disabled';f.document.body.append(stop);
+    }
+    await f.run('publish');assert.equal(f.counts().publications,1);
+  }
+});
+
+test('a turn starting during editor focus blocks selection and insertion',async()=>{
+  const f=fixture(),stop=new Element('button',{},'Stop generating');stop.document=f.document;
+  let authorizations=0,selections=0,insertions=0;
+  const select=f.document.selection.selectAllChildren.bind(f.document.selection);
+  f.document.selection.selectAllChildren=node=>{selections++;select(node);};
+  const insert=f.document.execCommand.bind(f.document);
+  f.document.execCommand=(...args)=>{insertions++;return insert(...args);};
+  f.options.authorize=async phase=>{
+    if(phase==='edit-start'&&++authorizations===2){
+      const editor=f.document.querySelectorAll('[role="textbox"][aria-label="Start skill"]')[0];
+      const focus=editor.focus.bind(editor);
+      editor.focus=()=>{focus();f.document.body.append(stop);};
+    }
+    return true;
+  };
+  await assert.rejects(f.run('apply-start'),/active setup turn/);
+  assert.equal(selections,0);assert.equal(insertions,0);
+  assert.deepEqual(f.counts(),{saves:0,applies:0,publications:0});
+});
 
 test('inspection reads complete logical Start/settings and leaves content untouched', async () => {
   const f = fixture();

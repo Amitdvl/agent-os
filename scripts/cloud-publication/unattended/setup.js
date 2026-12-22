@@ -72,6 +72,10 @@ export async function setupOperation(document, {
     const validQuery = actual.search === '' || actual.search === '?hostId=local';
     if (JSON.stringify(plan) !== boundPlan || actual.origin !== expected.origin || actual.pathname !== expected.pathname || !validQuery || actual.hash ||
         cancelled() || activity !== initialActivity || now() >= plan.expiry) throw Error('setup interrupted or expired');
+    // Readiness and native authorization can yield while another turn starts.
+    // Every click, editor action and guarded read must recheck the live control.
+    if (all(document, 'button').some(el => /^(Stop|Stop generating)$/.test(label(el)) && !disabled(el)))
+      throw Error('active setup turn');
   };
   const click = el => {
     guard();
@@ -211,13 +215,28 @@ export async function setupOperation(document, {
       throw Error('invalid setup plan');
     guard();
     if (await digest(logical(plan.text)) !== plan.hash) throw Error('Start plan hash mismatch');
-    if (!all(document, '[role="tabpanel"][aria-label="Cloud environment"]').length) {
+    // A newly owned tab can connect before the exact setup launcher hydrates.
+    // Wait within the existing expiry; never guess another control or dismiss
+    // a modal. The observed Summary has one or two identical launchers.
+    const discoverSetup = () => {
+      guard();
+      if (modals().length) throw Error('unexpected setup modal');
+      const panels = all(document, '[role="tabpanel"][aria-label="Cloud environment"]');
+      if (panels.length > 1) throw Error('ambiguous Cloud environment panel');
+      if (panels.length) return {scope:panels[0]};
       const triggers = all(document, 'button').filter(el => label(el) === 'Open environment panel');
-      // Identical Summary launchers are harmless; only one is clicked, and the
-      // exact scoped panel must then appear before any content operation.
-      if (!triggers.length) throw Error('missing dedicated setup launcher');
-      click(triggers[0]);
-      await transition(() => all(document, '[role="tabpanel"][aria-label="Cloud environment"]').length === 1);
+      if (triggers.length > 2) throw Error('ambiguous dedicated setup launcher');
+      return triggers.length ? {triggers} : null;
+    };
+    const ready = await transition(discoverSetup);
+    if (!ready.scope) {
+      // Recheck synchronously after the awaited readiness result, before click.
+      const current = discoverSetup();
+      if (!current?.triggers || current.triggers.length !== ready.triggers.length ||
+          current.triggers.some((el, i) => el !== ready.triggers[i]))
+        throw Error('dedicated setup launcher changed');
+      click(current.triggers[0]);
+      await transition(() => discoverSetup()?.scope);
     }
     const cleanStates = ['All changes saved', 'Draft saved · Not published'];
     const initialStates = operation === 'publish' ? cleanStates : [...cleanStates, 'Published'];
@@ -230,10 +249,10 @@ export async function setupOperation(document, {
       await permit('edit-start', initialStates, () => {
         if (modals().length !== 1 || !dialog.isConnected || editorText(field) !== before.startText) throw Error('Start editor drift');
       });
-      field.focus();
+      guard();field.focus();
       const root = field.getRootNode();
       const selection = root.getSelection?.() ?? view.getSelection();
-      selection.selectAllChildren(field);
+      guard();selection.selectAllChildren(field);
       if ((root.activeElement ?? document.activeElement) !== field || !selection.rangeCount ||
           !field.contains(selection.getRangeAt(0).commonAncestorContainer)) throw Error('Start editor focus');
       guard();
