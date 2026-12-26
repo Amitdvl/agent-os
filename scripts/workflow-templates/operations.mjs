@@ -41,13 +41,22 @@ async function regular(path, directory = false) {
   }
   return true;
 }
-async function raw(path, missing = false) { if (!await regular(path)) { if (missing) return null; throw new Error(`Missing file ${path}`); } const info = await stat(path); assert(info.size <= 8 * 1024 ** 2, 'Operational JSON exceeds its finite limit'); return readFile(path); }
+const MAX_JSON = 8 * 1024 ** 2;
+function journalBytes(state) {
+  assert(state.journal.length <= 20000, 'Journal event limit reached');
+  const pretty = Buffer.from(JSON.stringify(state, null, 2) + '\n');
+  const bytes = pretty.length <= MAX_JSON ? pretty : Buffer.from(JSON.stringify(state) + '\n');
+  assert(bytes.length <= MAX_JSON, 'Compact journal exceeds its finite limit. Preserve history for reviewed migration');
+  return bytes;
+}
+async function raw(path, missing = false) { if (!await regular(path)) { if (missing) return null; throw new Error(`Missing file ${path}`); } const info = await stat(path); assert(info.size <= MAX_JSON, 'Operational JSON exceeds its finite limit'); return readFile(path); }
 async function json(path, missing = false) { const data = await raw(path, missing); return data ? JSON.parse(data) : null; }
 async function fileHash(path) { assert(await regular(path), `Missing evidence ${path}`); const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return hash.digest('hex'); }
 async function atomic(path, value) {
   return atomicBytes(path, Buffer.from(JSON.stringify(value, null, 2) + '\n'));
 }
 async function atomicBytes(path, bytes) {
+  assert(bytes.length <= MAX_JSON, 'Operational JSON exceeds its finite limit before write');
   await regular(path); await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
   try { await writeFile(tmp, bytes, { flag: 'wx', mode: 0o600 }); await rename(tmp, path); }
@@ -521,7 +530,8 @@ async function configMutation(project, folder, statePath, state, opt) {
   next.revision = state.revision + 1;
   next.journal.push({ sequence: next.revision, time: new Date().toISOString(), actor: opt.by, type: 'configuration', id: opt.verb,
     action: opt.verb, previous: state.configHash, authority, configHash: next.configHash });
-  const afterState = Buffer.from(JSON.stringify(next, null, 2) + '\n');
+  const afterState = journalBytes(next);
+  assert(afterConfig.length <= MAX_JSON, 'Configuration exceeds its finite limit');
   const plan = { command: opt.verb, project, actor: opt.by, beforeConfigHash: digest(beforeConfig), afterConfigHash: digest(afterConfig),
     beforeStateHash: digest(beforeState), afterStateHash: digest(afterState), authority, automaticDispatch: false };
   // Stable digest excludes only generated journal time, retaining every intended state relationship.
@@ -537,7 +547,7 @@ async function configMutation(project, folder, statePath, state, opt) {
       beforeState: beforeState.toString('base64'), afterState: afterState.toString('base64') };
     await atomic(receiptPath, receipt);
     try {
-      await atomic(statePath, next); await atomicBytes(configPath, afterConfig);
+      await atomicBytes(statePath, afterState); await atomicBytes(configPath, afterConfig);
       assert(digest(await raw(configPath)) === plan.afterConfigHash && digest(await raw(statePath)) === plan.afterStateHash, 'Configuration readback failed');
       receipt.status = 'applied'; await atomic(receiptPath, receipt);
       if (original) { original.status = 'reverted'; await atomic(path, original); }
@@ -621,7 +631,7 @@ async function locked(folder, run) {
 
 export async function operations(root, args = []) {
   const opt = parse([...args]); root = resolve(root);
-  if (opt.verb === 'help') return { verbs: ['setup', 'amend-config', 'rollback-config', 'validate', 'bootstrap', 'health', 'status', 'inbox', 'record', 'transition', 'complete', 'show', 'history'], config: CONFIG,
+  if (opt.verb === 'help') return { verbs: ['compact-journal', 'setup', 'amend-config', 'rollback-config', 'validate', 'bootstrap', 'health', 'status', 'inbox', 'record', 'transition', 'complete', 'show', 'history'], config: CONFIG,
     limit: 'This portable adapter records explicit supported-tool evidence. It never creates chats, resumes goals, sends messages or executes verification commands.' };
   assert(opt.project && isAbsolute(opt.project) && await regular(opt.project, true), 'Use an absolute regular project directory');
   const project = await realpath(opt.project), configPath = join(project, CONFIG), folder = join(await projectState(project), 'operations'), statePath = join(folder, 'journal.json');
@@ -638,6 +648,42 @@ export async function operations(root, args = []) {
       await atomic(statePath, empty(config));
       try { await atomic(configPath, config); } catch (error) { await unlink(statePath); throw error; }
       return { ...plan, applied: true, automaticDispatch: false };
+    });
+  }
+  if (opt.verb === 'compact-journal') {
+    keys(opt, ['verb', 'project', 'by', 'apply', 'plan-digest'], 'Compaction');
+    // Only this explicit legacy repair can read beyond the ordinary limit.
+    const inspect = async () => {
+      const config = validateDelivery(await json(configPath));
+      assert(opt.by === config.team.integrationOwner, 'Only the integration owner may compact the journal');
+      assert(await regular(statePath), 'Missing journal');
+      const info = await stat(statePath);
+      assert(info.nlink === 1 && info.size > MAX_JSON && info.size <= 2 * MAX_JSON, 'Expected one oversized journal within the recovery bound');
+      const original = await readFile(statePath);
+      assert(original.length === info.size, 'Journal changed during inspection');
+      const state = JSON.parse(original);
+      assert(original.equals(Buffer.from(JSON.stringify(state, null, 2) + '\n')), 'Expected exact legacy serialization');
+      assert(state.schemaVersion === 1 && state.configHash === digest(config) && digest(state.configSnapshot) === state.configHash
+        && TYPES.every(type => Object.hasOwn(state.records, type)) && Array.isArray(state.journal)
+        && state.revision === state.journal.length && state.journal.every((event, index) => event.sequence === index + 1),
+      'Journal configuration or history mismatch');
+      const bytes = journalBytes(state), beforeHash = digest(original);
+      const plan = { project, statePath, actor: opt.by, revision: state.revision, configHash: state.configHash,
+        beforeHash, beforeBytes: original.length, afterHash: digest(bytes), afterBytes: bytes.length,
+        backup: join(folder, 'journal-' + beforeHash + '.original') };
+      return { plan: { ...plan, planDigest: digest(plan) }, original, bytes };
+    };
+    if (!opt.apply) return { ...(await inspect()).plan, applied: false };
+    return locked(folder, async () => {
+      const { plan, original, bytes } = await inspect();
+      assert(opt['plan-digest'] === plan.planDigest, 'Review the current compaction plan');
+      if (!await regular(plan.backup)) await writeFile(plan.backup, original, { flag: 'wx', mode: 0o400, flush: true });
+      const backup = await lstat(plan.backup);
+      assert(backup.isFile() && backup.nlink === 1 && backup.size === original.length && original.equals(await readFile(plan.backup)), 'Backup mismatch');
+      assert((await inspect()).plan.planDigest === plan.planDigest, 'Compaction inputs changed');
+      await atomicBytes(statePath, bytes);
+      assert(bytes.equals(await raw(statePath)), 'Journal readback failed. Preserve original backup');
+      return { ...plan, applied: true };
     });
   }
   const state = await json(statePath);
@@ -676,16 +722,16 @@ export async function operations(root, args = []) {
     const type = opt.verb === 'complete' ? 'objective' : opt.type;
     const next = structuredClone(current); next.records[type][record.id] = record;
     assertNoCycle(next.records.objective, 'parent'); assertNoCycle(next.records.dependency, 'dependsOn'); assertNoCycle(next.records.request, 'replacement');
-    return { type, record, next };
+    next.revision++;
+    next.journal.push({ sequence: next.revision, time: new Date().toISOString(), actor: opt.by, type, id: record.id, action: opt.verb, previous: current.records[type][record.id] ? digest(current.records[type][record.id]) : null, record });
+    return { type, record, next, bytes: journalBytes(next) };
   };
   const proposed = await preview(state);
   if (!opt.apply) return { applied: false, revision: state.revision, type: proposed.type, record: proposed.record };
   return locked(folder, async () => {
     const current = await json(statePath); assert(current.revision === state.revision && digest(await json(configPath)) === state.configHash, 'Operating inputs changed. Reconcile before retry');
-    const fresh = await preview(current); fresh.next.revision++;
-    fresh.next.journal.push({ sequence: fresh.next.revision, time: new Date().toISOString(), actor: opt.by, type: fresh.type, id: fresh.record.id, action: opt.verb, previous: current.records[fresh.type][fresh.record.id] ? digest(current.records[fresh.type][fresh.record.id]) : null, record: fresh.record });
-    assert(fresh.next.journal.length <= 20000, 'Archive the finite journal through a reviewed migration before adding more events');
-    await atomic(statePath, fresh.next);
+    const fresh = await preview(current);
+    await atomicBytes(statePath, fresh.bytes);
     return { applied: true, revision: fresh.next.revision, type: fresh.type, record: fresh.record, journal: statePath };
   });
 }
