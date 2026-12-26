@@ -2,6 +2,10 @@
 
 ## Implementation test ownership
 
+Use `feature-delivery` for every feature implementation or change in products,
+applications and internal tools. Its end-to-end acceptance and code-commenting
+requirements are mandatory. Keep verification proportionate for small fixes.
+
 Before substantive implementation, choose test ownership; revisit it when scope
 grows. Make this decision **before writing or substantially expanding the suite**.
 

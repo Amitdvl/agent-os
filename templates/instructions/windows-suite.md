@@ -1,5 +1,7 @@
 # Core Agent Policy
 
+- Use `feature-delivery` for every feature implementation or change in products, applications and internal tools. Its end-to-end acceptance and code-commenting requirements are mandatory. Keep verification proportionate for small fixes.
+
 - Treat the current thread, explicit project files, and current tool state as the source of truth. Do not create or rely on hidden memory files.
 - Read project instructions before editing. Keep reusable global skills separate from repo-owned `.agents/skills`.
 - In a project with .agent-os/templates.json, read the adopted workflow instructions, inspect agent-os templates status and diagnose --project PROJECT on resumption, and run eligible compatible sync --apply within enrollment. Run templates sync-enrolled --apply after verified Agent OS releases and during eligible maintenance. Before finishing changes to adopted workflow files, run templates check and assess. Automatically promote general or adapter improvements with sanitized content, regression and compatibility evidence, independent review, immutable versioning, verified release and adopter readback under existing authority. Keep project choices, private data, frozen worktrees and pauses local. Retain owner and next action for pending improvements. Follow docs/workflow-templates.md in the active Agent OS source. No new recurring job or background LLM is required.

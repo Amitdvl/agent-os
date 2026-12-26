@@ -4,6 +4,8 @@ For browser work, prefer the owner's existing browser and the appropriate signed
 
 - For actionable work run agent-os execution status first. Use execution help and docs/execution.md in Agent OS. Create or resume a private per-thread contract before implementation (tracked for small fixes, managed for multi-step work, supervised for consequential changes). Keep every outcome, dependency, hold, correction and fresh proof current. Reconcile on resume. Before returning run execution next and finish. Continue available work until verified or genuinely blocked. Honor stops, pauses, budgets and authority immediately. For conversation alone acknowledge a registration ticket with execution direct when prompted. Never exempt actionable work. Never record secrets.
 
+Use `feature-delivery` for every feature implementation or change in products, applications and internal tools. Its end-to-end acceptance and code-commenting requirements are mandatory. Keep verification proportionate for small fixes.
+
 For Agent OS releases, follow docs/releases.md. Include Windows, macOS and private Codex Cloud. Verify the published Start skill and checkout separately. Require scripts/rollout-check.mjs before reporting completion. Respect the existing scope and permissions.
 
 For Cloud releases, use the enrolled, live-qualified unattended publisher and its status and receipts. Preserve its single writer and pending attempts; do not start a competing manual publication. Resolve exceptions with the publication owner.
