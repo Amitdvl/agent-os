@@ -1,6 +1,7 @@
 {
   "version": 1,
   "skills": [
+    {"id": "feature-delivery", "path": "skills/feature-delivery/SKILL.md", "disposition": "portable-core", "includePackage": true, "command": {"invocation": "$feature-delivery", "purpose": "Complete features through integrated ordinary use, failure and recovery checks, review and acceptance, with understandable commented code."}},
     {"id": "agent-os", "path": "skills/agent-os/SKILL.md", "requiredFiles": ["references/context.md"], "disposition": "portable-core", "command": {"invocation": "$agent-os", "purpose": "Maintain Agent OS, ship verified releases to configured hosts and check live revisions."}},
     {"id": "agent-secrets", "path": "skills/agent-secrets/SKILL.md", "disposition": "portable-core-contract", "command": {"invocation": "$agent-secrets", "purpose": "Use the existing encrypted vault first; preserve same-task inventory, scoped credentials and privacy."}},
     {"id": "book", "path": "skills/book/SKILL.md", "disposition": "portable-core", "includePackage": true},

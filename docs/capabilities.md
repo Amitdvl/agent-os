@@ -89,6 +89,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 | [cover-project](../skills/cover-project/SKILL.md) | Delegate substantive testing to a bounded worker when separable. Use during implementation for state transitions, rejection, recovery, isolation, replay or persistence; workers deliver tests and fault evidence. Routine… | `$cover-project` |
 | [current-limiting-factor](../skills/current-limiting-factor/SKILL.md) | Diagnose the current bottleneck for a concrete objective when the user asks what limits progress, what to prioritize next, or why an operation is stuck. | `$current-limiting-factor` |
 | [fallacy-check](../skills/fallacy-check/SKILL.md) | Quietly check consequential reasoning in ongoing conversations; alert only for a clear, high-confidence inference error that materially affects a decision. Use automatically across sessions when routing enables it, or… | core |
+| [feature-delivery](../skills/feature-delivery/SKILL.md) | Complete feature implementation, integration, actual use and acceptance for products, applications and internal tools, with readable commented code and proportionate verification. | `$feature-delivery` |
 | [frontend-design](../skills/frontend-design/SKILL.md) | Create, review, or polish frontend interfaces, including layout, typography, accessibility, interaction states, and motion. | `$frontend-design` |
 | [frontend-testing-debugging](../skills/frontend-testing-debugging/SKILL.md) | Test and debug rendered frontend apps, UI interactions, console errors, responsive layouts and visual regressions using the available browser runtime or project Playwright workflow. | `$frontend-testing-debugging` |
 | [goal-prompt](../skills/goal-prompt/SKILL.md) | Draft, critique, or refine native Codex /goal objectives for long-running work with measurable completion. Use when the user asks for a /goal prompt, goal-mode wording, exit criteria, or help turning an ambitious task… | `$goal-prompt` |
@@ -144,7 +145,7 @@ Choose the topic that matches the current task. The linked policy files own the 
 | Capability | Purpose | Invocation or scope |
 | --- | --- | --- |
 | [communication](../manifest/packs.json) | Guarded messaging, social account actions, and phone workflows. | 6 tools · 0 skills · 0 commands |
-| [core](../manifest/packs.json) | Agent policy, portable commands, first-party skills, guard templates, status, and diagnostics. | 0 tools · 24 skills · 8 commands |
+| [core](../manifest/packs.json) | Agent policy, portable commands, first-party skills, guard templates, status, and diagnostics. | 0 tools · 25 skills · 8 commands |
 | [creator](../manifest/packs.json) | Recording, playback, and public-media production helpers. | 3 tools · 5 skills · 0 commands |
 | [local-productivity](../manifest/packs.json) | Local apps, personal knowledge, reminders, and macOS UI inspection. | 6 tools · 0 skills · 0 commands |
 | [macos-development](../manifest/packs.json) | Native macOS app startup-readiness and physical verification workflow. | 0 tools · 1 skills · 0 commands |

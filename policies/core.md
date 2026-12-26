@@ -24,6 +24,8 @@ Revisit the decision when scope changes. Honor report-only and explicit workflow
 
 ## General policy
 
+- Use `feature-delivery` for every feature implementation or change in products, applications and internal tools. Its end-to-end acceptance and code-commenting requirements are mandatory. Keep verification proportionate for small fixes.
+
 - For a project with .agent-os/templates.json, use agent-os templates status
   and diagnose with its exact project root on resumption. Run templates
   sync-enrolled --apply after a verified host release and on eligible maintenance.
