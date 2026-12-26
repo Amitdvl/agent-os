@@ -314,3 +314,25 @@ responsibility before acting on an older transition. The 2.1.0 handbook changes
 a declared semantic source. Existing adopters require an independently reviewed
 explicit update preview and its exact digest. Automatic sync holds that update.
 All existing owner holds still apply.
+
+### Recover an oversized legacy operations journal
+
+Stop all writers and retain custody of the exact anchor. The integration owner
+can preview with `templates operations compact-journal --project ABS --by ROLE`.
+Check the project, journal path, config hash, revision, byte counts and original
+SHA-256 against independent local evidence. Review the backup location. Apply
+only that reviewed plan with the same arguments plus `--apply --plan-digest HASH`.
+
+This command accepts only the original pretty-printed format over 8 MiB through
+16 MiB with current configuration and continuous sequence numbers. It checks
+the plan under the writer lock, exclusively preserves the exact original beside
+the journal, verifies that backup and atomically replaces formatting only.
+The backup is private and never overwritten. A differing backup, ambiguous
+state or result over 8 MiB requires separate reviewed migration. Do not discard
+events or replay a successful transition. After interruption check both hashes
+and lock custody before considering any retry. Verify status, history, affected
+records and all outstanding obligations before releasing the write hold.
+
+Normal writes retain the 8 MiB reader bound and 20,000 event ceiling. They
+omit indentation when needed and refuse before replacement if still oversized.
+Configuration transactions also need space for their encoded rollback receipt.
