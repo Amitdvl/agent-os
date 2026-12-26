@@ -11,7 +11,8 @@ const source = join(root, 'skills/feature-delivery/SKILL.md');
 
 // Install into disposable homes to check delivery and discoverability through the real renderer.
 for (const profile of ['strict-portable', 'guided-portable', 'windows-suite']) {
-  test(`feature-delivery is available and mandatory after ${profile} setup`, async context => {
+  test(`feature-delivery is available and mandatory after ${profile} setup`,
+    { skip: profile === 'windows-suite' && process.platform !== 'win32' }, async context => {
     // Each profile gets an isolated home, so no owner instructions or skill links are touched.
     const home = await mkdtemp(join(tmpdir(), 'feature-delivery-'));
     context.after(() => rm(home, { recursive: true, force: true }));
