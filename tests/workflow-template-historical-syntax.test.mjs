@@ -12,8 +12,8 @@ const hash = data => createHash('sha256').update(data).digest('hex');
 const templates = fileURLToPath(new URL('../templates/workflows/autonomous-delivery/', import.meta.url));
 const run = (cwd, program, args) => execFileSync(program, args, { cwd, encoding: 'utf8', windowsHide: true, timeout: 30000 }).trim();
 
-for (const scenario of ['retained', 'retired legacy', 'retired mismatched blob']) test('historical integration with ' + scenario + ' input', t => {
-  const retired = scenario !== 'retained';
+for (const scenario of ['retained', 'retired legacy', 'retired mismatched blob', 'exit', 'childExit', 'remainingChildren']) test('historical integration with ' + scenario + ' input', t => {
+  const retired = scenario.startsWith('retired');
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'historical-syntax-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const author = join(dir, 'author'), target = join(dir, 'target'), old = join(dir, 'old'), current = join(dir, 'current');
@@ -60,6 +60,9 @@ for (const scenario of ['retained', 'retired legacy', 'retired mismatched blob']
   }
   const data = { token, owner:'lead', root:author, mode:'syntax', head, file:source, sha256:hash(input), runtime,
     runtimeHash:hash(readFileSync(runtime)), command, controller:identity, streams, state:'finished', exit:0, childExit:0, remainingChildren:0 };
+  const malformed = ['exit', 'childExit', 'remainingChildren'].includes(scenario);
+  // Older recorders accepted JSON false as zero. Bind the actual malformed bytes.
+  if (malformed) data[scenario] = false;
   writeFileSync(join(result, 'result.json'), JSON.stringify(data));
   writeFileSync(join(result, 'drained.json'), JSON.stringify({token, finished:1}));
   const flags = ['--historical-syntax-identity', pin, '--identity-sha256', hash(readFileSync(pin))];
@@ -86,6 +89,11 @@ for (const scenario of ['retained', 'retired legacy', 'retired mismatched blob']
   assert.match(integrate([]), /Controller changed/);
   integrate(flags, 2, author);
   integrate([...flags.slice(0,-1),'0'.repeat(64)]);
+  if (malformed) {
+    assert.match(integrate(), /integer zero/);
+    assert.deepEqual(history(), before);
+    return;
+  }
   if (retired) {
     // Keep the common Git store and retire the original source path.
     renameSync(source, join(dir, 'retained-input'));
@@ -107,6 +115,24 @@ for (const scenario of ['retained', 'retired legacy', 'retired mismatched blob']
     const bytes = readFileSync(path);
     writeFileSync(path, '{}'); integrate(); writeFileSync(path, bytes);
   }
+  const drain = join(result, 'drained.json'), saved = readFileSync(drain);
+  for (const value of ['true', 'false', '0', '-1', 'NaN', 'Infinity', '1e999', 'null', '"1"']) {
+    writeFileSync(drain, '{"token":"' + token + '","finished":' + value + '}');
+    assert.match(integrate(), /Invalid drain timestamp/);
+  }
+  writeFileSync(drain, saved);
+  // Change only a private in-memory copy of the original proof.
+  run(target, python, ['-B', '-c', [
+    'import sys,json',
+    'sys.path.insert(0,sys.argv[1])',
+    'import worker',
+    'row=json.loads(sys.argv[2])',
+    'for value in (False, True, 0.0, 1, None, "0"):',
+    ' row["proofs"]["syntax"]["exit"]=value',
+    ' try: worker.frozen_evidence(row, (json.loads(sys.argv[3]),row["head"]))',
+    ' except ValueError as e: assert "integer zero" in str(e), str(e)',
+    ' else: raise AssertionError(value)',
+  ].join('\n'), current, JSON.stringify(before.at(-1).item), JSON.stringify(identity)]);
   assert.deepEqual(history(), before);
   integrate(flags, 0);
   const landed = history().at(-1).item;

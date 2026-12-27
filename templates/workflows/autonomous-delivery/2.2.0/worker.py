@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -218,6 +219,11 @@ def historical_input(row, data, landed):
     return None
 
 
+def historical_success(value):
+    # JSON booleans and floating-point zero are not process exit codes or counts.
+    require(type(value) is int and value == 0, 'Expected an exact integer zero in historical evidence')
+
+
 def checked_run(row, token, historical=None):
     require(re.fullmatch('[a-f0-9]{32}', token), 'Use a reservation token')
     directory = Path(git('rev-parse', '--path-format=absolute', '--git-common-dir')) / 'worker-flow' / token
@@ -232,12 +238,15 @@ def checked_run(row, token, historical=None):
                 and proof['by'] == row['owner'] and data.get('mode') == 'syntax',
                 'Expected exact frozen syntax proof')
         require(data.get('controller') == expected, 'Historical controller mismatch')
+        for field in ('exit', 'childExit', 'remainingChildren'):
+            historical_success(data.get(field))
         for name in ('stdout.log', 'stderr.log', 'drained.json'):
             physical(directory / name)
         drain = json.loads((directory / 'drained.json').read_bytes(), object_pairs_hook=unique_fields)
-        require(isinstance(drain, dict) and drain.get('token') == token
-                and isinstance(drain.get('finished'), (float, int)) and drain['finished'] > 0,
-                'Invalid drain evidence')
+        require(isinstance(drain, dict) and drain.get('token') == token, 'Invalid drain evidence')
+        finished = drain.get('finished')
+        require(type(finished) in (int, float) and finished > 0 and finished < math.inf,
+                'Invalid drain timestamp')
         physical(data['runtime'])
         runner = historical_input(row, data, landed)
     else:
@@ -326,6 +335,8 @@ def frozen_evidence(row, historical=None):
     require(row.get('head') and not summarize(row)['missing'], 'Missing frozen source or successful checks')
     require(commit(row['head']) == row['head'], 'Frozen source is unavailable')
     for gate, proof in row['proofs'].items():
+        if historical:
+            historical_success(proof.get('exit'))
         require(evidence(proof['file'])['sha256'] == proof['sha256'] and proof.get('exit') == 0,
                 'Successful evidence changed')
         if 'run' in proof:
