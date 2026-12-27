@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "routes": {
+    "autonomous-delivery": {
+      "instructions": [
+        ".agents/workflows/autonomous-delivery/workflow.md"
+      ],
+      "commands": [
+        "python -B .agents/workflows/autonomous-delivery/worker.py rules",
+        "python -B .agents/workflows/autonomous-delivery/worker.py list",
+        "python -B .agents/workflows/autonomous-delivery/worker.py slots"
+      ],
+      "inputs": [
+        ".agents/workflows/autonomous-delivery/worker.py",
+        ".agents/workflows/autonomous-delivery/worker_slots.py",
+        ".agents/workflows/autonomous-delivery/runtime.json"
+      ],
+      "rules": [
+        "Own the complete authorized outcome, verify and correct it, obtain independent peer review, and retain outstanding handoffs."
+      ]
+    }
+  }
+}
