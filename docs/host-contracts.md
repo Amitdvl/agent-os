@@ -15,12 +15,18 @@ provenance in the local inventory. It does not change or authorize installation.
 
 ### Model selection for Codex chats
 
-All Mikmak work uses GPT-6.1 Sol (`gpt-6.1-sol`) at High under the latest
-standing human assignment. This includes leads, workers, reviewers, coordinators
-and automated work. Verify effective settings and retain Sol through handoffs
-and subsequent batches. Earlier Mikmak Astra return conditions are superseded;
-there is no model-switching heartbeat. Only an explicit later human instruction
-changes this project assignment. Other work retains the task-fit policy below.
+Only GPT-6.3 Astra (`gpt-6.3-astra`) may design or code important systems
+that govern our work, including dispatch, automation, verification controllers
+and release infrastructure. Recheck pending and active assignments when this
+rule changes. Verify the actual author and assigned effort before work and
+on resume. Hold mismatches and route system changes to a verified Astra owner.
+
+Mikmak game delivery stays on GPT-6.1 Sol (`gpt-6.1-sol`) at High, including
+game leads, workers, reviewers, coordination and automated game work. Keep
+game ownership through handoffs. Separate infrastructure authorship from game
+work in mixed assignments. Independent reviewers report findings to the author.
+There is no automatic switch after a batch. The following choice applies only
+outside these assignments.
 
 Choose Astra Medium (Low for routine work) or Sol High by task fit and observed
 results. Neither model is preferred. Honor explicit user and batch assignments.

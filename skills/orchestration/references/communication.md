@@ -30,11 +30,25 @@ Message interception alone cannot guard creation or automatic continuation.
 
 ### Check a current owner
 
-Use a fresh native read_thread page with includeTurns true, turnLimit 1
-and minimal items. Pass the decoded page directly on stdin. Never persist
-private transcripts for this check. Bind the expected IDs from the assignment,
-not by copying whatever the page happens to contain. For important system
-design or code, check the actual author before work and after any resumption.
+For important system design or code, check the author before work and on
+resume. Bind the expected IDs and effort from the assignment before reading.
+Use `acquireOwnerRoute(readThread, options)` with the native reader returning
+its decoded result and options `{route, expectedThreadId, expectedTurnId, effort}`.
+It issues a single initial request. Verify the actual tool call and response
+together. Never substitute a cached page or follow a cursor for this check.
+
+For a host that passes the result to the CLI, construct exactly
+`request = {threadId, includeTurns: true, turnLimit: 1, itemLimit: 1, maxOutputCharsPerItem: 0}`.
+Take `startedAtMs = Date.now()` immediately before the native read_thread call
+and `receivedAtMs = Date.now()` on return. Verify at acquisition that the
+actual request is identical, with no cursor or itemCursor. Send
+`{request, startedAtMs, receivedAtMs, response}` on stdin in the same operation,
+using the decoded result as response. Keep errors and all lifecycle fields.
+Never persist private transcripts. Discard observations over 30 seconds old.
+An older page can also say newest_first with limit 1. A nextCursor in the
+response is normal. The CLI checks reported inputs only and cannot attest
+that the caller used the native reader or paired the right response. If the
+original acquisition cannot be checked, hold the action and acquire it again.
 
     node scripts/worker-status.mjs --route system-author --effort high --thread-id THREAD --turn-id TURN -
 

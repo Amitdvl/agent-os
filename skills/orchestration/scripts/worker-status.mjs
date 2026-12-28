@@ -279,9 +279,51 @@ export function workerStatus(result, options = {}) {
   return summary;
 }
 
-/** Check one fresh native readback without serializing private prompts or tool results. */
-export function ownerRoute(payload, { route, expectedThreadId, expectedTurnId, effort }) {
-  // Require an exact latest-turn observation. A history match alone can be stale.
+// Bound the whole observation, including provider latency and handoff to the CLI.
+const MAX_OBSERVATION_AGE_MS = 30_000;
+
+export async function acquireOwnerRoute(readThread, options) {
+  // Construct a minimal initial request here so no caller cursor reaches the reader.
+  const request = Object.freeze({ threadId: options.expectedThreadId, includeTurns: true,
+    turnLimit: 1, itemLimit: 1, maxOutputCharsPerItem: 0 });
+  const startedAtMs = Date.now();
+  const response = await readThread(request);
+  return ownerRoute({ request, startedAtMs, receivedAtMs: Date.now(), response }, options);
+}
+
+function initialObservation(observation, expectedThreadId) {
+  // Pagination flags describe the result, not the request. Check both independently.
+  const { request, startedAtMs, receivedAtMs, response } = observation ?? {};
+  const now = Date.now();
+  if (!object(request) || request.threadId !== expectedThreadId ||
+      request.includeTurns !== true || request.turnLimit !== 1 ||
+      request.itemLimit !== 1 || request.maxOutputCharsPerItem !== 0 ||
+      Object.keys(request).some(key => !['threadId', 'includeTurns', 'turnLimit',
+        'itemLimit', 'maxOutputCharsPerItem'].includes(key)) ||
+      !Number.isSafeInteger(startedAtMs) || !Number.isSafeInteger(receivedAtMs) ||
+      startedAtMs > receivedAtMs || receivedAtMs > now || now - startedAtMs > MAX_OBSERVATION_AGE_MS ||
+      !object(response) || !object(response.page) || own(response.page, 'cursor') ||
+      own(response.page, 'itemCursor') || own(response, 'cursor') || own(response, 'itemCursor')) {
+    throw new TypeError('Require a recent initial read_thread request and its corresponding result.');
+  }
+  return response;
+}
+
+function consistentTiming(turn, receivedAtMs) {
+  // Native endpoints use whole Unix seconds. Elapsed milliseconds may differ by under a second.
+  const { startedAt, completedAt, durationMs } = turn;
+  const latest = Math.floor(receivedAtMs / 1000);
+  if (!Number.isSafeInteger(startedAt) || startedAt <= 0 || startedAt > latest) return false;
+  if (turn.status === 'inProgress') return completedAt === null && durationMs === null;
+  return turn.status === 'completed' && Number.isSafeInteger(completedAt) &&
+    completedAt >= startedAt && completedAt <= latest &&
+    Number.isSafeInteger(durationMs) && durationMs >= 0 &&
+    Math.abs((completedAt - startedAt) * 1000 - durationMs) < 1000;
+}
+
+export function ownerRoute(observation, { route, expectedThreadId, expectedTurnId, effort }) {
+  // Compare reported acquisition and turn identity. Only the caller can verify the native tool call.
+  const payload = initialObservation(observation, expectedThreadId);
   const thread = payload?.thread;
   const turn = payload?.turns?.[0];
   if (!['system-author', 'game-return'].includes(route) ||
@@ -298,11 +340,12 @@ export function ownerRoute(payload, { route, expectedThreadId, expectedTurnId, e
   const author = route === 'system-author';
   const model = author ? 'gpt-6.3-astra' : 'gpt-6.1-sol';
   const result = { route, threadId: thread.id, turnId: turn.id, expectedModel: model,
-    expectedEffort: effort, authorizesDispatch: false };
+    expectedEffort: effort, authorizesDispatch: false, independentlyAttestsFreshness: false };
   if (thread.model !== model || thread.reasoningEffort !== effort) {
     return { ...result, action: 'hold-settings' };
   }
   // A completed producer needs existing admission. Never treat an active turn as a vacancy.
+  if (!consistentTiming(turn, observation.receivedAtMs)) return { ...result, action: 'hold-lifecycle' };
   const active = turn.status === 'inProgress' && thread.status?.type === 'active' &&
     Array.isArray(thread.status.activeFlags) && thread.status.activeFlags.length === 0;
   if (active) return { ...result, action: author ? 'settings-match' : 'queue-for-active-owner' };
@@ -345,7 +388,7 @@ async function main(args) {
   } else raw = await readFile(input, 'utf8');
   const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
   if (own(options, 'route') || own(options, 'effort')) {
-    if (Object.keys(options).length !== 4) throw new TypeError('Routing requires four exact options.');
+    if (input !== '-' || Object.keys(options).length !== 4) throw new TypeError('Routing requires stdin and four exact options.');
     const decision = ownerRoute(parsed, options);
     process.stdout.write(JSON.stringify(decision) + '\n');
     if (decision.action.startsWith('hold-')) process.exitCode = 2;

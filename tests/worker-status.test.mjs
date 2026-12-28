@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { workerStatus } from '../skills/orchestration/scripts/worker-status.mjs';
+import { acquireOwnerRoute, workerStatus } from '../skills/orchestration/scripts/worker-status.mjs';
 
 const CLI = fileURLToPath(new URL('../skills/orchestration/scripts/worker-status.mjs', import.meta.url));
 const size = value => JSON.stringify(value).length + 1;
@@ -296,7 +296,7 @@ test('an absent requested turn and unknown mixed wrapper blocks cannot establish
 
 test('important system authorship stays Astra-only on every instruction route', async () => {
   // Compare portable rules, launch templates and both goal skill variants.
-  const paths = ['policies/orchestration.md', 'templates/instructions/compact-coordination.md',
+  const paths = ['docs/host-contracts.md', 'policies/orchestration.md', 'templates/instructions/compact-coordination.md',
     'templates/instructions/windows-suite.md', 'templates/instructions/cloud-start.md',
     'skills/orchestration/SKILL.md', 'skills/orchestration/references/coordination.md',
     'skills/goal-prompt/SKILL.md', 'templates/host-contracts/windows/skills/goal-prompt/SKILL.md',
@@ -305,7 +305,7 @@ test('important system authorship stays Astra-only on every instruction route', 
     const body = await readFile(new URL('../' + path, import.meta.url), 'utf8');
     assert.match(body, /Only GPT-6\.3 Astra \(`?gpt-6\.3-astra`?\) may design or code important systems/, path);
     assert.match(body, /Recheck pending and active assignments/, path);
-    assert.doesNotMatch(body, /For all Mikmak work, use/, path);
+    assert.doesNotMatch(body, /all Mikmak work (?:uses|use)|for all Mikmak work, use/i, path);
   }
   const coordination = await readFile(new URL('../skills/orchestration/references/communication.md', import.meta.url), 'utf8');
   for (const contract of ['single-use producer grant', 'On a genuine independent RETURN',
@@ -314,20 +314,48 @@ test('important system authorship stays Astra-only on every instruction route', 
   }
 });
 
+test('routing acquires the initial turn directly even when an older page has the same page flags', async () => {
+  // Bind an old assignment and prove the reader sees no continuation argument.
+  const options = { route: 'game-return', expectedThreadId: 'producer', expectedTurnId: 'older', effort: 'high' };
+  const calls = [];
+  async function readThread(request) {
+    // Model a provider returning an older matching turn only for a cursor request.
+    calls.push(request);
+    const id = request.cursor ? 'older' : 'latest';
+    return { page: { order: 'newest_first', limit: 1, hasMore: true, nextCursor: 'more' },
+      thread: { id: 'producer', status: { type: 'idle' }, model: 'gpt-6.1-sol', reasoningEffort: 'high' },
+      turns: [{ id, status: 'completed', startedAt: 100, completedAt: 102, durationMs: 1465 }] };
+  }
+  await assert.rejects(acquireOwnerRoute(readThread, options), /single current/);
+  assert.deepEqual(calls, [{ threadId: 'producer', includeTurns: true, turnLimit: 1,
+    itemLimit: 1, maxOutputCharsPerItem: 0 }]);
+  const result = await acquireOwnerRoute(readThread, { ...options, expectedTurnId: 'latest' });
+  assert.equal(result.action, 'check-conditional-grant');
+  assert.equal(result.independentlyAttestsFreshness, false);
+  assert.equal(result.authorizesDispatch, false);
+});
+
 test('owner routing binds the current turn, preserves the game assignment and never grants dispatch', () => {
   // Exercise the public stdin contract without passing a task transcript back to the caller.
   function check(route, model, state, expected, changes = {}) {
     // Vary one observed fact or option and require the original exit status.
     const args = [CLI, '--route', route, '--thread-id', 'producer', '--turn-id', 'current',
       '--effort', 'high', '-'];
-    const input = JSON.stringify({
+    const now = Date.now();
+    const response = {
       page: { order: 'newest_first', limit: 1 },
       thread: { id: 'producer', model, reasoningEffort: 'high',
         status: state === 'inProgress' ? { type: 'active', activeFlags: [] } : { type: 'idle' },
         ...changes.thread },
-      turns: [{ id: 'current', status: state, items: [{ text: 'PRIVATE_SENTINEL' }], ...changes.turn }],
+      turns: [{ id: 'current', status: state, startedAt: 200,
+        completedAt: state === 'inProgress' ? null : 205, durationMs: state === 'inProgress' ? null : 5000,
+        items: [{ text: 'PRIVATE_SENTINEL' }], ...changes.turn }],
       ...changes.page
-    });
+    };
+    const input = JSON.stringify(changes.bare ? response : {
+      request: { threadId: 'producer', includeTurns: true, turnLimit: 1,
+        itemLimit: 1, maxOutputCharsPerItem: 0, ...changes.request },
+      startedAtMs: now, receivedAtMs: now, response, ...changes.timing });
     const result = spawnSync(process.execPath, args, { input, encoding: 'utf8', timeout: 10000 });
     assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_SENTINEL/);
     if (expected === 'invalid') {
@@ -339,9 +367,13 @@ test('owner routing binds the current turn, preserves the game assignment and ne
     const decision = JSON.parse(result.stdout);
     assert.equal(decision.action, expected);
     assert.equal(decision.authorizesDispatch, false);
+    assert.equal(decision.independentlyAttestsFreshness, false);
   }
   const astra = 'gpt-6.3-astra', sol = 'gpt-6.1-sol';
   check('system-author', astra, 'inProgress', 'settings-match');
+  check('system-author', astra, 'inProgress', 'hold-lifecycle', { turn: { completedAt: 205, durationMs: 5000 } });
+  check('system-author', astra, 'inProgress', 'hold-lifecycle', { turn: { durationMs: 0 } });
+  check('system-author', astra, 'inProgress', 'hold-lifecycle', { turn: { startedAt: null } });
   check('system-author', sol, 'inProgress', 'hold-settings');
   check('system-author', astra, 'inProgress', 'hold-settings', { thread: { reasoningEffort: 'medium' } });
   check('system-author', undefined, 'inProgress', 'hold-settings');
@@ -349,6 +381,19 @@ test('owner routing binds the current turn, preserves the game assignment and ne
   check('game-return', astra, 'inProgress', 'hold-settings');
   check('game-return', sol, 'inProgress', 'queue-for-active-owner');
   check('game-return', sol, 'completed', 'check-conditional-grant');
+  check('game-return', sol, 'completed', 'hold-lifecycle', { turn: { completedAt: 198 } });
+  check('game-return', sol, 'completed', 'hold-lifecycle', { turn: { durationMs: 6000 } });
+  check('game-return', sol, 'completed', 'hold-lifecycle', { turn: { durationMs: -1 } });
+  check('game-return', sol, 'completed', 'hold-lifecycle', { turn: { completedAt: null } });
+  check('game-return', sol, 'completed', 'hold-lifecycle', { turn: { startedAt: true } });
+  check('game-return', sol, 'completed', 'invalid', { bare: true });
+  check('game-return', sol, 'completed', 'invalid', { request: { cursor: 'previous' },
+    page: { page: { order: 'newest_first', limit: 1, hasMore: true } } });
+  check('game-return', sol, 'completed', 'invalid', { request: { itemCursor: 'older' } });
+  check('game-return', sol, 'completed', 'invalid', { request: { threadId: 'other' } });
+  check('game-return', sol, 'completed', 'invalid', { timing: { startedAtMs: Date.now() - 31000 } });
+  check('game-return', sol, 'completed', 'invalid', { timing: { receivedAtMs: 1 } });
+  check('game-return', sol, 'completed', 'invalid', { timing: { receivedAtMs: Date.now() + 60000 } });
   check('game-return', sol, 'failed', 'hold-lifecycle');
   check('game-return', sol, 'completed', 'hold-lifecycle', { thread: { status: { type: 'active' } } });
   check('game-return', sol, 'inProgress', 'hold-lifecycle', { thread: { status: { type: 'active', activeFlags: ['waiting'] } } });
