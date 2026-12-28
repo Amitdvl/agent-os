@@ -70,12 +70,12 @@
     },
     {
       "id": "coordination",
-      "reviewed": "fa7466e92aedda3bb1169b6d23ab66e8f33f4a53138ee88c467f96b964af6365",
+      "reviewed": "84dc82157a30c4541359573e926ee6bdd04aaf4b5a76b82d47f33213adbe3b69",
       "when": "Before delegation, model selection, parallel work, deadlines or long runs.",
       "always": [
         "Start routine work alone. Use orchestration for useful independent tracks or consequential review. Isolate writers. Lead owns integration, independent verification and acceptance. Preserve scope and human stops. Own checks and peer corrections. Use verified receiver queues or one direct handoff per changed decision. Batch lead reviews. Escalate urgent failures immediately. Skip routine lead relays. Use a supported clock for explicit short deadlines.",
         "Check active counts before opening chats. Never exceed eight active Codex App chats across the app. Unknown count means reuse or wait. Internal agents without app chats do not count. Require authority and lifecycle benefit for separate chats. Report actual capacity.",
-        "All Mikmak work stays on GPT-6.1 Sol (gpt-6.1-sol) High unless explicitly changed by the human. Otherwise honor assignments and choose by task fit between GPT-6.3 Astra (gpt-6.3-astra) Medium (Low for routine) and Sol High. Keep batch return conditions. Verify effective settings. Report unavailable choices without substitution. Never use Ultra or dispatch GPT-5.6."
+        "Only GPT-6.3 Astra (gpt-6.3-astra) may design or code important systems that govern our work. Verify effective model and assigned effort first. Recheck pending and active assignments. Hold mismatches. Mikmak game delivery stays on GPT-6.1 Sol (gpt-6.1-sol) High unless explicitly changed by the human. Otherwise honor assignments and choose by task fit between GPT-6.3 Astra (gpt-6.3-astra) Medium (Low for routine) and Sol High. Keep batch return conditions. Verify effective settings. Report unavailable choices without substitution. Never use Ultra or dispatch GPT-5.6."
       ],
       "selectors": {
         "orchestration": [

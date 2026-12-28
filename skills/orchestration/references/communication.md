@@ -1,5 +1,51 @@
 # Readable decisions and evidence handoffs
 
+## Arrange the return before requesting review
+
+When selecting an independent review, identify the exact producer, bound
+turn, immutable source, allowed correction and next useful work for both
+owners. Preserve the complete findings, original failures and missing gates
+in the existing shared record. Agree who will read the decision at turnover.
+Where the lead already permits conditional standby, pair the review with one
+explicit, short-lived, single-use producer grant through the existing control.
+Bind the exact return condition in the authorized wording. A grant reserves
+no vacancy. Do not issue one where the condition cannot be checked.
+
+On a genuine independent RETURN, verify the actual decision and source against
+the grant. An active owner consumes the queued correction in the same turn.
+For a completed owner, the designated coordinator must recheck the unchanged
+turn, grant, expiry, exact wording, scope, stops, roster and available capacity,
+then use the normal locked admission, preparation, guarded send and settlement.
+On PASS, continue the next eligible obligation without a correction send.
+On mismatch, expiry or missing authority, retain the obligation for the
+authorized lead. Never retry an uncertain send. Report urgent hazards at once.
+After a handoff, continue another eligible outcome or state the real blocker.
+
+At turnover and before long checks, compare actual remaining useful work
+against the rolling target. Include all workers and all missed time. A
+reserved slot, active chat or queued request earns no useful-time credit.
+A completed turn does not retire a goal. Do not count an owner with possible
+automatic restarts as a free slot without verified lifecycle coverage.
+Message interception alone cannot guard creation or automatic continuation.
+
+### Check a current owner
+
+Use a fresh native read_thread page with includeTurns true, turnLimit 1
+and minimal items. Pass the decoded page directly on stdin. Never persist
+private transcripts for this check. Bind the expected IDs from the assignment,
+not by copying whatever the page happens to contain. For important system
+design or code, check the actual author before work and after any resumption.
+
+    node scripts/worker-status.mjs --route system-author --effort high --thread-id THREAD --turn-id TURN -
+
+Use the assigned effort. For a returned Mikmak game task only, use
+`--route game-return --effort high` with the same identity options. Never use
+the game route for system authorship. Unknown or contradictory lifecycle
+and mismatched settings stay held. If host status cannot be read, report the
+gap. A match is evidence about one turn, never permission, a freshness token,
+a grant or an automatic send. Recheck before action. This helper does not
+monitor the host or authenticate the review.
+
 Apply this to every message to another chat or agent. Pass it on with assignments.
 Start with the request or result in a complete sentence that stands on its own.
 One sentence can be enough. For longer messages, group related facts in short

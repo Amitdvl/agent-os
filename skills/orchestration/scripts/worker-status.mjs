@@ -279,12 +279,52 @@ export function workerStatus(result, options = {}) {
   return summary;
 }
 
+/** Check one fresh native readback without serializing private prompts or tool results. */
+export function ownerRoute(payload, { route, expectedThreadId, expectedTurnId, effort }) {
+  // Require an exact latest-turn observation. A history match alone can be stale.
+  const thread = payload?.thread;
+  const turn = payload?.turns?.[0];
+  if (!['system-author', 'game-return'].includes(route) ||
+      !['low', 'medium', 'high'].includes(effort) ||
+      (route === 'game-return' && effort !== 'high') ||
+      typeof expectedThreadId !== 'string' || !expectedThreadId.trim() ||
+      typeof expectedTurnId !== 'string' || !expectedTurnId.trim() ||
+      thread?.id !== expectedThreadId || turn?.id !== expectedTurnId ||
+      payload.page?.order !== 'newest_first' || payload.page.limit !== 1 ||
+      !Array.isArray(payload.turns) || payload.turns.length !== 1 ||
+      payload.isError || hasError(payload) || hasError(thread) || hasError(turn)) {
+    throw new TypeError('Require a single current thread and turn with the assigned effort.');
+  }
+  const author = route === 'system-author';
+  const model = author ? 'gpt-6.3-astra' : 'gpt-6.1-sol';
+  const result = { route, threadId: thread.id, turnId: turn.id, expectedModel: model,
+    expectedEffort: effort, authorizesDispatch: false };
+  if (thread.model !== model || thread.reasoningEffort !== effort) {
+    return { ...result, action: 'hold-settings' };
+  }
+  // A completed producer needs existing admission. Never treat an active turn as a vacancy.
+  const active = turn.status === 'inProgress' && thread.status?.type === 'active' &&
+    Array.isArray(thread.status.activeFlags) && thread.status.activeFlags.length === 0;
+  if (active) return { ...result, action: author ? 'settings-match' : 'queue-for-active-owner' };
+  if (!author && turn.status === 'completed' && thread.status?.type === 'idle') {
+    return { ...result, action: 'check-conditional-grant' };
+  }
+  return { ...result, action: 'hold-lifecycle' };
+}
+
 async function main(args) {
+  // Keep exact owner routing separate from the general bounded summary.
   const options = {};
   let input;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg === '--max-chars' || arg === '--max-messages' || arg === '--failure-offset') {
+    if (arg === '--route' || arg === '--effort') {
+      const key = arg.slice(2);
+      if (own(options, key) || !args[index + 1] || args[index + 1].startsWith('--')) {
+        throw new TypeError('Expected one routing mode and one effort.');
+      }
+      options[key] = args[++index];
+    } else if (arg === '--max-chars' || arg === '--max-messages' || arg === '--failure-offset') {
       const value = args[++index];
       if (!/^\d+$/.test(value ?? '')) throw new TypeError('Expected an integer option value.');
       options[arg === '--max-chars' ? 'maxChars' : arg === '--failure-offset' ? 'failureOffset' : 'maxMessages'] = Number(value);
@@ -304,6 +344,13 @@ async function main(args) {
     raw = chunks.join('');
   } else raw = await readFile(input, 'utf8');
   const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  if (own(options, 'route') || own(options, 'effort')) {
+    if (Object.keys(options).length !== 4) throw new TypeError('Routing requires four exact options.');
+    const decision = ownerRoute(parsed, options);
+    process.stdout.write(JSON.stringify(decision) + '\n');
+    if (decision.action.startsWith('hold-')) process.exitCode = 2;
+    return;
+  }
   process.stdout.write(`${JSON.stringify(workerStatus(parsed, options))}\n`);
 }
 

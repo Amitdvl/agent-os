@@ -56,7 +56,14 @@ first and follow their links to full failures and independent evidence.
 
 ## Model routing and return
 
-The standing human assignment for all Mikmak work is GPT-6.1 Sol
+Only GPT-6.3 Astra (`gpt-6.3-astra`) may design or code important systems that govern our work, including orchestration, dispatch, verification controllers and release infrastructure. Verify the effective model and assigned effort before authoring and on resume. If unavailable or mismatched, stop that work and route it to a verified Astra owner. Recheck pending and active assignments when this rule changes. Preserve prior outputs without using them until reviewed. Keep independent review separate.
+
+Separate system authorship from game work even in mixed requests. A reviewer can
+report evidence and failures. Any design decision or code correction for the
+system must go back to its verified Astra owner. Do not switch a game chat to
+cover infrastructure work. Keep existing goals, limits and stops intact.
+
+The standing human assignment for Mikmak game delivery is GPT-6.1 Sol
 (`gpt-6.1-sol`) at High, including leads, workers, reviewers, coordination and
 automations. Verify effective settings. Keep this model through handoffs and
 later batches; no automatic Astra return or switching heartbeat applies.

@@ -293,3 +293,67 @@ test('an absent requested turn and unknown mixed wrapper blocks cannot establish
   const other = structuredClone(recent); other.thread.id = 'other';
   assert.throws(() => workerStatus({ content: [recent, other].map(value => ({ type: 'text', text: JSON.stringify(value) })) }, { expectedThreadId: 'fixture' }), /identity/);
 });
+
+test('important system authorship stays Astra-only on every instruction route', async () => {
+  // Compare portable rules, launch templates and both goal skill variants.
+  const paths = ['policies/orchestration.md', 'templates/instructions/compact-coordination.md',
+    'templates/instructions/windows-suite.md', 'templates/instructions/cloud-start.md',
+    'skills/orchestration/SKILL.md', 'skills/orchestration/references/coordination.md',
+    'skills/goal-prompt/SKILL.md', 'templates/host-contracts/windows/skills/goal-prompt/SKILL.md',
+    'skills/goal-supervisor/SKILL.md', 'manifest/policies.json'];
+  for (const path of paths) {
+    const body = await readFile(new URL('../' + path, import.meta.url), 'utf8');
+    assert.match(body, /Only GPT-6\.3 Astra \(`?gpt-6\.3-astra`?\) may design or code important systems/, path);
+    assert.match(body, /Recheck pending and active assignments/, path);
+    assert.doesNotMatch(body, /For all Mikmak work, use/, path);
+  }
+  const coordination = await readFile(new URL('../skills/orchestration/references/communication.md', import.meta.url), 'utf8');
+  for (const contract of ['single-use producer grant', 'On a genuine independent RETURN',
+    'On PASS', 'Never retry an uncertain send', 'automatic continuation', 'no useful-time credit']) {
+    assert.ok(coordination.includes(contract), contract);
+  }
+});
+
+test('owner routing binds the current turn, preserves the game assignment and never grants dispatch', () => {
+  // Exercise the public stdin contract without passing a task transcript back to the caller.
+  function check(route, model, state, expected, changes = {}) {
+    // Vary one observed fact or option and require the original exit status.
+    const args = [CLI, '--route', route, '--thread-id', 'producer', '--turn-id', 'current',
+      '--effort', 'high', '-'];
+    const input = JSON.stringify({
+      page: { order: 'newest_first', limit: 1 },
+      thread: { id: 'producer', model, reasoningEffort: 'high',
+        status: state === 'inProgress' ? { type: 'active', activeFlags: [] } : { type: 'idle' },
+        ...changes.thread },
+      turns: [{ id: 'current', status: state, items: [{ text: 'PRIVATE_SENTINEL' }], ...changes.turn }],
+      ...changes.page
+    });
+    const result = spawnSync(process.execPath, args, { input, encoding: 'utf8', timeout: 10000 });
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_SENTINEL/);
+    if (expected === 'invalid') {
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, '');
+      return;
+    }
+    assert.equal(result.status, expected.startsWith('hold-') ? 2 : 0, result.stderr);
+    const decision = JSON.parse(result.stdout);
+    assert.equal(decision.action, expected);
+    assert.equal(decision.authorizesDispatch, false);
+  }
+  const astra = 'gpt-6.3-astra', sol = 'gpt-6.1-sol';
+  check('system-author', astra, 'inProgress', 'settings-match');
+  check('system-author', sol, 'inProgress', 'hold-settings');
+  check('system-author', astra, 'inProgress', 'hold-settings', { thread: { reasoningEffort: 'medium' } });
+  check('system-author', undefined, 'inProgress', 'hold-settings');
+  check('system-author', astra, 'completed', 'hold-lifecycle');
+  check('game-return', astra, 'inProgress', 'hold-settings');
+  check('game-return', sol, 'inProgress', 'queue-for-active-owner');
+  check('game-return', sol, 'completed', 'check-conditional-grant');
+  check('game-return', sol, 'failed', 'hold-lifecycle');
+  check('game-return', sol, 'completed', 'hold-lifecycle', { thread: { status: { type: 'active' } } });
+  check('game-return', sol, 'inProgress', 'hold-lifecycle', { thread: { status: { type: 'active', activeFlags: ['waiting'] } } });
+  check('game-return', sol, 'completed', 'invalid', { turn: { id: 'superseded' } });
+  check('game-return', sol, 'completed', 'invalid', { thread: { id: 'other' } });
+  check('game-return', sol, 'completed', 'invalid', { turn: { error: { message: 'failed' } } });
+  check('game-return', sol, 'completed', 'invalid', { page: { page: { order: 'oldest_first', limit: 2 } } });
+});

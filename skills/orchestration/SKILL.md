@@ -13,6 +13,8 @@ Follow host and project policy. Where they opt out, goal mode does not by itself
 
 ## Lead Contract
 
+Only GPT-6.3 Astra (`gpt-6.3-astra`) may design or code important systems that govern our work, including orchestration, dispatch, verification controllers and release infrastructure. Verify the effective model and assigned effort before authoring and on resume. If unavailable or mismatched, stop that work and route it to a verified Astra owner. Recheck pending and active assignments when this rule changes. Preserve prior outputs without using them until reviewed. Keep independent review separate.
+
 Set scope, risks, non-goals and acceptance checks. Assign owners, interfaces and dependencies before dispatch. Respect allowed model and effort settings; isolate writes and sequence actual dependencies or conflicts.
 
 ## Assignments
