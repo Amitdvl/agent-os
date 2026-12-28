@@ -381,6 +381,13 @@ test("selected Windows robot instruction gates final review on verified PR readi
   const suffix = normalize(await readFile(join(ROOT, selector.instructions.suffixPath), "utf8"));
   for (const requirement of [
     /for implementation work in `frc1577\/2025robotcode`/,
+    /use maplesim by default for robot simulation verification/,
+    /robotsimtest -probotsim\.drivetrain=maple/,
+    /use maplesim ground truth for physical motion and the pose estimate for control/,
+    /verify the engine from each full robot log/,
+    /keep required ctre tests/,
+    /ctre run alone cannot establish maplesim coverage/,
+    /isolated integration worktree.*report both revisions and any coverage gap/,
     /start every new or modified function, method and constructor/,
     /explaining what it does and how it works/,
     /replace magic numbers with meaningful named constants/,
