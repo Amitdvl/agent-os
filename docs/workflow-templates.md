@@ -91,6 +91,16 @@ be qualified against actual workloads. The outer reservation does not replace
 a project's inner containment and evidence. The template's trusted-worker
 ownership record is not a security boundary against malicious peers.
 
+Runtime 2.3.1 requires a successful tracking query showing only the controller
+before hashing retained streams or checking source, controller and runtime
+bodies after a child returns. A missing controller, survivor, failed query or
+failed witness leaves the consumed occurrence in inspection without those body
+reads. The final tracking check remains after verification as well. Closed raw
+streams and original child status are retained on refusal. These are dated
+tracking observations, not a Native birth/identity proof or continuous custody.
+Existing frozen controllers and results retain their identities; using the new
+runtime requires separate source, environment and application qualification.
+
 ## Stay current and recover
 
 Existing implementations can be observed without transferring file ownership.
