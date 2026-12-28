@@ -1,5 +1,7 @@
 # Readable decisions and evidence handoffs
 
+When status could be unclear, distinguish proposals, implemented changes, isolated tests, published instructions and observed live behavior. Name any blocker, the decision still needed and who owns it.
+
 ## Arrange the return before requesting review
 
 When selecting an independent review, identify the exact producer, bound

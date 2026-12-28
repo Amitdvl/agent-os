@@ -206,3 +206,18 @@ test("brief keeps safeguards visible and each strict-portable rule survives in e
   }
   assert.ok(brief.length < originalSize, "brief did not reduce the default instruction text");
 });
+
+test("implementation status stays visible across instructions and handoffs", async () => {
+  // Compare the generated startup view with each direct instruction and the handoff reference.
+  const { brief } = await policyViews(root, {
+    policies: JSON.parse(read("manifest/policies.json")), profiles: { profiles: manifest("profiles") },
+  });
+  const rule = "When status could be unclear, distinguish proposals, implemented changes, isolated tests, " +
+    "published instructions and observed live behavior. Name any blocker, the decision still needed and who owns it.";
+  assert.equal(brief.split(rule).length, 2);
+  for (const file of ["policies/orchestration.md", "templates/instructions/compact-coordination.md",
+    "templates/instructions/windows-suite.md", "templates/instructions/cloud-start.md",
+    "skills/orchestration/references/communication.md"]) {
+    assert.equal(read(file).split(rule).length, 2, file);
+  }
+});
