@@ -224,6 +224,47 @@ Finally run sync-enrolled and project checks. Ordinary authorized work needs
 no repeated human permission. Expanded authority and real conflicts still need
 resolution. Every unresolved improvement retains its owner and next action.
 
+## One tracked claim and two new files in 2.4.0
+
+The opt-in command in workflow.md leaves the existing two-file mode intact.
+Run at the new attached checkout. Use lowercase literal names. The first
+addition belongs to the initial composition and the second is reviewed
+against the corrected tracked blob. Both endpoints are full Git tree IDs.
+The base is a full commit ID. The checker compares all three recursive
+differences and the direct tree entries. It accepts no extra differences.
+
+Use the synthetic records in tests/fixtures/transfer-additions.py as the
+exact format reference. Keep real records private. An authorized receiver
+must independently authenticate the original judgments, closure and current
+applicability, bind all original file hashes and lengths to the four
+stage-specific attestations, then select the manifest on a separate trusted
+channel. The receiver controls the ordinary file at
+`COMMON/worker-flow/selection/SHA256.json`. The SHA256 argument must come
+from that independent channel. No controller command creates this file.
+The controller checks the declared attestations, hashes, scopes and Git
+objects. It cannot authenticate people or interpret arbitrary external
+verdict formats. Refuse missing original evidence, unknown roles, conflicting
+or superseded decisions, untrusted custody or unverified issuance.
+
+Retain original complete preview bytes and an independently recorded
+pre-attempt baseline. Bind a new 32-character lowercase hex attempt and
+the exact preview digest into both consent and approval. Under exclusive
+writer and checkout custody append `--apply DIGEST --attempt ID --review FILE
+--review-sha256 HASH --consent FILE --consent-sha256 HASH` once. Both rows
+and histories are saved under the same immediate transaction.
+
+After confirmed writer termination use `transfer-readback OLD --to NEW
+--owner AUTHOR --by REVIEWER --preview FILE --preview-sha256 HASH` with the
+same six authorization options. This is a read-only comparison. Keep source,
+indexes, authority records, holds, identity, original launch, transaction
+and response evidence separately and require independent verification.
+An unchanged pair requires affirmative nonissuance evidence or a proven
+pretransaction refusal or rollback to distinguish those outcomes. A paired
+result requires both complete postimages and unchanged prior histories.
+Record a lost, truncated or failed response as such even after confirmed
+commit. Missing evidence, unilateral writes, extra changes, redirection or
+uncertain custody mean unresolved. Stop without replay, repair or release.
+
 ## Diagnostics, measurements and verification
 
 Status and diagnose show current version, update channel, customizations,

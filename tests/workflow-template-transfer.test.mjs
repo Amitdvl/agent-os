@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pythonExecutable } from './portable-test-support.mjs';
 
-test('reviewed same-owner transfer is reciprocal, exact and atomic', async t => {
+for (const version of ['2.3.0', '2.4.0']) test(`reviewed same-owner transfer remains reciprocal, exact and atomic on ${version}`, async t => {
   // Exercise both linked roots through one shared disposable ledger and race two approvals.
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'transfer-')));
   t.after(() => {
@@ -18,7 +18,7 @@ test('reviewed same-owner transfer is reciprocal, exact and atomic', async t => 
   });
   const a = join(dir, 'older'), b = join(dir, 'newer');
   const py = pythonExecutable();
-  const worker = fileURLToPath(new URL('../templates/workflows/autonomous-delivery/2.3.0/worker.py', import.meta.url));
+  const worker = fileURLToPath(new URL(`../templates/workflows/autonomous-delivery/${version}/worker.py`, import.meta.url));
   const options = cwd => {
     // Bound each child and capture its output in the selected fixture checkout.
     return ({ cwd, encoding: 'utf8', windowsHide: true, timeout: 30000 });
